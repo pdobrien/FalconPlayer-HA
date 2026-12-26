@@ -7,20 +7,30 @@ import shutil
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.components.mobile_app.const import DOMAIN as MOBILE_APP
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry as dr,
+    template,
+)
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 import jwt
 import pytest
+import voluptuous as vol
 
 from custom_components.fpp import api, plugins
 from custom_components.fpp.diagnostics import async_get_config_entry_diagnostics
 
 from .conftest import add
 from .fake_fpp import FakeFpp, song
-from .harness import MockConfigEntry, async_fire_time_changed
+from .harness import (
+    MockConfigEntry,
+    MockModule,
+    async_fire_time_changed,
+    mock_integration,
+    mock_platform,
+)
 
 FALCON = "binary_sensor.fpp_remote_falcon"
 MESH = "binary_sensor.fpp_pulsemesh"
@@ -349,24 +359,49 @@ async def test_options_without_plugin(hass: HomeAssistant, second: FakeFpp) -> N
     assert "remote_falcon_token" not in flow["data_schema"].schema
 
 
-@pytest.fixture
-async def phone(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch):
-    """A phone, and the messages it gets."""
-    sent: list[dict[str, Any]] = []
-    entry = MockConfigEntry(domain=MOBILE_APP, data={})
-    entry.add_to_hass(hass)
-    device = dr.async_get(hass).async_get_or_create(
-        config_entry_id=entry.entry_id, identifiers={(MOBILE_APP, "phone")}
+class PhoneActions:
+    """Stands in for the Mobile App integration, which needs a lot installed.
+
+    It takes and renders the same as homeassistant.components.mobile_app.
+    """
+
+    ACTION_SCHEMA = cv.DEVICE_ACTION_BASE_SCHEMA.extend(
+        {
+            vol.Required("type"): "notify",
+            vol.Required("message"): cv.template,
+            vol.Optional("title"): cv.template,
+            vol.Optional("data"): cv.template_complex,
+        }
     )
 
-    async def notify(call) -> None:
-        sent.append(dict(call.data))
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
 
-    hass.services.async_register("notify", "mobile_app_phone", notify)
-    base = "homeassistant.components.mobile_app.device_action"
-    monkeypatch.setattr(f"{base}.webhook_id_from_device_id", lambda *_: "phone")
-    monkeypatch.setattr(f"{base}.supports_push", lambda *_: True)
-    monkeypatch.setattr(f"{base}.get_notify_service", lambda *_: "mobile_app_phone")
+    async def async_get_actions(self, hass: HomeAssistant, device_id: str) -> list:
+        return []
+
+    async def async_call_action_from_config(
+        self, hass: HomeAssistant, config: Any, variables: Any, context: Any
+    ) -> None:
+        self.sent.append(
+            {
+                key: template.render_complex(config[key], variables)
+                for key in ("message", "title", "data")
+            }
+        )
+
+
+@pytest.fixture
+async def phone(hass: HomeAssistant):
+    """A phone, and the messages it gets."""
+    actions = PhoneActions()
+    mock_integration(hass, MockModule("mobile_app"))
+    mock_platform(hass, "mobile_app.device_action", actions)
+    entry = MockConfigEntry(domain="mobile_app", data={})
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("mobile_app", "phone")}
+    )
     folder = Path(hass.config.path("blueprints/automation/fpp"))
     source = Path(__file__).parents[1] / "blueprints/automation/fpp"
     await hass.async_add_executor_job(
@@ -380,7 +415,7 @@ async def phone(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch):
         )
         await hass.async_block_till_done()
         assert hass.states.get("automation.automation_0").state == "on"
-        return sent
+        return actions.sent
 
     yield automate
     await hass.async_add_executor_job(shutil.rmtree, folder)
