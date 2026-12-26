@@ -37,6 +37,14 @@ TIMEOUT = aiohttp.ClientTimeout(total=10, connect=5)
 # FPP answers a restart of fppd only once it is back up.
 SYSTEM_TIMEOUT = aiohttp.ClientTimeout(total=90, connect=5)
 
+# Pictures of plugins: how each kind of file starts, and the most to accept
+ICONS = {
+    b"\x89PNG\r\n\x1a\n": "image/png",
+    b"\xff\xd8\xff": "image/jpeg",
+    b"GIF8": "image/gif",
+}
+ICON_SIZE = 256 * 1024
+
 _STATUS_NAMES = {
     "idle": STATE_IDLE,
     "playing": STATE_PLAYING,
@@ -702,6 +710,52 @@ class FppClient:
                 "plugin.php?plugin=remote-falcon&page=status.php&nopage=1", root=""
             )
         )
+
+    async def get_tailscale(self) -> dict[str, Any]:
+        """Read whether Tailscale is connected.
+
+        The answer can hold a link with which anyone could connect the controller
+        to a network of their own, and the name of the account. Neither is kept.
+        """
+        data = await self._get(
+            "plugin.php?plugin=fpp-tailscale&nopage=1&page=api-handler.php&action=status",
+            root="",
+        )
+        status = _dict(_dict(data).get("status"))
+        return {
+            key: status.get(key)
+            for key in (
+                "state",
+                "ip",
+                "dns_name",
+                "start_error",
+                "route_conflicts",
+                "routes_accepted",
+                "userspace",
+            )
+        }
+
+    async def get_plugin_icon(self, name: str) -> tuple[bytes, str] | None:
+        """Get the picture that a plugin brings along, if it has a usable one."""
+        try:
+            async with self._session.get(
+                f"{self.url}/api/plugin/{quote(name, safe='')}/icon",
+                headers=self._headers,
+                timeout=TIMEOUT,
+            ) as response:
+                if response.status != HTTPStatus.OK:
+                    return None
+                data = b""
+                async for chunk in response.content.iter_chunked(16384):
+                    data += chunk
+                    if len(data) > ICON_SIZE:
+                        return None
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise FppConnectionError(str(err) or type(err).__name__) from err
+        for start, kind in ICONS.items():
+            if data.startswith(start):
+                return data, kind
+        return None
 
     async def get_pulsemesh(self) -> dict[str, Any]:
         """Read the status of the PulseMesh Connector, without its secrets."""

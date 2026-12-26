@@ -130,5 +130,6 @@ MODE_COMMANDS: Final = frozenset({"Switch To Player Mode", "Switch To Remote Mod
 # How FPP names the plugins
 PLUGIN_REMOTE_FALCON: Final = "remote-falcon"
 PLUGIN_PULSEMESH: Final = "fpp-PulseMesh"
+PLUGIN_TAILSCALE: Final = "fpp-tailscale"
 PULSEMESH_PORT: Final = 8089
 REMOTE_FALCON_URL: Final = "https://remotefalcon.com/remote-falcon-external-api"

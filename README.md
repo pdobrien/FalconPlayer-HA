@@ -73,7 +73,7 @@ Each controller is one device.
 | Restart FPP service | Restarts the player. This stops a running show |
 | Reboot, Start next scheduled item, CPU usage, Memory usage, MQTT | MQTT shows whether FPP reaches its broker, and is unknown when FPP does not use one |
 | Power and current of each port | Turning a port on also resets its fuse |
-| Remote Falcon, PulseMesh | Whether each one is connected and works. The `problems` attribute tells what is wrong. Only with the plugin installed |
+| Remote Falcon, PulseMesh, Tailscale | Whether each one is connected and works. The `problems` attribute tells what is wrong. Only with the plugin installed |
 | Song request | An event for each song that visitors choose, see below |
 | Requested songs today | How many of those songs went to FPP |
 | Most requested song | The one that played most often this season because visitors chose it. The attributes have the top ten of today and of the season |
@@ -107,7 +107,7 @@ The card is made of blocks. Each has a title that opens and closes it, with a sh
 - **Automations** are the ones you choose. Turn them on or off, and see when they last ran. **Run now** also works while one is disabled, and skips its conditions. During a show it asks again. Turning one off does not stop it when it is already running.
 - **Cameras** shows as many cameras and image entities as you like. The pictures are new every 10 seconds, or every 3 seconds while lights are on. Select one for the live view.
 - **Controllers** lists each one with its highest temperature, lowest voltage and total current. **Open FPP** opens its own page in a new tab. Open a controller for its problems, a restart button when FPP needs one, and its processor, memory and storage use. On boards that measure it, you also see the current of each port, with a switch for its power. FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. Switching a port with a tripped fuse on resets the fuse.
-- **Plugins** has Remote Falcon and PulseMesh, if they are installed. Open Remote Falcon to see what waits and what visitors choose most, allow or stop requests, clear them, or restart the listener.
+- **Plugins** has Remote Falcon, PulseMesh and Tailscale, if they are installed. Open Remote Falcon to see what waits and what visitors choose most, allow or stop requests, clear them, or restart the listener.
 - **Test lights** has arrows that walk along the ports and models, which is handy outside with a phone.
 - **Run command** has all commands of a controller, also those of its plugins, with a form for each. It shows what FPP answers. The only exceptions are commands made of other commands, such as *If*.
 
@@ -168,12 +168,16 @@ FPP's own warnings, a weak power supply and a needed restart are mentioned, but 
 
 **Show check** is *Ready*, *Not ready* or *Checking*, with the details in its attributes. Each result is also the event `fpp_show_check`. It can also send [messages to your phone](#messages-on-your-phone).
 
-## Remote Falcon and PulseMesh
+## Remote Falcon, PulseMesh and Tailscale
 
-If your player has the plugin of [Remote Falcon](https://remotefalcon.com) or [PulseMesh](https://pulsemesh.io), there is nothing to set up. The integration finds it within five minutes and watches:
+If your player has the plugin of [Remote Falcon](https://remotefalcon.com) or [PulseMesh](https://pulsemesh.io), or a controller has that of [Tailscale](https://github.com/ChonLee/fpp-tailscale), there is nothing to set up. The integration finds it within five minutes and watches:
 
 - **Remote Falcon:** whether the plugin's listener runs, reaches Remote Falcon and can ask for requests, and whether FPP accepted the last song. This needs a version of the plugin with a status page.
 - **PulseMesh:** whether the Connector runs and is connected, and whether MultiSync, which it needs, is on. With version 2 of the Connector, you also see why PulseMesh refuses a connection, whether phones can stay in step, and which songs they cannot play yet. How many people are listening is only on [pulsemesh.io](https://pulsemesh.io/dashboard), because PulseMesh has no way for other programs to ask.
+
+- **Tailscale:** whether each controller is connected, needs someone to sign in or waits for approval, and whether a route can cut it off from your network. It is checked every minute, and every five minutes during a show. The card links to the name of each controller in Tailscale, which also works away from home. Problems show on the card, but do not count for the check before the show or its messages, because the show runs without it. The link to sign in and the name of your account are never read into Home Assistant.
+
+The pictures of these plugins on the card come from your own controller.
 
 A problem is reported when it is still there at the next check, 10 seconds later during a show and 30 seconds later the rest of the time.
 

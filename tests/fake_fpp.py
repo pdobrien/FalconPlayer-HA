@@ -223,6 +223,9 @@ class FakeFpp:
         # What the plugins and Remote Falcon answer; None for nothing useful
         self.listener: dict[str, Any] | None = None
         self.pulsemesh: dict[str, Any] | None = None
+        self.tailscale: dict[str, Any] | None = None
+        self.tailscale_asked = 0
+        self.icons: dict[str, bytes] = {}
         self.show_details: dict[str, Any] | None = None
         self.show_status = 200
         self.authorization = ""
@@ -393,6 +396,17 @@ class FakeFpp:
             if self.show_status != 200:
                 return web.Response(status=self.show_status, text="")
             return web.json_response(self.show_details)
+        if path.startswith("plugin/") and path.endswith("/icon") and get:
+            if (icon := self.icons.get(path.split("/")[1])) is None:
+                return web.Response(status=404, text="{}")
+            return web.Response(body=icon, content_type="image/png")
+        if path == "/plugin.php" and request.query.get("plugin") == "fpp-tailscale":
+            assert get
+            assert request.query["action"] == "status"
+            self.tailscale_asked += 1
+            if self.tailscale is None:
+                return web.json_response({"success": False}, status=400)
+            return web.json_response({"success": True, "status": self.tailscale})
         if path == "/plugin.php" and request.query.get("page") == "status.php":
             if self.listener is None:
                 return web.Response(text="<html>")

@@ -135,6 +135,23 @@
       "scheduler": {
         "name": "Scheduler"
       },
+      "tailscale": {
+        "name": "Tailscale",
+        "state_attributes": {
+          "dns_name": {
+            "name": "Name in Tailscale"
+          },
+          "ip": {
+            "name": "Address in Tailscale"
+          },
+          "problems": {
+            "name": "Problems"
+          },
+          "status": {
+            "name": "Status"
+          }
+        }
+      },
       "update_available": {
         "name": "FPP update"
       },

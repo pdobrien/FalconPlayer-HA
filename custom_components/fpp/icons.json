@@ -36,6 +36,12 @@
         "state": {
           "on": "mdi:calendar-check"
         }
+      },
+      "tailscale": {
+        "default": "mdi:vpn",
+        "state": {
+          "off": "mdi:cloud-alert"
+        }
       }
     },
     "button": {

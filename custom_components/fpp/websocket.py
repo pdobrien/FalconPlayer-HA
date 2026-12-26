@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from base64 import b64encode
 from typing import Any
 
 from homeassistant.auth.permissions.const import POLICY_CONTROL
@@ -14,7 +15,13 @@ from homeassistant.helpers import config_validation as cv, entity_registry as er
 import voluptuous as vol
 
 from .api import FppClient, FppError, default_argument
-from .const import DOMAIN, LOGGER
+from .const import (
+    DOMAIN,
+    LOGGER,
+    PLUGIN_PULSEMESH,
+    PLUGIN_REMOTE_FALCON,
+    PLUGIN_TAILSCALE,
+)
 from .coordinator import FppConfigEntry
 from .plugins import next_request
 
@@ -24,6 +31,13 @@ NUMBER_TYPES = frozenset({"int", "float", "range"})
 PLAIN_TYPES = frozenset({"bool", "color", "date", "time"})
 
 
+WITH_ICON = {
+    "pulsemesh": PLUGIN_PULSEMESH,
+    "remote_falcon": PLUGIN_REMOTE_FALCON,
+    "tailscale": PLUGIN_TAILSCALE,
+}
+
+
 @callback
 def async_setup_websocket(hass: HomeAssistant) -> None:
     """Register the commands."""
@@ -31,6 +45,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_command_fields)
     websocket_api.async_register_command(hass, ws_queue)
     websocket_api.async_register_command(hass, ws_library)
+    websocket_api.async_register_command(hass, ws_plugin_icon)
 
 
 @callback
@@ -268,4 +283,32 @@ async def ws_library(
             ],
             "pending": not all(map(data.lengths.is_known, system.sequences)),
         },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/plugin_icon",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("plugin"): vol.In(WITH_ICON),
+    }
+)
+@websocket_api.async_response
+async def ws_plugin_icon(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return the picture that a plugin on the controller brings along."""
+    if not (entry := _async_get_entry(hass, connection, msg)):
+        return
+    try:
+        icon = await entry.runtime_data.client.get_plugin_icon(WITH_ICON[msg["plugin"]])
+    except FppError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_UNKNOWN_ERROR, str(err))
+        return
+    if icon is None:
+        connection.send_result(msg["id"], None)
+        return
+    data, kind = icon
+    connection.send_result(
+        msg["id"], f"data:{kind};base64,{b64encode(data).decode('ascii')}"
     )

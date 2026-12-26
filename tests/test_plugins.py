@@ -1,5 +1,6 @@
 """Remote Falcon and PulseMesh."""
 
+from base64 import b64encode
 from datetime import timedelta
 import json
 from pathlib import Path
@@ -296,6 +297,125 @@ async def test_pulsemesh_2(hass: HomeAssistant, fpp: FakeFpp) -> None:
     waiting = hass.states.get(MESH).attributes["songs_not_ready"]
     assert waiting == ["Deck", "Broken"]
     assert hass.states.get(MESH).attributes["songs"] == 3
+
+
+TAILSCALE = "binary_sensor.fpp_tailscale"
+JOINED = {
+    "state": "connected",
+    "ip": "100.64.0.7",
+    "hostname": "porch",
+    "dns_name": "porch.tail1234.ts.net",
+    "tailnet": "owner@example.com",
+    "account": "owner@example.com",
+    "route_conflicts": [],
+    "routes_accepted": None,
+    "userspace": False,
+}
+
+
+async def test_tailscale(hass: HomeAssistant, fpp: FakeFpp, freezer) -> None:
+    """Whether each controller can be reached from elsewhere."""
+    fpp.plugins = ["fpp-tailscale"]
+    fpp.tailscale = JOINED
+    entry = await add(hass, fpp)
+
+    async def later(minutes: int = 2) -> None:
+        freezer.tick(timedelta(minutes=minutes))
+        await update(hass, entry)
+
+    found = hass.states.get(TAILSCALE)
+    assert found.state == "on"
+    assert found.attributes["ip"] == "100.64.0.7"
+    assert found.attributes["dns_name"] == "porch.tail1234.ts.net"
+
+    # With this link, anyone could connect the controller to their own network.
+    link = "https://login.tailscale.com/a/secret"
+    fpp.tailscale = {"state": "needs_auth", "auth_url": link}
+    await later()
+    assert (state(hass, TAILSCALE), problems(hass, TAILSCALE)) == ("off", [])
+    await update(hass, entry)
+    assert problems(hass, TAILSCALE) == ["Tailscale needs someone to sign in"]
+    dump = str([item.as_dict() for item in hass.states.async_all()])
+    dump += str(await entry.runtime_data.client.get_tailscale())
+    assert "secret" not in dump
+    fpp.tailscale = JOINED
+    await later()
+    dump = str([item.as_dict() for item in hass.states.async_all()])
+    dump += str(await entry.runtime_data.client.get_tailscale())
+    assert "owner@" not in dump
+    dump = str(await async_get_config_entry_diagnostics(hass, entry))
+    assert "tail1234" not in dump
+    assert "100.64" not in dump
+    # It says nothing about the show.
+    assert service_problems(entry) == []
+
+    for change, expected in (
+        ({"state": "needs_approval"}, "Waits for approval"),
+        ({"state": "daemon_down", "start_error": "No TUN"}, "Tailscale is not running"),
+        (JOINED | {"route_conflicts": ["10.0.0.0/24"]}, "A route in Tailscale can cut"),
+        (JOINED | {"userspace": True}, "FPP's password does not count"),
+    ):
+        fpp.tailscale = change
+        await later()
+        await update(hass, entry)
+        assert problems(hass, TAILSCALE)[0].startswith(expected)
+    # A route that is refused does no harm, and turning it off is a choice.
+    fpp.tailscale = JOINED | {"route_conflicts": ["x"], "routes_accepted": False}
+    await later()
+    assert (state(hass, TAILSCALE), problems(hass, TAILSCALE)) == ("on", [])
+    fpp.tailscale = {"state": "disconnected"}
+    await later()
+    assert (state(hass, TAILSCALE), problems(hass, TAILSCALE)) == ("off", [])
+    fpp.tailscale = None
+    await later()
+    assert state(hass, TAILSCALE) == "unknown"
+
+
+async def test_tailscale_during_a_show(
+    hass: HomeAssistant, fpp: FakeFpp, freezer
+) -> None:
+    """It takes a small controller some work, so ask less while it plays."""
+    fpp.plugins = ["fpp-tailscale", "remote-falcon"]
+    fpp.tailscale = JOINED
+    fpp.items = [song("Deck")]
+    fpp.play_item(1)
+    entry = await add(hass, fpp)
+    asked = fpp.tailscale_asked
+    for _ in range(24):
+        freezer.tick(10)
+        await update(hass, entry)
+    assert fpp.tailscale_asked == asked
+    freezer.tick(60)
+    await update(hass, entry)
+    assert fpp.tailscale_asked == asked + 1
+    assert state(hass, FALCON) == "on"
+
+
+async def test_plugin_icon(hass: HomeAssistant, fpp: FakeFpp, hass_ws_client) -> None:
+    """The picture comes from the controller."""
+    await add(hass, fpp)
+    client = await hass_ws_client(hass)
+
+    async def ask(plugin: str) -> dict[str, Any]:
+        await client.send_json_auto_id(
+            {"type": "fpp/plugin_icon", "entity_id": FALCON, "plugin": plugin}
+        )
+        return await client.receive_json()
+
+    picture = b"\x89PNG\r\n\x1a\n" + b"x" * 40000
+    fpp.icons = {
+        "remote-falcon": picture,
+        "fpp-PulseMesh": b"<svg onload='alert(1)'/>",
+        "fpp-tailscale": picture * 10,
+    }
+    address = (await ask("remote_falcon"))["result"]
+    assert address == "data:image/png;base64," + b64encode(picture).decode()
+    # Something else than a picture, and one that is far too large
+    assert (await ask("pulsemesh"))["result"] is None
+    assert (await ask("tailscale"))["result"] is None
+    fpp.icons = {}
+    assert (await ask("remote_falcon"))["result"] is None
+    assert (await ask("../system/info"))["success"] is False
 
 
 async def test_queued(hass: HomeAssistant, fpp: FakeFpp) -> None:

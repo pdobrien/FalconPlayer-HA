@@ -26,6 +26,14 @@ const PATTERNS = {
 const TRIGGERS =
   /^(FPPD|MEDIA|PLAYLIST)_(STARTED|STOPPED|STOPPING_\w+)$|^OUTPUTS_(EN|DIS)ABLED$|^EFUSE_TRIGGERED$/;
 const HOURLY_FORECAST = 2;
+const WEATHER = {
+  "clear-night": "weather-night",
+  exceptional: "alert-circle-outline",
+  partlycloudy: "weather-partly-cloudy",
+  "snowy-rainy": "weather-snowy-rainy",
+};
+// Shown until the plugin's own picture is there
+const PLUGIN_ICONS = { remote_falcon: "mdi:bird", pulsemesh: "mdi:cast-audio", tailscale: "mdi:vpn" };
 
 // The parts of the card, in their usual order
 const BLOCKS = {
@@ -416,6 +424,19 @@ const STYLE = `
   .more .problems { list-style: none; margin: 0; padding: 0; font-size: 14px; line-height: 1.45; color: var(--primary-text-color); }
   .more .problems:empty { display: none; }
   .more { display: grid; gap: 12px; padding: 4px 0 14px 22px; }
+  .services summary { grid-template-columns: 10px 26px 1fr auto 12px; }
+  .services summary::after { grid-area: 1 / 5; }
+  .logo { position: relative; display: grid; place-items: center; width: 26px; height: 26px;
+    --mdc-icon-size: 22px; color: var(--secondary-text-color); }
+  .logo.loaded ha-icon { display: none; }
+  .logo .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+    background: none; border-radius: 5px; }
+  .nodes { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .nodes li { display: grid; grid-template-columns: 10px 1fr; gap: 2px 12px; align-items: center; }
+  .nodes p { grid-column: 2; margin: 0; font-size: 14px; line-height: 1.45; white-space: pre-line;
+    color: var(--primary-text-color); overflow-wrap: anywhere; }
+  .nodes p:last-child { display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--secondary-text-color); }
+  .nodes p a { color: var(--primary-color); }
   .health { font-variant-numeric: tabular-nums; }
   .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 8px 12px; margin: 0; }
   .facts.wide-facts { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
@@ -453,7 +474,7 @@ const STYLE = `
   .check ul { grid-column: 2 / -1; list-style: none; margin: 0; padding: 0; color: var(--primary-text-color); }
   .check ul:empty { display: none; }
   .check .note { color: var(--secondary-text-color); }
-  .check .lamp.none { background: color-mix(in srgb, var(--primary-text-color) 26%, transparent); }
+  .lamp.none { background: color-mix(in srgb, var(--primary-text-color) 26%, transparent); }
   .plain { min-width: 0; }
   .plain summary { min-height: 44px; gap: 10px; font-size: 14px; font-weight: 400; line-height: 1.35;
     color: var(--secondary-text-color); }
@@ -474,7 +495,9 @@ const STYLE = `
   .list li.past { opacity: .5; }
   .list li.current { font-weight: 600; }
   .list small { font-size: 13px; font-weight: 400; color: var(--secondary-text-color); display: block; }
-  .sky { margin: 0; font-size: 14px; line-height: 1.45; color: var(--secondary-text-color); white-space: pre-line; }
+  .sky { display: flex; align-items: center; gap: 14px; }
+  .sky ha-icon { flex: none; --mdc-icon-size: 34px; color: var(--secondary-text-color); }
+  .sky p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--secondary-text-color); white-space: pre-line; }
   .switches { list-style: none; margin: 0; padding: 0; }
   .more .choices { grid-template-columns: 1fr 1fr; }
   .wait { display: grid; gap: 2px; }
@@ -764,7 +787,10 @@ class FppCard extends HTMLElement {
       ),
     );
     const presets = ref("presets", el("div", { className: "choices" }));
-    const sky = ref("sky", el("p", { className: "sky" }));
+    const sky = ref(
+      "sky",
+      el("div", { className: "sky" }, ref("skyIcon", el("ha-icon")), ref("skyText", el("p"))),
+    );
     const start = ref(
       "start",
       el(
@@ -861,9 +887,10 @@ class FppCard extends HTMLElement {
     block("automations", ref("automations", el("ul", { className: "automations" })));
     block("cameras", ref("cameras", el("div", { className: "cameras" })));
     block("controllers", ref("controllers", el("ul", { className: "controllers" })));
-    block("plugins", ref("services", el("ul", { className: "controllers" })));
+    block("plugins", ref("services", el("ul", { className: "controllers services" })));
     this._rows = new Map();
     this._services = new Map();
+    this._tailscale = undefined;
     this._forms = {};
     this._refs = refs;
     this._arrangement = undefined;
@@ -1009,6 +1036,20 @@ class FppCard extends HTMLElement {
           text: text.includes(name.textContent) ? text : `${name.textContent}: ${text}`,
           block: "plugins",
           item,
+        })),
+      );
+    }
+    // Not being reachable from outside does not touch the show, so only what someone has to solve.
+    for (const controller of this._controllers) {
+      const state = this._state(controller, "binary_sensor.tailscale");
+      const node = this._tailscale?.controllers.get(controller.id);
+      if (!node || missing(state)) continue;
+      errors.push(
+        ...(state.attributes.problems ?? []).map((text) => ({
+          level: "warn",
+          text: `${controller.name}: ${text}`,
+          block: "plugins",
+          item: this._tailscale.item,
         })),
       );
     }
@@ -1619,7 +1660,8 @@ class FppCard extends HTMLElement {
       const now = show.start <= Date.now();
       lines.push(`${now ? "Rest of the show" : "During the next show"}: ${during.join(", ")}`);
     }
-    setText(refs.sky, lines.join("\n"));
+    setText(refs.skyText, lines.join("\n"));
+    refs.skyIcon.setAttribute("icon", `mdi:${WEATHER[weather.state] ?? `weather-${weather.state}`}`);
   }
 
   /** A new picture now and then, more often while there is something to see. */
@@ -1995,6 +2037,14 @@ class FppCard extends HTMLElement {
           return row.item;
         }),
     );
+    const connected = this._controllers
+      .filter((controller) => this._state(controller, "binary_sensor.tailscale"))
+      .sort((one, other) => (other === this._main) - (one === this._main));
+    if (connected.length) {
+      this._tailscale ??= this._buildTailscale();
+      states.push(this._updateTailscale(connected));
+      rows.push(this._tailscale.item);
+    }
     this._offer("plugins", rows.length);
     const count = (state) => states.filter((value) => value === state).length;
     this._summarize(
@@ -2009,6 +2059,122 @@ class FppCard extends HTMLElement {
         refs.services.children.length !== rows.length) {
       refs.services.replaceChildren(...rows);
     }
+  }
+
+  /** The picture of a plugin, which comes from the controller it runs on. */
+  _pluginIcon(kind) {
+    const image = artwork();
+    const icon = el("span", { className: "logo" }, el("ha-icon", { icon: PLUGIN_ICONS[kind] }), image);
+    image.addEventListener("load", () => icon.classList.add("loaded"));
+    const key = `fpp-card/icon/${kind}`;
+    try {
+      showArtwork(image, localStorage.getItem(key) ?? undefined);
+    } catch {
+      // Then it is asked for each time.
+    }
+    const entity = this._controllers
+      .map((controller) => this._state(controller, `binary_sensor.${kind}`))
+      .find((state) => !missing(state))?.entity_id;
+    if (entity) {
+      this._hass
+        .callWS({ type: `${PLATFORM}/plugin_icon`, entity_id: entity, plugin: kind })
+        .then((address) => {
+          if (!address?.startsWith("data:image/")) return;
+          showArtwork(image, address);
+          localStorage.setItem(key, address);
+        })
+        // The general icon stays.
+        .catch(() => undefined);
+    }
+    return icon;
+  }
+
+  /** Tailscale can run on every controller, so they share one row. */
+  _buildTailscale() {
+    const row = { controllers: new Map() };
+    const part = (name, node) => (row[name] = node);
+    row.item = el(
+      "li",
+      {},
+      el(
+        "details",
+        {},
+        el(
+          "summary",
+          {},
+          part("lamp", el("span", { className: "lamp" })),
+          this._pluginIcon("tailscale"),
+          el("span", { className: "what" }, el("b", {}, "Tailscale"), part("status", el("span"))),
+        ),
+        el("div", { className: "more" }, part("list", el("ul", { className: "nodes" }))),
+      ),
+    );
+    return row;
+  }
+
+  _updateTailscale(controllers) {
+    const row = this._tailscale;
+    const items = controllers.map((controller) => {
+      const state = this._state(controller, "binary_sensor.tailscale");
+      const { problems = [], status, ip, dns_name: name } = state.attributes;
+      let node = row.controllers.get(controller.id);
+      if (!node) {
+        node = { lamp: el("span"), name: el("b"), status: el("span"), address: el("p"), problems: el("p") };
+        const link = () => el("a", { target: "_blank", rel: "noreferrer" });
+        Object.assign(node, { page: link(), away: link() });
+        node.page.textContent = "Open";
+        node.address.append(node.away, (node.ip = el("span")));
+        node.item = el(
+          "li",
+          {},
+          node.lamp,
+          el("div", { className: "what" }, node.name, node.status, node.page),
+          node.problems,
+          node.address,
+        );
+        row.controllers.set(controller.id, node);
+      }
+      const text = problems.length
+        ? "Needs attention"
+        : { on: "Connected", off: status === "starting" ? "Connecting" : "Turned off", unknown: "Status not known" }[
+            state.state
+          ] ?? "Not reachable";
+      node.level = problems.length || state.state === "unknown" ? "warn" : { on: "", off: "none" }[state.state] ?? "bad";
+      node.lamp.className = `lamp ${node.level}`;
+      node.text = text;
+      node.problem = problems.length > 0;
+      setText(node.name, controller.name);
+      setText(node.status, text);
+      setText(node.problems, problems.join("\n"));
+      setHidden(node.problems, !problems.length);
+      const { url = "" } = controller;
+      setHidden(node.page, !/^https?:/.test(url));
+      if (!node.page.hidden) node.page.href = new URL("/plugin.php?plugin=fpp-tailscale&page=tailscale.php", url).href;
+      // This name also works away from home, on a device with Tailscale.
+      const reachable = state.state === "on" && /^[\w.-]+$/.test(name ?? "");
+      setHidden(node.address, !reachable && !ip);
+      setHidden(node.away, !reachable);
+      if (reachable) node.away.href = `http://${name}/`;
+      setText(node.away, reachable ? name : "");
+      setText(node.ip, ip ?? "");
+      return node;
+    });
+    if (items.some(({ item }, index) => row.list.children[index] !== item) ||
+        row.list.children.length !== items.length) {
+      row.list.replaceChildren(...items.map(({ item }) => item));
+    }
+    const level = ["bad", "warn", "none", ""].find((name) => items.some((node) => node.level === name));
+    row.lamp.className = `lamp ${level}`;
+    const on = items.filter(({ text }) => text === "Connected").length;
+    setText(
+      row.status,
+      items.length === 1
+        ? items[0].text
+        : on === items.length
+          ? `All ${on} connected`
+          : `${on} of ${items.length} connected`,
+    );
+    return items.some(({ problem }) => problem) ? "off" : on === items.length ? "on" : "other";
   }
 
   _buildService(kind) {
@@ -2029,6 +2195,7 @@ class FppCard extends HTMLElement {
             "summary",
             {},
             part("lamp", el("span", { className: "lamp" })),
+            this._pluginIcon(kind),
             el(
               "span",
               { className: "what" },

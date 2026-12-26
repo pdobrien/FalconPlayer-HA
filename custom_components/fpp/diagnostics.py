@@ -27,7 +27,9 @@ TO_REDACT = {
     CONF_REMOTE_FALCON_TOKEN,
     CONF_URL,
     CONF_USERNAME,
+    "dns_name",
     "host_name",
+    "ip",
     "uuid",
 }
 
@@ -47,7 +49,7 @@ async def async_get_config_entry_diagnostics(
         "status_updates_ok": data.status.last_update_success,
         "system": async_redact_data(system, TO_REDACT),
         "hardware": asdict(data.hardware.data),
-        "plugins": asdict(data.plugins.data)
+        "plugins": async_redact_data(asdict(data.plugins.data), TO_REDACT)
         | {"installed": sorted(data.plugins.data.installed)},
         "remote_falcon_api": data.show and data.show.last_update_success,
         "show_check": hass.data[DATA_CHECKS].get(entry).as_dict(),

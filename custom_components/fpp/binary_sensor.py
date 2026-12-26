@@ -25,6 +25,7 @@ from .const import (
     DOMAIN,
     PLUGIN_PULSEMESH,
     PLUGIN_REMOTE_FALCON,
+    PLUGIN_TAILSCALE,
     STATE_PLAYING,
 )
 from .coordinator import (
@@ -139,10 +140,8 @@ async def async_setup_entry(
         entry,
         plugins,
         async_add_entities,
-        lambda: plugins.data.installed & {PLUGIN_PULSEMESH, PLUGIN_REMOTE_FALCON},
-        lambda name: [
-            FppPulseMesh(entry) if name == PLUGIN_PULSEMESH else FppRemoteFalcon(entry)
-        ],
+        lambda: plugins.data.installed & PLUGIN_SENSORS.keys(),
+        lambda name: [PLUGIN_SENSORS[name](entry)],
     )
 
     hardware = entry.runtime_data.hardware
@@ -422,3 +421,40 @@ class FppPulseMesh(FppEntity[FppPluginCoordinator], BinarySensorEntity):
             "songs_not_ready": list(report.songs_not_ready) if report else [],
             "version": report.version if report else None,
         }
+
+
+class FppTailscale(FppEntity[FppPluginCoordinator], BinarySensorEntity):
+    """On while the controller is connected through Tailscale."""
+
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_translation_key = "tailscale"
+
+    def __init__(self, entry: FppConfigEntry) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.plugins, "tailscale")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the state. Unknown when the plugin does not report."""
+        report = self.coordinator.data.tailscale
+        return None if report is None else report.state == "connected"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return what is wrong, and where to find the controller."""
+        report = self.coordinator.data.tailscale
+        return {
+            "problems": list(report.problems) if report else [],
+            "status": report.state if report else None,
+            "ip": report.ip if report else None,
+            "dns_name": report.dns_name if report else None,
+        }
+
+
+PLUGIN_SENSORS: dict[
+    str, Callable[[FppConfigEntry], FppPulseMesh | FppRemoteFalcon | FppTailscale]
+] = {
+    PLUGIN_PULSEMESH: FppPulseMesh,
+    PLUGIN_REMOTE_FALCON: FppRemoteFalcon,
+    PLUGIN_TAILSCALE: FppTailscale,
+}

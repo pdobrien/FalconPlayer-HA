@@ -24,6 +24,7 @@ from .const import (
     LOGGER,
     PLUGIN_PULSEMESH,
     PLUGIN_REMOTE_FALCON,
+    PLUGIN_TAILSCALE,
     REMOTE_FALCON_URL,
     STATE_PLAYING,
 )
@@ -35,6 +36,8 @@ if TYPE_CHECKING:
 PLUGIN_INTERVALS = (timedelta(seconds=10), timedelta(seconds=30))
 # Remote Falcon asks for 5 seconds or slower.
 SHOW_INTERVALS = (timedelta(seconds=10), timedelta(seconds=60))
+# Tailscale's status takes a small controller some work, so ask less during a show.
+TAILSCALE_INTERVALS = (timedelta(minutes=5), timedelta(minutes=1))
 # Look this often for plugins that were added or removed
 INSTALLED_INTERVAL = timedelta(minutes=5)
 # The listener reports every 10 seconds. Its own page warns after this long.
@@ -95,6 +98,25 @@ class PulseMesh:
     songs_not_ready: tuple[str, ...] = ()
 
 
+TAILSCALE_PROBLEMS = {
+    "needs_auth": "Tailscale needs someone to sign in",
+    "needs_approval": "Waits for approval in the Tailscale admin console",
+    "daemon_down": "Tailscale is not running",
+    "not_installed": "Tailscale itself is not installed",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Tailscale:
+    """How the Tailscale plugin is connected."""
+
+    state: str
+    problems: tuple[str, ...] = ()
+    # The address and name of the controller in the network
+    ip: str | None = None
+    dns_name: str | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class FppPluginData:
     """The plugins, as far as they are installed and could be read."""
@@ -102,6 +124,7 @@ class FppPluginData:
     installed: frozenset[str] = frozenset()
     remote_falcon: RemoteFalcon | None = None
     pulsemesh: PulseMesh | None = None
+    tailscale: Tailscale | None = None
 
 
 def _dict(value: Any) -> dict[str, Any]:
@@ -202,6 +225,26 @@ def parse_pulsemesh(data: dict[str, Any]) -> PulseMesh | None:
     )
 
 
+def parse_tailscale(data: dict[str, Any]) -> Tailscale | None:
+    """Judge the plugin's status, like its own page does."""
+    if not (state := _text(data.get("state"))):
+        return None
+    problems = []
+    if text := TAILSCALE_PROBLEMS.get(state):
+        reason = _text(data.get("start_error"))
+        problems.append(f"{text}: {reason[:200]}" if reason else text)
+    if state == "connected":
+        if data.get("route_conflicts") and data.get("routes_accepted") is not False:
+            problems.append(
+                "A route in Tailscale can cut this controller off from your network"
+            )
+        if data.get("userspace") is True:
+            problems.append("FPP's password does not count for visitors from Tailscale")
+    return Tailscale(
+        state, tuple(problems), _text(data.get("ip")), _text(data.get("dns_name"))
+    )
+
+
 class FppPluginCoordinator(DataUpdateCoordinator[FppPluginData]):
     """Follows the plugins that a player has."""
 
@@ -227,6 +270,7 @@ class FppPluginCoordinator(DataUpdateCoordinator[FppPluginData]):
         self._client = client
         self._status = status
         self._looked: datetime | None = None
+        self._asked_tailscale: datetime | None = None
         self._suspected: set[str] = set()
 
     async def async_confirm(self) -> None:
@@ -245,9 +289,11 @@ class FppPluginCoordinator(DataUpdateCoordinator[FppPluginData]):
                 translation_key="update_failed",
                 translation_placeholders={"error": str(err)},
             ) from err
+        active = self._status.data.state in ACTIVE_STATES
         if data.installed & {PLUGIN_PULSEMESH, PLUGIN_REMOTE_FALCON}:
-            active = self._status.data.state in ACTIVE_STATES
             self.update_interval = PLUGIN_INTERVALS[0 if active else 1]
+        elif PLUGIN_TAILSCALE in data.installed:
+            self.update_interval = TAILSCALE_INTERVALS[0 if active else 1]
         else:
             self.update_interval = INSTALLED_INTERVAL
         return data
@@ -275,13 +321,41 @@ class FppPluginCoordinator(DataUpdateCoordinator[FppPluginData]):
                 pulsemesh = PulseMesh(problems=("The Connector is not running",))
             except FppResponseError as err:
                 LOGGER.debug("Unexpected answer from PulseMesh: %s", err)
+        tailscale = self.data.tailscale if PLUGIN_TAILSCALE in installed else None
+        if PLUGIN_TAILSCALE in installed and self._ask_tailscale(now):
+            self._asked_tailscale = now
+            try:
+                tailscale = self._settle(
+                    PLUGIN_TAILSCALE,
+                    parse_tailscale(await self._client.get_tailscale()),
+                    self.data.tailscale,
+                )
+            except FppResponseError as err:
+                LOGGER.debug("This Tailscale plugin has no status: %s", err)
+                tailscale = None
+            except FppConnectionError as err:
+                if not self._status.last_update_success:
+                    raise
+                # Only Tailscale is stuck, which says nothing about the others.
+                LOGGER.debug("Tailscale does not answer: %s", err)
+                tailscale = None
         return FppPluginData(
             installed,
             self._settle(PLUGIN_REMOTE_FALCON, remote_falcon, self.data.remote_falcon),
             self._settle(PLUGIN_PULSEMESH, pulsemesh, self.data.pulsemesh),
+            tailscale,
         )
 
-    def _settle[PluginT: (RemoteFalcon, PulseMesh)](
+    def _ask_tailscale(self, now: datetime) -> bool:
+        """Return whether it is time to ask again."""
+        if self._asked_tailscale is None or PLUGIN_TAILSCALE in self._suspected:
+            return True
+        active = self._status.data.state in ACTIVE_STATES
+        # A bit early is better than one round later.
+        wait = TAILSCALE_INTERVALS[0 if active else 1] - timedelta(seconds=5)
+        return now - self._asked_tailscale >= wait
+
+    def _settle[PluginT: (RemoteFalcon, PulseMesh, Tailscale)](
         self, name: str, new: PluginT | None, old: PluginT | None
     ) -> PluginT | None:
         """Only report a problem that is still there the next time."""
