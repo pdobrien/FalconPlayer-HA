@@ -339,7 +339,8 @@ const STYLE = `
     min-height: 48px; padding: 3px 0; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; text-wrap: pretty; }
   .automations .run { min-width: 84px; min-height: 40px; padding: 0 12px; font-size: 14px; }
   .automations small { display: block; font-size: 13px; color: var(--secondary-text-color); }
-  .cameras { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+  .cameras { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(200px, 34%)), 1fr)); gap: 10px; }
+  .cameras > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
   .top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
   .muted, .top { color: var(--secondary-text-color); font-size: 14px; line-height: 1.4; }
   h2 { margin: 2px 0 0; font-size: 22px; font-weight: 600; line-height: 1.25;
@@ -974,11 +975,17 @@ class FppCard extends HTMLElement {
     // Only now, and with usual heights: opening something must not move others.
     const each = (width - (columns - 1) * GAP) / columns - 32;
     const rows = (count, least, height) => Math.ceil(count / Math.max(1, Math.floor(each / least))) * height;
+    // Two next to each other, and the first one large if that leaves no gap
+    const pictures = (count) => {
+      const pair = Math.floor(count / 2);
+      if (each < 410) return count * (each * 0.56 + 30);
+      return pair * (each * 0.28 + 30) + (count - pair * 2) * (each * 0.56 + 30);
+    };
     const heights = {
       play: 190 + (config.presets && this._main?.presets.length ? 58 : 0) + (config.levels ? 64 : 0),
       switches: rows(config.power.length, 144, 52),
       automations: config.automations.length * 48,
-      cameras: rows(config.cameras.length, 210, (each / Math.max(1, Math.floor(each / 210))) * 0.56 + 30),
+      cameras: pictures(config.cameras.length),
       controllers: refs.controllers.children.length * 44,
       plugins: refs.services.children.length * 44,
       test: 290,

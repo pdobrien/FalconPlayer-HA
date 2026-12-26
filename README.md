@@ -4,16 +4,16 @@ Run your [Falcon Player](https://github.com/FalconChristmas/fpp) light show from
 
 ![The dashboard card during a show, on a computer and on a phone](docs/card.png)
 
-- **A dashboard card that comes with it.** The song and its progress, what is up next, the schedule, volume and brightness, and the health of every controller. There is nothing else to install.
+- **A dashboard card that comes with it.** The song and its progress, what is up next, volume and brightness, your power switches, automations and cameras, and the health of every controller. It fits a phone and fills a wide screen, and you choose what is on it. There is nothing else to install.
 - **Full control.** Start playlists or single sequences, repeat, pause, skip, or stop after the current song. Press your command presets, or run any FPP command with a form that lists the choices.
 - **Light testing.** Test all lights, one port or one model, and step through them with your phone outside.
 - **Problems you would miss from inside.** Tripped fuses, remotes that do not play along, FPP's own warnings, and pending restarts and updates, next to the temperature and voltage of each controller.
 - **Ready before the show starts.** Half an hour before, or whenever you like, it checks that every controller is up and has the files it needs, and tells your phone.
-- **Remote Falcon and PulseMesh.** See whether they are connected, what visitors request, and get a message on your phone when something is wrong.
+- **Remote Falcon, PulseMesh and Tailscale.** See whether they are connected, what visitors request and like most, and get a message on your phone when visitors would notice a problem.
 - **Made for automations.** The same values are entities, the schedule is a calendar, and there are actions for playlists, tests and commands.
 - **Easy to set up.** Controllers are discovered on your network, and each one also finds the others it knows through MultiSync. Everything stays local, unless you add a Remote Falcon API token. If FPP and Home Assistant share an MQTT broker, changes show up almost at once.
 
-This is an unofficial community project. It is not made or endorsed by the Falcon Player team.
+This is an unofficial community project. It is not made or endorsed by the teams of Falcon Player, Remote Falcon, PulseMesh or Tailscale.
 
 ## Requirements
 
@@ -105,7 +105,7 @@ The card is made of blocks. Each has a title that opens and closes it, with a sh
 - **Play** starts a playlist or a single sequence, and you choose whether it repeats. **Stop** asks whether to stop now, after this item, or after this loop. During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing. Volume, brightness and your command presets are here too, except the presets that FPP runs by itself, such as *FPPD_STARTED*.
 - **Switches** are the switches and lights you choose, such as those of your power supplies.
 - **Automations** are the ones you choose. Turn them on or off, and see when they last ran. **Run now** also works while one is disabled, and skips its conditions. During a show it asks again. Turning one off does not stop it when it is already running.
-- **Cameras** shows as many cameras and image entities as you like. The pictures are new every 10 seconds, or every 3 seconds while lights are on. Select one for the live view.
+- **Cameras** shows as many cameras and image entities as you like. The pictures are new every 10 seconds, or every 3 seconds while lights are on. Select one for the live view. With an odd number, the first one is large.
 - **Controllers** lists each one with its highest temperature, lowest voltage and total current. **Open FPP** opens its own page in a new tab. Open a controller for its problems, a restart button when FPP needs one, and its processor, memory and storage use. On boards that measure it, you also see the current of each port, with a switch for its power. FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. Switching a port with a tripped fuse on resets the fuse.
 - **Plugins** has Remote Falcon, PulseMesh and Tailscale, if they are installed. Open Remote Falcon to see what waits and what visitors choose most, allow or stop requests, clear them, or restart the listener.
 - **Test lights** has arrows that walk along the ports and models, which is handy outside with a phone.
@@ -174,7 +174,6 @@ If your player has the plugin of [Remote Falcon](https://remotefalcon.com) or [P
 
 - **Remote Falcon:** whether the plugin's listener runs, reaches Remote Falcon and can ask for requests, and whether FPP accepted the last song. This needs a version of the plugin with a status page.
 - **PulseMesh:** whether the Connector runs and is connected, and whether MultiSync, which it needs, is on. With version 2 of the Connector, you also see why PulseMesh refuses a connection, whether phones can stay in step, and which songs they cannot play yet. How many people are listening is only on [pulsemesh.io](https://pulsemesh.io/dashboard), because PulseMesh has no way for other programs to ask.
-
 - **Tailscale:** whether each controller is connected, needs someone to sign in or waits for approval, and whether a route can cut it off from your network. It is checked every minute, and every five minutes during a show. The card links to the name of each controller in Tailscale, which also works away from home. Problems show on the card, but do not count for the check before the show or its messages, because the show runs without it. The link to sign in and the name of your account are never read into Home Assistant.
 
 The pictures of these plugins on the card come from your own controller.
@@ -319,7 +318,7 @@ actions:
 
 ## Problems?
 
-Download the diagnostics from the device page and attach them to an [issue](https://github.com/pdobrien/FalconPlayer-HA/issues). The controller's address, password and ID are removed, and so are Remote Falcon's token and secret. Playlist names and warnings are not, so look them over first.
+Download the diagnostics from the device page and attach them to an [issue](https://github.com/pdobrien/FalconPlayer-HA/issues). The controller's address, password and ID are removed, and so are its address and name in Tailscale, and Remote Falcon's token and secret. Playlist names and warnings are not, so look them over first.
 
 ## Development
 
