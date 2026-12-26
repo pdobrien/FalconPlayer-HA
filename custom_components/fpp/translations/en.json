@@ -375,25 +375,59 @@
       "remote_falcon_connect": "Could not reach Remote Falcon"
     },
     "step": {
-      "init": {
+      "general": {
         "data": {
-          "check_minutes": "Check before the show",
           "model_lights": "Add a light for each model",
           "mqtt_topic": "MQTT topic",
-          "remote_falcon_secret": "Remote Falcon API secret key",
-          "remote_falcon_token": "Remote Falcon API access token",
           "scan_interval": "Update interval",
           "use_mqtt": "Use MQTT for instant updates"
         },
         "data_description": {
-          "check_minutes": "How long before a scheduled show to check that everything is ready. Your controllers need power by then, and get three minutes to start. 0 turns the check off",
           "model_lights": "Control each model by itself, with colors and effects. This can add many lights",
           "mqtt_topic": "Leave empty to detect it. It looks like falcon/player/FPP",
-          "remote_falcon_secret": "Only shown right after you select Refresh Secret there. That stops other things that use the old secret",
-          "remote_falcon_token": "Optional. Shows requests as soon as visitors make them. In the [Remote Falcon control panel]({account_url}), open Account Settings, then Account, and request API access",
           "scan_interval": "How often to ask the controller for its status",
           "use_mqtt": "Needs the MQTT integration, and FPP connected to the same broker"
-        }
+        },
+        "title": "Updates, MQTT and lights"
+      },
+      "init": {
+        "menu_options": {
+          "general": "Updates, MQTT and lights",
+          "remote_falcon": "Remote Falcon",
+          "show": "Show check and messages"
+        },
+        "title": "Options"
+      },
+      "remote_falcon": {
+        "data": {
+          "remote_falcon_secret": "Remote Falcon API secret key",
+          "remote_falcon_token": "Remote Falcon API access token"
+        },
+        "data_description": {
+          "remote_falcon_secret": "Only shown right after you select Refresh Secret there. That stops other things that use the old secret",
+          "remote_falcon_token": "Optional. Shows requests as soon as visitors make them. In the [Remote Falcon control panel]({account_url}), open Account Settings, then Account, and request API access"
+        },
+        "title": "Remote Falcon"
+      },
+      "show": {
+        "data": {
+          "alert_not_ready": "Something is wrong before the show",
+          "alert_problems": "Problems during the show, and when they are solved",
+          "alert_ready": "Everything is ready for the show",
+          "alert_requests": "Song requests",
+          "check_minutes": "Check before the show",
+          "notify": "Send messages to",
+          "request_pause": "Least time between messages about requests"
+        },
+        "data_description": {
+          "alert_problems": "Such as a tripped fuse, a controller that drops out or does not play along, or a lost connection to Remote Falcon or PulseMesh. Only what lasts a minute",
+          "alert_requests": "With a Remote Falcon API token right when a visitor asks, and otherwise when the song is about to play",
+          "check_minutes": "How long before a scheduled show to check that everything is ready. Your controllers need power by then, and get three minutes to start. 0 turns the check off",
+          "notify": "For example phones with the Home Assistant app. Leave empty for no messages",
+          "request_pause": "A busy evening can bring dozens. Those in between are left out. 0 tells about every one"
+        },
+        "description": "Choose a phone, and it gets a message about each subject that is on.",
+        "title": "Show check and messages"
       }
     }
   },

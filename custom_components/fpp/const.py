@@ -26,7 +26,13 @@ PLATFORMS: Final = [
 
 DEFAULT_USERNAME: Final = "admin"
 
+CONF_ALERT_NOT_READY: Final = "alert_not_ready"
+CONF_ALERT_PROBLEMS: Final = "alert_problems"
+CONF_ALERT_READY: Final = "alert_ready"
+CONF_ALERT_REQUESTS: Final = "alert_requests"
 CONF_CHECK_MINUTES: Final = "check_minutes"
+CONF_NOTIFY: Final = "notify"
+CONF_REQUEST_PAUSE: Final = "request_pause"
 CONF_MODEL_LIGHTS: Final = "model_lights"
 CONF_MQTT_TOPIC: Final = "mqtt_topic"
 CONF_USE_MQTT: Final = "use_mqtt"
@@ -35,6 +41,7 @@ CONF_REMOTE_FALCON_SECRET: Final = "remote_falcon_secret"
 
 DEFAULT_CHECK_MINUTES: Final = 30
 MAX_CHECK_MINUTES: Final = 240
+DEFAULT_REQUEST_PAUSE: Final = 10
 
 DEFAULT_SCAN_INTERVAL: Final = 10
 MIN_SCAN_INTERVAL: Final = 2

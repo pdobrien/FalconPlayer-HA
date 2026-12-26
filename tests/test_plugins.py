@@ -332,13 +332,14 @@ async def test_votes(hass: HomeAssistant, fpp: FakeFpp) -> None:
 async def test_options(hass: HomeAssistant, fpp: FakeFpp) -> None:
     entry = await add(hass, fpp)
     flow = await hass.config_entries.options.async_init(entry.entry_id)
-    data = {"scan_interval": 10, "use_mqtt": False, "model_lights": False}
+    assert flow["menu_options"] == ["show", "remote_falcon", "general"]
+    flow = await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"next_step_id": "remote_falcon"}
+    )
     both = {"remote_falcon_token": " api-token ", "remote_falcon_secret": "x" * 32}
 
     async def submit(**more: Any) -> Any:
-        return await hass.config_entries.options.async_configure(
-            flow["flow_id"], data | more
-        )
+        return await hass.config_entries.options.async_configure(flow["flow_id"], more)
 
     result = await submit(remote_falcon_token="api-token")
     assert result["errors"] == {"remote_falcon_token": "remote_falcon_both"}
@@ -351,12 +352,20 @@ async def test_options(hass: HomeAssistant, fpp: FakeFpp) -> None:
     assert result["data"]["remote_falcon_token"] == "api-token"
     await hass.async_block_till_done(wait_background_tasks=True)
     assert state(hass, "switch.fpp_viewer_control") == "on"
+    # Emptying the fields takes them out.
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"next_step_id": "remote_falcon"}
+    )
+    await submit()
+    assert "remote_falcon_token" not in entry.options
 
 
 async def test_options_without_plugin(hass: HomeAssistant, second: FakeFpp) -> None:
     entry = await add(hass, second)
     flow = await hass.config_entries.options.async_init(entry.entry_id)
-    assert "remote_falcon_token" not in flow["data_schema"].schema
+    # A remote has no shows either, so there is nothing to choose from.
+    assert flow["step_id"] == "general"
 
 
 class PhoneActions:

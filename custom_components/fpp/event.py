@@ -6,6 +6,7 @@ from homeassistant.components.event import EventEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .alerts import async_send_request
 from .const import PLUGIN_REMOTE_FALCON
 from .coordinator import FppConfigEntry
 from .entity import FppEntity, async_add_as_found
@@ -45,6 +46,7 @@ class FppSongRequest(FppEntity[FppPluginCoordinator], EventEntity):
     def __init__(self, entry: FppConfigEntry) -> None:
         """Initialize."""
         super().__init__(entry, entry.runtime_data.plugins, "song_request")
+        self._entry = entry
         self._show = entry.runtime_data.show
         self._songs = entry.runtime_data.songs
         self._queued = self._last_queued
@@ -72,15 +74,16 @@ class FppSongRequest(FppEntity[FppPluginCoordinator], EventEntity):
         song = self._last_queued
         if song and (self._queued is None or song.at > self._queued.at):
             tags = self._songs.get(f"{song.sequence}.mp3")
-            self._trigger_event(
-                QUEUED,
-                {
-                    "title": tags.title or song.sequence,
-                    "artist": tags.artist,
-                    "sequence": song.sequence,
-                    "voted": song.voted,
-                },
-            )
+            chosen = {
+                "title": tags.title or song.sequence,
+                "artist": tags.artist,
+                "sequence": song.sequence,
+                "voted": song.voted,
+            }
+            self._trigger_event(QUEUED, chosen)
+            # A request was already told about when it was made.
+            if self._show is None or song.voted:
+                async_send_request(self.hass, self._entry, chosen, playing=True)
         self._queued = song or self._queued
         super()._handle_coordinator_update()
 
@@ -91,13 +94,12 @@ class FppSongRequest(FppEntity[FppPluginCoordinator], EventEntity):
         before, self._waiting = self._waiting, self._requests
         for song in self._show.data.requests:
             if song.sequence not in before and not song.by_owner:
-                self._trigger_event(
-                    REQUESTED,
-                    {
-                        "title": song.title,
-                        "artist": song.artist,
-                        "sequence": song.sequence,
-                        "voted": False,
-                    },
-                )
+                chosen = {
+                    "title": song.title,
+                    "artist": song.artist,
+                    "sequence": song.sequence,
+                    "voted": False,
+                }
+                self._trigger_event(REQUESTED, chosen)
+                async_send_request(self.hass, self._entry, chosen, playing=False)
                 self.async_write_ha_state()

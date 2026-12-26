@@ -237,8 +237,13 @@ async def test_reconfigure(hass: HomeAssistant, fpp: FakeFpp, second: FakeFpp) -
 
 
 async def test_options(hass: HomeAssistant, fpp: FakeFpp) -> None:
-    entry = await add(hass, fpp)
+    entry = await add(hass, fpp, options={"check_minutes": 15, "mqtt_topic": "old"})
     flow = await hass.config_entries.options.async_init(entry.entry_id)
+    assert flow["type"] is FlowResultType.MENU
+    assert flow["menu_options"] == ["show", "general"]
+    flow = await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"next_step_id": "general"}
+    )
     options = {"scan_interval": 5, "use_mqtt": True, "mqtt_topic": "x/#"}
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], options)
     assert flow["errors"] == {"mqtt_topic": "invalid_topic"}
@@ -248,4 +253,5 @@ async def test_options(hass: HomeAssistant, fpp: FakeFpp) -> None:
     assert flow["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.options["mqtt_topic"] == "show/falcon/player/FPP"
+    assert entry.options["check_minutes"] == 15  # from another form
     assert entry.runtime_data.status.update_interval.total_seconds() == 5

@@ -40,6 +40,7 @@ from .push import FppPush
 from .services import async_setup_services
 from .songs import FppFiles, FppSongs
 from .testing import FppTester
+from .watch import async_watch_show
 from .websocket import async_setup_websocket
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -132,6 +133,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
         """Get the lengths of the sequences, for choosing one to start."""
         if not is_remote(entry):
             lengths.async_request([], system.data.sequences)
+
+    if not is_remote(entry):
+        entry.async_on_unload(async_watch_show(hass, entry))
 
     look_up_songs()
     look_up_lengths()

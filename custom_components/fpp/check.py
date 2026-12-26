@@ -24,6 +24,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
+from .alerts import async_send_check
 from .api import FppError, FppShow
 from .const import (
     CONF_CHECK_MINUTES,
@@ -45,7 +46,7 @@ PATIENCE = timedelta(minutes=3)
 # Look again this often, before and after the first result
 PAUSES = (30, 60)
 SAVE_DELAY = 10
-# Name this many missing sequences
+# Name this many missing sequences or tripped fuses
 NAMED = 3
 
 DATA_CHECKS: HassKey[ShowChecks] = HassKey(f"{DOMAIN}_checks")
@@ -109,9 +110,73 @@ def _unpack(data: list[Any]) -> FppShow:
     )
 
 
+def without_minutes(problem: str) -> str:
+    """Return a problem without a number that only counts the minutes."""
+    return re.sub(r"\d+ minutes", "", problem)
+
+
 def _keys(problems: Iterable[str]) -> set[str]:
-    """Return problems without numbers that only count the minutes."""
-    return {re.sub(r"\d+ minutes", "", problem) for problem in problems}
+    return {without_minutes(problem) for problem in problems}
+
+
+def is_there(entry: FppConfigEntry) -> bool:
+    """Return whether a controller can be reached."""
+    return (
+        entry.state is ConfigEntryState.LOADED
+        and entry.runtime_data.status.last_update_success
+    )
+
+
+def controller_problems(
+    entries: Iterable[FppConfigEntry],
+) -> tuple[list[str], list[str], list[FppConfigEntry]]:
+    """Return the problems, what else is worth knowing, and who runs FPP."""
+    problems: list[str] = []
+    notes: list[str] = []
+    there: list[FppConfigEntry] = []
+    for entry in entries:
+        name = entry.title
+        if not is_there(entry):
+            problems.append(f"{name} cannot be reached")
+            continue
+        data = entry.runtime_data
+        status = data.status.data
+        if not status.running:
+            problems.append(f"FPP is not running on {name}")
+            continue
+        there.append(entry)
+        if status.testing:
+            problems.append(f"A light test is still running on {name}")
+        tripped = [
+            port.name
+            for port in data.hardware.data.ports.values()
+            if port.fuse_ok is False
+        ]
+        if len(tripped) > NAMED:
+            problems.append(f"{len(tripped)} fuses tripped on {name}")
+        else:
+            problems += [f"Fuse tripped on {name}: {port}" for port in tripped]
+        if status.power_bad:
+            notes.append(f"The power supply of {name} is weak")
+        notes += [f"{name}: {warning}" for warning in status.warnings]
+        info = data.system.data.info
+        if info.restart_needed or info.reboot_needed:
+            notes.append(f"{name} wants a restart to apply changed settings")
+    return problems, notes, there
+
+
+def service_problems(player: FppConfigEntry) -> list[str]:
+    """Return the problems of what connects a player with its visitors."""
+    plugins = player.runtime_data.plugins.data
+    return [
+        f"{name}: {problem}"
+        for name, report in (
+            ("Remote Falcon", plugins.remote_falcon),
+            ("PulseMesh", plugins.pulsemesh),
+        )
+        if report
+        for problem in report.problems
+    ]
 
 
 def _list(names: Iterable[str]) -> str:
@@ -378,7 +443,10 @@ class ShowChecks:
 
     @callback
     def _tell(self, entry: FppConfigEntry) -> None:
-        """Fire an event. Unlike an entity, it works without the player."""
+        """Send messages, and an event for automations.
+
+        Unlike an entity, both work without the player.
+        """
         known = self.get(entry)
         device = dr.async_get(self._hass).async_get_device(
             identifiers={(DOMAIN, base_id(entry))}
@@ -395,8 +463,18 @@ class ShowChecks:
                 "start": known.show and known.show.start.isoformat(),
             },
         )
+        async_send_check(
+            self._hass,
+            entry,
+            known.result == READY,
+            known.problems,
+            known.notes,
+            (known.show.name.removesuffix(".fseq"), known.show.start)
+            if known.show
+            else None,
+        )
 
-    def _controllers(self, player: FppConfigEntry) -> list[FppConfigEntry]:
+    def controllers(self, player: FppConfigEntry) -> list[FppConfigEntry]:
         """Return the player and the remotes that follow it."""
         found = [player]
         if self.get(player).multisync:
@@ -415,38 +493,9 @@ class ShowChecks:
         self, player: FppConfigEntry, show: FppShow | None, content_ok: bool
     ) -> tuple[list[str], list[str], bool]:
         """Return the problems, what else is worth knowing, and if files are fine."""
-        entries = self._controllers(player)
+        entries = self.controllers(player)
         await asyncio.gather(*(self._async_refresh(entry) for entry in entries))
-        problems: list[str] = []
-        notes: list[str] = []
-        there = []
-        for entry in entries:
-            name = entry.title
-            if entry.state is not ConfigEntryState.LOADED or not (
-                entry.runtime_data.status.last_update_success
-            ):
-                problems.append(f"{name} cannot be reached")
-                continue
-            data = entry.runtime_data
-            status = data.status.data
-            if not status.running:
-                problems.append(f"FPP is not running on {name}")
-                continue
-            there.append(entry)
-            if status.testing:
-                problems.append(f"A light test is still running on {name}")
-            if tripped := [
-                port.name
-                for port in data.hardware.data.ports.values()
-                if port.fuse_ok is False
-            ]:
-                problems.append(f"Fuse tripped on {name}: {', '.join(tripped)}")
-            if status.power_bad:
-                notes.append(f"The power supply of {name} is weak")
-            notes += [f"{name}: {warning}" for warning in status.warnings]
-            info = data.system.data.info
-            if info.restart_needed or info.reboot_needed:
-                notes.append(f"{name} wants a restart to apply changed settings")
+        problems, notes, there = controller_problems(entries)
         if player not in there:
             return problems, notes, False
 
@@ -458,13 +507,7 @@ class ShowChecks:
                 )
             else:
                 notes.append("The schedule is turned off in FPP")
-        plugins = data.plugins.data
-        for name, report in (
-            ("Remote Falcon", plugins.remote_falcon),
-            ("PulseMesh", plugins.pulsemesh),
-        ):
-            if report:
-                problems += [f"{name}: {problem}" for problem in report.problems]
+        problems += service_problems(player)
         if not content_ok:
             missing = await self._async_check_files(player, show, there)
             problems += missing

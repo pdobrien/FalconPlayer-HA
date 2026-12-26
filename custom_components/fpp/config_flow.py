@@ -24,6 +24,8 @@ from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    EntitySelector,
+    EntitySelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -45,13 +47,20 @@ from .api import (
 )
 from .check import DATA_CHECKS
 from .const import (
+    CONF_ALERT_NOT_READY,
+    CONF_ALERT_PROBLEMS,
+    CONF_ALERT_READY,
+    CONF_ALERT_REQUESTS,
     CONF_CHECK_MINUTES,
     CONF_MODEL_LIGHTS,
     CONF_MQTT_TOPIC,
+    CONF_NOTIFY,
     CONF_REMOTE_FALCON_SECRET,
     CONF_REMOTE_FALCON_TOKEN,
+    CONF_REQUEST_PAUSE,
     CONF_USE_MQTT,
     DEFAULT_CHECK_MINUTES,
+    DEFAULT_REQUEST_PAUSE,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_USERNAME,
     DOMAIN,
@@ -69,26 +78,50 @@ from .plugins import (
 )
 
 HOST_SCHEMA = vol.Schema({vol.Required(CONF_HOST): TextSelector()})
-REMOTE_FALCON_SCHEMA = {
-    vol.Optional(CONF_REMOTE_FALCON_TOKEN): TextSelector(
-        TextSelectorConfig(autocomplete="off")
-    ),
-    vol.Optional(CONF_REMOTE_FALCON_SECRET): TextSelector(
-        TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="off")
-    ),
-}
-CHECK_SCHEMA = {
-    vol.Required(CONF_CHECK_MINUTES, default=DEFAULT_CHECK_MINUTES): vol.All(
+REMOTE_FALCON_SCHEMA = vol.Schema(
+    {
+        vol.Optional(CONF_REMOTE_FALCON_TOKEN): TextSelector(
+            TextSelectorConfig(autocomplete="off")
+        ),
+        vol.Optional(CONF_REMOTE_FALCON_SECRET): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="off")
+        ),
+    }
+)
+
+
+def _minutes(maximum: int) -> vol.All:
+    return vol.All(
         NumberSelector(
             NumberSelectorConfig(
                 min=0,
-                max=MAX_CHECK_MINUTES,
+                max=maximum,
                 unit_of_measurement="min",
                 mode=NumberSelectorMode.BOX,
             )
         ),
         vol.Coerce(int),
     )
+
+
+SHOW_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_CHECK_MINUTES, default=DEFAULT_CHECK_MINUTES): _minutes(
+            MAX_CHECK_MINUTES
+        ),
+        vol.Optional(CONF_NOTIFY): EntitySelector(
+            EntitySelectorConfig(domain="notify", multiple=True)
+        ),
+        vol.Required(CONF_ALERT_READY, default=True): BooleanSelector(),
+        vol.Required(CONF_ALERT_NOT_READY, default=True): BooleanSelector(),
+        vol.Required(CONF_ALERT_PROBLEMS, default=True): BooleanSelector(),
+    }
+)
+REQUEST_SCHEMA = {
+    vol.Required(CONF_ALERT_REQUESTS, default=True): BooleanSelector(),
+    vol.Required(CONF_REQUEST_PAUSE, default=DEFAULT_REQUEST_PAUSE): _minutes(
+        MAX_CHECK_MINUTES
+    ),
 }
 AUTH_SCHEMA = vol.Schema(
     {
@@ -98,7 +131,7 @@ AUTH_SCHEMA = vol.Schema(
         ),
     }
 )
-OPTIONS_SCHEMA = vol.Schema(
+GENERAL_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.All(
             NumberSelector(
@@ -340,38 +373,88 @@ class FppConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class FppOptionsFlow(OptionsFlowWithReload):
-    """Polling and MQTT options."""
+    """The options, by subject."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Show the options."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            topic = user_input.get(CONF_MQTT_TOPIC, "").strip().strip("/")
-            if "#" in topic or "+" in topic:
-                errors[CONF_MQTT_TOPIC] = "invalid_topic"
-            elif error := await self._async_check_remote_falcon(user_input):
-                errors[CONF_REMOTE_FALCON_TOKEN] = error
-            else:
-                user_input.pop(CONF_MQTT_TOPIC, None)
-                if topic:
-                    user_input[CONF_MQTT_TOPIC] = topic
-                return self.async_create_entry(data=user_input)
-        # A remote has no shows of its own.
-        remote = self.hass.data[DATA_CHECKS].get(self.config_entry).remote
+        """Choose a subject. A remote only has general options."""
+        if self.hass.data[DATA_CHECKS].get(self.config_entry).remote:
+            return await self.async_step_general()
+        menu = ["show", "general"]
+        if self._has_remote_falcon:
+            menu.insert(1, "remote_falcon")
+        return self.async_show_menu(step_id="init", menu_options=menu)
+
+    @callback
+    def _async_save(self, schema: vol.Schema, new: dict[str, Any]) -> ConfigFlowResult:
+        """Change the options of one form. A field left empty is not in there."""
+        shown = {str(key) for key in schema.schema}
+        kept = {
+            key: value
+            for key, value in self.config_entry.options.items()
+            if key not in shown
+        }
+        return self.async_create_entry(data=kept | new)
+
+    @callback
+    def _async_form(
+        self,
+        step_id: str,
+        schema: vol.Schema,
+        user_input: dict[str, Any] | None = None,
+        errors: dict[str, str] | None = None,
+        **placeholders: str,
+    ) -> ConfigFlowResult:
         return self.async_show_form(
-            step_id="init",
+            step_id=step_id,
             data_schema=self.add_suggested_values_to_schema(
-                OPTIONS_SCHEMA.extend({} if remote else CHECK_SCHEMA).extend(
-                    REMOTE_FALCON_SCHEMA if self._has_remote_falcon else {}
-                ),
-                user_input or self.config_entry.options,
+                schema, user_input or self.config_entry.options
             ),
             errors=errors,
-            description_placeholders={
-                "account_url": "https://remotefalcon.com/control-panel"
-            },
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_general(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Polling, MQTT and lights."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            topic = user_input.pop(CONF_MQTT_TOPIC, "").strip().strip("/")
+            if topic:
+                user_input[CONF_MQTT_TOPIC] = topic
+            if "#" not in topic and "+" not in topic:
+                return self._async_save(GENERAL_SCHEMA, user_input)
+            errors[CONF_MQTT_TOPIC] = "invalid_topic"
+        return self._async_form("general", GENERAL_SCHEMA, user_input, errors)
+
+    async def async_step_show(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The check before the show, and messages."""
+        schema = SHOW_SCHEMA
+        if self._has_remote_falcon:
+            schema = schema.extend(REQUEST_SCHEMA)
+        if user_input is not None:
+            return self._async_save(schema, user_input)
+        return self._async_form("show", schema)
+
+    async def async_step_remote_falcon(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The token for requests as they come in."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if not (error := await self._async_check_remote_falcon(user_input)):
+                return self._async_save(REMOTE_FALCON_SCHEMA, user_input)
+            errors[CONF_REMOTE_FALCON_TOKEN] = error
+        return self._async_form(
+            "remote_falcon",
+            REMOTE_FALCON_SCHEMA,
+            user_input,
+            errors,
+            account_url="https://remotefalcon.com/control-panel",
         )
 
     @property

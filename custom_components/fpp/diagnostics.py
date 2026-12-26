@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from .check import DATA_CHECKS
 from .const import (
     CONF_MQTT_TOPIC,
+    CONF_NOTIFY,
     CONF_REMOTE_FALCON_SECRET,
     CONF_REMOTE_FALCON_TOKEN,
 )
@@ -19,6 +20,7 @@ from .coordinator import FppConfigEntry
 
 TO_REDACT = {
     CONF_MQTT_TOPIC,
+    CONF_NOTIFY,
     CONF_PASSWORD,
     CONF_REMOTE_FALCON_SECRET,
     CONF_REMOTE_FALCON_TOKEN,
