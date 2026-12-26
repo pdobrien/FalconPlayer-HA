@@ -1,0 +1,517 @@
+"""Checks before a show whether everything is ready for it.
+
+Many people only power their controllers shortly before the show. So this
+remembers the schedule itself, also across restarts of Home Assistant, and
+can tell that a controller did not come up at all.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+import re
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
+
+from .api import FppError, FppShow
+from .const import (
+    CONF_CHECK_MINUTES,
+    DEFAULT_CHECK_MINUTES,
+    DOMAIN,
+    EVENT_SHOW_CHECK,
+    LOGGER,
+)
+from .coordinator import FppConfigEntry
+from .entity import base_id, is_remote
+
+CHECKING = "checking"
+READY = "ready"
+NOT_READY = "not_ready"
+RESULTS = [CHECKING, NOT_READY, READY]
+
+# Controllers that just got power need this long to start.
+PATIENCE = timedelta(minutes=3)
+# Look again this often, before and after the first result
+PAUSES = (30, 60)
+SAVE_DELAY = 10
+# Name this many missing sequences
+NAMED = 3
+
+DATA_CHECKS: HassKey[ShowChecks] = HassKey(f"{DOMAIN}_checks")
+
+
+@dataclass(slots=True)
+class Known:
+    """What to remember of a controller for while it is off."""
+
+    remote: bool | None = None
+    multisync: bool = True
+    shows: list[FppShow] = field(default_factory=list)
+    # The last check
+    result: str | None = None
+    problems: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    checked: datetime | None = None
+    show: FppShow | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return what goes to disk."""
+        return {
+            "remote": self.remote,
+            "multisync": self.multisync,
+            "shows": [_pack(show) for show in self.shows],
+            "result": self.result,
+            "problems": self.problems,
+            "notes": self.notes,
+            "checked": self.checked and self.checked.timestamp(),
+            "show": self.show and _pack(self.show),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Known:
+        """Read it back."""
+        return cls(
+            remote=data["remote"],
+            multisync=data["multisync"],
+            shows=[_unpack(show) for show in data["shows"]],
+            # A check that was cut off has no result.
+            result=data["result"] if data["result"] != CHECKING else None,
+            problems=data["problems"],
+            notes=data["notes"],
+            checked=data["checked"] and dt_util.utc_from_timestamp(data["checked"]),
+            show=data["show"] and _unpack(data["show"]),
+        )
+
+
+async def _pause(seconds: float) -> None:
+    await asyncio.sleep(seconds)
+
+
+def _pack(show: FppShow) -> list[Any]:
+    return [show.name, show.start.timestamp(), show.end.timestamp()]
+
+
+def _unpack(data: list[Any]) -> FppShow:
+    name, start, end = data
+    return FppShow(
+        name, dt_util.utc_from_timestamp(start), dt_util.utc_from_timestamp(end)
+    )
+
+
+def _keys(problems: Iterable[str]) -> set[str]:
+    """Return problems without numbers that only count the minutes."""
+    return {re.sub(r"\d+ minutes", "", problem) for problem in problems}
+
+
+def _list(names: Iterable[str]) -> str:
+    found = sorted(names)
+    more = len(found) - NAMED
+    text = ", ".join(found[:NAMED])
+    return f"{text} and {more} more" if more > 0 else text
+
+
+async def async_setup_checks(hass: HomeAssistant) -> None:
+    """Read what is known, and wait for the next show."""
+    checks = hass.data[DATA_CHECKS] = ShowChecks(hass)
+    await checks.async_load()
+
+    @callback
+    def started(_: HomeAssistant) -> None:
+        checks.async_start()
+
+    async_at_started(hass, started)
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, checks.async_stop)
+
+
+class ShowChecks:
+    """Runs the checks, whether the controllers are there or not."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Initialize."""
+        self._hass = hass
+        self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.checks")
+        self._known: dict[str, Known] = {}
+        self._timers: dict[str, CALLBACK_TYPE] = {}
+        self._runs: dict[str, tuple[FppShow, asyncio.Task[None]]] = {}
+        self._listeners: dict[str, list[Callable[[], None]]] = {}
+        self._started = False
+
+    async def async_load(self) -> None:
+        """Read what is known."""
+        for entry_id, data in (await self._store.async_load() or {}).items():
+            if self._hass.config_entries.async_get_entry(entry_id):
+                self._known[entry_id] = Known.from_dict(data)
+
+    @callback
+    def async_start(self) -> None:
+        """Begin, once Home Assistant had the time to set up the controllers."""
+        self._started = True
+        for entry_id in list(self._known):
+            self._schedule(entry_id)
+
+    @callback
+    def async_stop(self, _: Event) -> None:
+        """End everything with Home Assistant."""
+        self._started = False
+        for entry_id in list(self._known):
+            self._stop(entry_id)
+
+    def get(self, entry: FppConfigEntry) -> Known:
+        """Return what is known about a controller."""
+        return self._known.setdefault(entry.entry_id, Known())
+
+    @callback
+    def async_forget(self, entry: FppConfigEntry) -> None:
+        """Forget a controller that was removed."""
+        self._stop(entry.entry_id)
+        self._known.pop(entry.entry_id, None)
+        self._save()
+
+    @callback
+    def async_add_listener(
+        self, entry: FppConfigEntry, update: Callable[[], None]
+    ) -> CALLBACK_TYPE:
+        """Tell an entity about changes."""
+        listeners = self._listeners.setdefault(entry.entry_id, [])
+        listeners.append(update)
+        return lambda: listeners.remove(update)
+
+    @callback
+    def async_update(self, entry: FppConfigEntry) -> None:
+        """Learn from a controller that is there."""
+        known = self.get(entry)
+        data = entry.runtime_data
+        before = (known.remote, known.multisync, known.shows)
+        known.remote = is_remote(entry)
+        if data.status.data.running:
+            known.multisync = data.status.data.multisync
+        if known.remote:
+            known.shows = []
+        elif data.system.data.schedule_known:
+            now = dt_util.utcnow()
+            shows = data.system.data.shows
+            if data.status.data.scheduler_enabled is False:
+                # Then FPP lists none. That may be a mistake, so warn before
+                # the next one, and leave it at that.
+                shows = tuple(sorted(known.shows, key=lambda show: show.start)[:1])
+            known.shows = [show for show in shows if show.end > now]
+        if before != (known.remote, known.multisync, known.shows):
+            self._save()
+        self._schedule(entry.entry_id)
+
+    @callback
+    def async_reschedule(self, entry: FppConfigEntry) -> None:
+        """Use new options, also when the controller is not there."""
+        self._schedule(entry.entry_id)
+
+    @callback
+    def _save(self) -> None:
+        self._store.async_delay_save(
+            lambda: {key: known.as_dict() for key, known in self._known.items()},
+            SAVE_DELAY,
+        )
+
+    @callback
+    def _changed(self, entry_id: str) -> None:
+        for update in self._listeners.get(entry_id, []):
+            update()
+
+    # When to check
+
+    def _lead(self, entry_id: str) -> timedelta | None:
+        """Return how long before the show to check, if at all."""
+        entry = self._hass.config_entries.async_get_entry(entry_id)
+        if entry is None or entry.disabled_by:
+            return None
+        minutes = entry.options.get(CONF_CHECK_MINUTES, DEFAULT_CHECK_MINUTES)
+        return timedelta(minutes=minutes) if minutes else None
+
+    def _next(self, entry_id: str) -> tuple[FppShow, datetime] | None:
+        """Return the next show to check, and when."""
+        known = self._known.get(entry_id)
+        if not known or not (lead := self._lead(entry_id)):
+            return None
+        now = dt_util.utcnow()
+        for show in sorted(known.shows, key=lambda show: show.start):
+            at = show.start - lead
+            if show.start > now and not any(
+                # Shows that follow each other are one evening.
+                other.start < show.start and other.end > at
+                for other in known.shows
+            ):
+                return show, at
+        return None
+
+    def next_show(self, entry: FppConfigEntry) -> FppShow | None:
+        """Return the next show."""
+        now = dt_util.utcnow()
+        coming = [show for show in self.get(entry).shows if show.start > now]
+        return min(coming, key=lambda show: show.start, default=None)
+
+    def next_check(self, entry: FppConfigEntry) -> datetime | None:
+        """Return when the next check is."""
+        following = self._next(entry.entry_id)
+        return following[1] if following else None
+
+    @callback
+    def _stop(self, entry_id: str) -> None:
+        if cancel := self._timers.pop(entry_id, None):
+            cancel()
+        if run := self._runs.pop(entry_id, None):
+            run[1].cancel()
+
+    @callback
+    def _schedule(self, entry_id: str) -> None:
+        if not self._started:
+            return
+        following = self._next(entry_id)
+        run = self._runs.get(entry_id)
+        if run and following and run[0].start == following[0].start:
+            return  # busy with it
+        self._stop(entry_id)
+        if following:
+            show, at = following
+
+            @callback
+            def begin(_: datetime) -> None:
+                self._timers.pop(entry_id, None)
+                self._begin(entry_id, show)
+
+            if at <= dt_util.utcnow():
+                self._begin(entry_id, show)
+            else:
+                self._timers[entry_id] = async_track_point_in_utc_time(
+                    self._hass, begin, at
+                )
+        self._changed(entry_id)
+
+    @callback
+    def _begin(self, entry_id: str, show: FppShow) -> None:
+        self._runs[entry_id] = (
+            show,
+            self._hass.async_create_background_task(
+                self._async_run(entry_id, show), f"fpp show check {show.name}"
+            ),
+        )
+
+    # The check
+
+    async def _async_run(self, entry_id: str, show: FppShow) -> None:
+        """Check until the show starts."""
+        entry = self._hass.config_entries.async_get_entry(entry_id)
+        lead = self._lead(entry_id)
+        if entry is None or lead is None:
+            return
+        known = self.get(entry)
+        begun = dt_util.utcnow()
+        patient_until = min(begun + PATIENCE, begun + (show.start - begun) / 2)
+        # After a restart of Home Assistant, do not tell the same again.
+        told: set[str] | None = None
+        if (
+            known.show
+            and known.show.start == show.start
+            and known.checked
+            and known.checked >= show.start - lead
+            and known.result
+        ):
+            told = _keys(known.problems)
+        before: set[str] = set()
+        done = content_ok = False
+        while (now := dt_util.utcnow()) < show.start:
+            problems, notes, content_ok = await self._async_look(
+                entry, show, content_ok
+            )
+            done = done or not problems or now >= patient_until
+            self._set(
+                entry,
+                show,
+                (NOT_READY if problems else READY) if done else CHECKING,
+                problems,
+                notes,
+            )
+            if done:
+                keys = _keys(problems)
+                # A new problem may be over a moment later.
+                if told is None or (keys & before) - told or (told and not keys):
+                    self._tell(entry)
+                    told = keys
+                before = keys
+            await _pause(PAUSES[1 if done else 0])
+        self._runs.pop(entry_id, None)
+        self._schedule(entry_id)
+
+    async def async_check_now(self, entry: FppConfigEntry) -> None:
+        """Check because someone asks for it."""
+        show = self.next_show(entry)
+        known = self.get(entry)
+        self._set(entry, show, CHECKING, known.problems, known.notes)
+        problems, notes, _ = await self._async_look(entry, show, False)
+        self._set(entry, show, NOT_READY if problems else READY, problems, notes)
+        self._tell(entry)
+
+    @callback
+    def _set(
+        self,
+        entry: FppConfigEntry,
+        show: FppShow | None,
+        result: str,
+        problems: list[str],
+        notes: list[str],
+    ) -> None:
+        known = self.get(entry)
+        known.result, known.problems, known.notes = result, problems, notes
+        known.show = show
+        known.checked = dt_util.utcnow()
+        self._save()
+        self._changed(entry.entry_id)
+
+    @callback
+    def _tell(self, entry: FppConfigEntry) -> None:
+        """Fire an event. Unlike an entity, it works without the player."""
+        known = self.get(entry)
+        device = dr.async_get(self._hass).async_get_device(
+            identifiers={(DOMAIN, base_id(entry))}
+        )
+        self._hass.bus.async_fire(
+            EVENT_SHOW_CHECK,
+            {
+                "device_id": device.id if device else None,
+                "name": entry.title,
+                "ready": known.result == READY,
+                "problems": known.problems,
+                "notes": known.notes,
+                "show": known.show and known.show.name.removesuffix(".fseq"),
+                "start": known.show and known.show.start.isoformat(),
+            },
+        )
+
+    def _controllers(self, player: FppConfigEntry) -> list[FppConfigEntry]:
+        """Return the player and the remotes that follow it."""
+        found = [player]
+        if self.get(player).multisync:
+            entries: list[FppConfigEntry] = self._hass.config_entries.async_entries(
+                DOMAIN, include_ignore=False, include_disabled=False
+            )
+            # One that was never there counts too: it may be a remote.
+            found += [
+                entry
+                for entry in entries
+                if entry is not player and self.get(entry).remote is not False
+            ]
+        return found
+
+    async def _async_look(
+        self, player: FppConfigEntry, show: FppShow | None, content_ok: bool
+    ) -> tuple[list[str], list[str], bool]:
+        """Return the problems, what else is worth knowing, and if files are fine."""
+        entries = self._controllers(player)
+        await asyncio.gather(*(self._async_refresh(entry) for entry in entries))
+        problems: list[str] = []
+        notes: list[str] = []
+        there = []
+        for entry in entries:
+            name = entry.title
+            if entry.state is not ConfigEntryState.LOADED or not (
+                entry.runtime_data.status.last_update_success
+            ):
+                problems.append(f"{name} cannot be reached")
+                continue
+            data = entry.runtime_data
+            status = data.status.data
+            if not status.running:
+                problems.append(f"FPP is not running on {name}")
+                continue
+            there.append(entry)
+            if status.testing:
+                problems.append(f"A light test is still running on {name}")
+            if tripped := [
+                port.name
+                for port in data.hardware.data.ports.values()
+                if port.fuse_ok is False
+            ]:
+                problems.append(f"Fuse tripped on {name}: {', '.join(tripped)}")
+            if status.power_bad:
+                notes.append(f"The power supply of {name} is weak")
+            notes += [f"{name}: {warning}" for warning in status.warnings]
+            info = data.system.data.info
+            if info.restart_needed or info.reboot_needed:
+                notes.append(f"{name} wants a restart to apply changed settings")
+        if player not in there:
+            return problems, notes, False
+
+        data = player.runtime_data
+        if data.status.data.scheduler_enabled is False:
+            if show:
+                problems.append(
+                    "The schedule is turned off in FPP, so nothing will start"
+                )
+            else:
+                notes.append("The schedule is turned off in FPP")
+        plugins = data.plugins.data
+        for name, report in (
+            ("Remote Falcon", plugins.remote_falcon),
+            ("PulseMesh", plugins.pulsemesh),
+        ):
+            if report:
+                problems += [f"{name}: {problem}" for problem in report.problems]
+        if not content_ok:
+            missing = await self._async_check_files(player, show, there)
+            problems += missing
+            # Files do not go away by themselves. With a controller missing,
+            # its files still have to be looked at.
+            content_ok = not missing and len(there) == len(entries)
+        return problems, notes, content_ok
+
+    async def _async_refresh(self, entry: FppConfigEntry) -> None:
+        if entry.state is not ConfigEntryState.LOADED:
+            return  # Home Assistant keeps trying to set it up.
+        data = entry.runtime_data
+        await data.status.async_refresh()
+        if data.status.last_update_success and data.status.data.running:
+            await data.system.async_refresh()
+            await data.hardware.async_refresh()
+            await data.plugins.async_confirm()
+
+    async def _async_check_files(
+        self, player: FppConfigEntry, show: FppShow | None, there: list[FppConfigEntry]
+    ) -> list[str]:
+        """Return what is missing from the playlists of tonight."""
+        data = player.runtime_data
+        playlists: list[str] = []
+        needed: set[str] = set()
+        if show and show.name.endswith(".fseq"):
+            needed.add(show.name.removesuffix(".fseq"))
+        elif show:
+            playlists.append(show.name)
+        falcon = data.plugins.data.remote_falcon
+        if falcon and falcon.playlist:
+            playlists.append(falcon.playlist)
+        problems = []
+        try:
+            for name in dict.fromkeys(playlists):
+                if name in data.system.data.playlists:
+                    needed |= await data.client.get_playlist_sequences(name)
+                else:
+                    problems.append(f"The playlist {name} does not exist")
+        except FppError as err:
+            LOGGER.debug("Could not read the playlists: %s", err)
+            return [*problems, f"{player.title} does not answer about its playlists"]
+        for entry in there:
+            has = {
+                name.removesuffix(".fseq")
+                for name in entry.runtime_data.system.data.sequences
+            }
+            if lacks := needed - has:
+                problems.append(f"{entry.title} does not have {_list(lacks)}")
+        return problems

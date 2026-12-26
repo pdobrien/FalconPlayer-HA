@@ -741,6 +741,27 @@ class FppClient:
             and (count := _int(_dict(item).get("total_items"))) is not None
         }
 
+    async def get_playlist_sequences(self, name: str) -> set[str]:
+        """List the sequences of a playlist and of those inside it."""
+        found: set[str] = set()
+        seen: set[str] = set()
+        wanted = [name]
+        while wanted:
+            name = wanted.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            data = _dict(await self._get(f"playlist/{quote(name, safe='')}"))
+            for part in ("leadIn", "mainPlaylist", "leadOut"):
+                for item in map(_dict, data.get(part) or []):
+                    if item.get("enabled") == 0:
+                        continue
+                    if sequence := _str(item.get("sequenceName")):
+                        found.add(sequence.removesuffix(".fseq"))
+                    if item.get("type") == "playlist" and _str(item.get("name")):
+                        wanted.append(item["name"])
+        return found
+
     async def get_sequence_length(self, name: str) -> float | None:
         """Read how many seconds a sequence takes."""
         data = _dict(await self._get(f"sequence/{quote(name, safe='')}/meta"))

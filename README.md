@@ -8,6 +8,7 @@ Run your [Falcon Player](https://github.com/FalconChristmas/fpp) light show from
 - **Full control.** Start playlists or single sequences, repeat, pause, skip, or stop after the current song. Press your command presets, or run any FPP command with a form that lists the choices.
 - **Light testing.** Test all lights, one port or one model, and step through them with your phone outside.
 - **Problems you would miss from inside.** Tripped fuses, remotes that do not play along, FPP's own warnings, and pending restarts and updates, next to the temperature and voltage of each controller.
+- **Ready before the show starts.** Half an hour before, or whenever you like, it checks that every controller is up and has the files it needs, and tells your phone.
 - **Remote Falcon and PulseMesh.** See whether they are connected, what visitors request, and get a message on your phone when something is wrong.
 - **Made for automations.** The same values are entities, the schedule is a calendar, and there are actions for playlists, tests and commands.
 - **Easy to set up.** Controllers are discovered on your network, and each one also finds the others it knows through MultiSync. Everything stays local, unless you add a Remote Falcon API token. If FPP and Home Assistant share an MQTT broker, changes show up almost at once.
@@ -57,6 +58,7 @@ Each controller is one device.
 | Next scheduled playlist, Next scheduled start | What FPP's scheduler does next |
 | Next item | The next song of the running playlist, after shuffling. Unknown when FPP still has to shuffle, or when the show ends first |
 | Scheduled end | When the schedule ends the running show |
+| Show check, Check show now | Whether everything is ready for the next show, see below |
 | Shows | A calendar with the shows of the next weeks, which can also trigger automations |
 | Out of step | On a remote: turns on when it does not play what its player plays, for 30 seconds or longer |
 | Playing | A simple on/off for automations |
@@ -98,6 +100,7 @@ Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is no
 - **Up next** opens to the running playlist, in the order FPP shuffled it. Songs that visitors request through Remote Falcon only show once FPP plays them, unless you add an API token (see below).
 - Start a playlist or a single sequence, and choose whether it repeats. During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing.
 - **Next show** opens to the shows of the next seven days. While nothing plays, **Start early** starts the next one now, and it still ends when it was scheduled to.
+- Below it, you see whether everything is ready for the next show, and what is not. **Check now** looks right away.
 - Your command presets are buttons, except those that FPP runs by itself, such as *FPPD_STARTED*.
 - Each controller is listed with its highest temperature, lowest voltage and total current. Tripped fuses, warnings and remotes that do not play along are spelled out below it, and there is a restart button when FPP needs one.
 - **Open FPP** next to a controller opens its own page in a new tab.
@@ -118,6 +121,7 @@ entity: media_player.fpp  # the player; found by itself when left out
 name: Christmas lights
 queue: true  # up next
 schedule: true  # next show
+check: true  # whether everything is ready for it
 playlists: true  # start playlists and sequences
 presets: true
 levels: true  # volume and brightness
@@ -130,6 +134,24 @@ power:
 weather: weather.home
 camera: camera.front_yard
 ```
+
+## Check before the show
+
+Before each scheduled show, the integration checks:
+
+- Every controller can be reached and runs FPP: the player and the remotes that Home Assistant knows.
+- The schedule is on, and the playlist exists.
+- The player and every remote have the sequences of the playlist, and of the one for Remote Falcon.
+- No fuse has tripped, and no light test is still running.
+- Remote Falcon and PulseMesh work, if you use them.
+
+It starts 30 minutes before the show. Change that in the options of your player's integration entry, for example to 15 if that is when your controllers get power. 0 turns it off. Controllers get three minutes to start before they count as a problem. After that, the check goes on every minute until the show starts, so you also hear when something is solved or breaks.
+
+The controllers can be off the rest of the time. Home Assistant remembers the schedule, so it also notices when the player does not turn on. After changing the schedule in FPP, leave the player on for a minute.
+
+FPP's own warnings, a weak power supply and a needed restart are mentioned, but do not count as a problem. Shows that follow each other count as one.
+
+**Show check** is *Ready*, *Not ready* or *Checking*, with the details in its attributes. Each result is also the event `fpp_show_check`. For messages on your phone, use the blueprint below.
 
 ## Remote Falcon and PulseMesh
 
@@ -150,8 +172,9 @@ This is the only part of the integration that uses the internet. It reads your s
 
 ### Messages on your phone
 
-Two blueprints do this, for phones with the Home Assistant app. Import them, then create an automation from each:
+Three blueprints do this, for phones with the Home Assistant app. Import them, then create an automation from each:
 
+- [Tell me whether the show is ready](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fshow_check.yaml): the result of the check before the show, also when everything is fine, unless you turn that off.
 - [Tell me about problems](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fproblem_alert.yaml): choose what to watch, such as Remote Falcon, PulseMesh, Port fuses and Out of step, and whether to only hear about it during a show.
 - [Tell me about song requests](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fsong_request.yaml): when a visitor asks, or when the song is about to play, with a least time between messages.
 

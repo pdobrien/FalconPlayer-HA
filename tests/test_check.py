@@ -1,0 +1,255 @@
+"""The check before a show."""
+
+import asyncio
+from datetime import datetime, timedelta
+import time
+from typing import Any
+
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import Event, HomeAssistant
+from homeassistant.util import dt as dt_util
+import pytest
+
+from custom_components.fpp import check
+from custom_components.fpp.check import DATA_CHECKS, ShowChecks
+from custom_components.fpp.const import EVENT_SHOW_CHECK
+
+from .conftest import add
+from .fake_fpp import FakeFpp
+from .harness import async_fire_time_changed
+from .test_plugins import listener, phone  # noqa: F401
+
+CHECK = "sensor.fpp_show_check"
+# What the check waits for
+PAUSES: list[tuple[datetime, asyncio.Future[None]]] = []
+START = datetime(2026, 12, 26, 22, 30, tzinfo=dt_util.UTC)
+
+
+@pytest.fixture
+def told(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """The results that were announced."""
+    events: list[dict[str, Any]] = []
+
+    async def note(event: Event) -> None:
+        events.append(event.data)
+
+    hass.bus.async_listen(EVENT_SHOW_CHECK, note)
+    return events
+
+
+@pytest.fixture(autouse=True)
+def _evening(
+    freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch, fpp: FakeFpp
+) -> None:
+    """Noon before a show. Time only moves by hand, also in the check."""
+    freezer.move_to(START - timedelta(hours=5))
+    start = int(START.timestamp())
+    day = 86400
+    fpp.shows = [
+        ("Christmas Show", start + n * day, start + n * day + 16140) for n in range(3)
+    ]
+    fpp.contents = {"Christmas Show": ["Wizards", "Carol of the Bells"]}
+
+    PAUSES.clear()
+
+    async def pause(seconds: float) -> None:
+        future = asyncio.get_running_loop().create_future()
+        PAUSES.append((dt_util.utcnow() + timedelta(seconds=seconds), future))
+        await future
+
+    monkeypatch.setattr(check, "_pause", pause)
+
+
+async def move(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, to: datetime
+) -> None:
+    """Let time pass."""
+    freezer.move_to(to)
+    async_fire_time_changed(hass)
+    for until, future in PAUSES:
+        if until <= to and not future.done():
+            future.set_result(None)
+    for _ in range(12):  # the clock of the event loop stands still
+        await hass.async_add_executor_job(time.sleep, 0.01)
+        await hass.async_block_till_done()
+
+
+def before(minutes: float) -> datetime:
+    return START - timedelta(minutes=minutes)
+
+
+async def test_ready(
+    hass: HomeAssistant, fpp: FakeFpp, second: FakeFpp, freezer, told
+) -> None:
+    fpp.restart_flag = 0
+    await add(hass, fpp)
+    await add(hass, second)
+    state = hass.states.get(CHECK)
+    assert state.state == "unknown"
+    assert state.attributes["next_show"] == "Christmas Show"
+    assert state.attributes["next_check"] == before(30).isoformat()
+    assert hass.states.get("sensor.garage_show_check") is None
+    await move(hass, freezer, before(31))
+    assert told == []
+    second.warnings = ["Something to know"]
+    await move(hass, freezer, before(29.9))
+    assert hass.states.get(CHECK).state == "ready"
+    (event,) = told
+    assert event["ready"] is True
+    assert event["show"] == "Christmas Show"
+    assert event["notes"] == [
+        "Garage: Something to know",
+        "Garage wants a restart to apply changed settings",
+    ]
+    # It goes on, and a problem has to last.
+    second.running = False
+    await move(hass, freezer, before(20))
+    assert hass.states.get(CHECK).state == "not_ready"
+    assert len(told) == 1
+    await move(hass, freezer, before(18))
+    assert told[1]["problems"] == ["FPP is not running on Garage"]
+    second.running = True
+    await move(hass, freezer, before(15))
+    assert told[2]["ready"] is True
+    # Then it waits for the next day.
+    await move(hass, freezer, START + timedelta(minutes=2))
+    assert len(told) == 3
+    following = hass.states.get(CHECK).attributes["next_check"]
+    assert following == (before(30) + timedelta(days=1)).isoformat()
+
+
+@pytest.mark.parametrize("minutes", [15, 45])
+async def test_other_time(
+    hass: HomeAssistant, fpp: FakeFpp, freezer, told, minutes: int
+) -> None:
+    entry = await add(hass, fpp, options={"check_minutes": minutes})
+    await move(hass, freezer, before(minutes + 0.5))
+    assert told == []
+    await move(hass, freezer, before(minutes - 0.1))
+    assert len(told) == 1
+    hass.config_entries.async_update_entry(entry, options={"check_minutes": 0})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(CHECK).attributes["next_check"] is None
+
+
+async def test_power_comes_with_the_check(
+    hass: HomeAssistant, fpp: FakeFpp, second: FakeFpp, freezer, told
+) -> None:
+    """Controllers that start at the time of the check get a few minutes."""
+    await add(hass, fpp)
+    await add(hass, second)
+    fpp.off = second.off = True
+    await move(hass, freezer, before(30))
+    assert hass.states.get(CHECK).state == "checking"
+    await move(hass, freezer, before(29))
+    assert told == []
+    fpp.off = second.off = False
+    await move(hass, freezer, before(28))
+    assert [event["ready"] for event in told] == [True]
+
+
+async def test_player_stays_off(
+    hass: HomeAssistant, hass_storage, fpp: FakeFpp, freezer, told
+) -> None:
+    """Home Assistant restarted while the player was off."""
+    entry = await add(hass, fpp)
+    fpp.off = True
+    await hass.config_entries.async_unload(entry.entry_id)
+    old = hass.data[DATA_CHECKS]
+    old._save()
+    freezer.tick(60)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    old._stop(entry.entry_id)
+    checks = hass.data[DATA_CHECKS] = ShowChecks(hass)
+    await checks.async_load()
+    checks.async_start()
+    await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state.value == "setup_retry"
+    await move(hass, freezer, before(30))
+    await move(hass, freezer, before(26))
+    (event,) = told
+    assert event["problems"] == ["FPP cannot be reached"]
+    assert event["start"] == START.isoformat()
+    assert event["device_id"]
+    # It says so once, not every minute.
+    await move(hass, freezer, before(20))
+    assert len(told) == 1
+
+
+async def test_problems(
+    hass: HomeAssistant, fpp: FakeFpp, second: FakeFpp, freezer, told
+) -> None:
+    fpp.plugins = ["remote-falcon"]
+    fpp.listener = listener(remotePlaylist="Jukebox", lastHeartbeat={"ok": False})
+    fpp.ports = [{"name": "Port 1", "enabled": True, "status": False, "ma": 0}]
+    second.sequences = ["Carol of the Bells"]
+    second.test = ["1000", "RGB Chase", "1-3", "R-G-B"]
+    await add(hass, fpp)
+    await add(hass, second)
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.fpp_check_show_now"}, blocking=True
+    )
+    assert told[0]["problems"] == [
+        "Fuse tripped on FPP: Port 1",
+        "A light test is still running on Garage",
+        "Remote Falcon: Remote Falcon does not answer",
+        "The playlist Jukebox does not exist",
+        "Garage does not have Wizards",
+    ]
+
+
+async def test_schedule_turned_off(
+    hass: HomeAssistant, fpp: FakeFpp, freezer, told
+) -> None:
+    entry = await add(hass, fpp)
+    fpp.scheduler_enabled = 0
+    await entry.runtime_data.status.async_refresh()
+    await entry.runtime_data.system.async_refresh()
+    await move(hass, freezer, before(30))
+    await move(hass, freezer, before(26))
+    assert told[0]["problems"] == [
+        "The schedule is turned off in FPP, so nothing will start"
+    ]
+    # One warning is enough.
+    await move(hass, freezer, START + timedelta(minutes=2))
+    assert hass.states.get(CHECK).attributes["next_check"] is None
+
+
+async def test_back_to_back(hass: HomeAssistant, fpp: FakeFpp, freezer, told) -> None:
+    """A show that follows another needs no check."""
+    start = int(START.timestamp())
+    fpp.shows = [
+        ("Halloween", start, start + 3600),
+        ("Late", start + 3600, start + 7200),
+    ]
+    await add(hass, fpp)
+    await move(hass, freezer, START + timedelta(minutes=1))
+    assert hass.states.get(CHECK).attributes["next_show"] == "Late"
+    assert hass.states.get(CHECK).attributes["next_check"] is None
+
+
+async def test_alert(hass: HomeAssistant, phone) -> None:  # noqa: F811
+    sent = await phone("show_check")
+    data = {
+        "name": "FPP",
+        "ready": False,
+        "problems": ["Garage cannot be reached", "Fuse tripped on FPP: Port 3"],
+        "notes": ["FPP: Something"],
+        "show": "Christmas",
+        "start": (dt_util.utcnow() + timedelta(minutes=30, seconds=20)).isoformat(),
+    }
+    hass.bus.async_fire(EVENT_SHOW_CHECK, data)
+    await hass.async_block_till_done()
+    message = sent.pop()
+    assert message["title"] == "The show is not ready"
+    assert message["message"] == (
+        "Garage cannot be reached\nFuse tripped on FPP: Port 3\n"
+        "Christmas starts in 30 minutes.\nGood to know: FPP: Something"
+    )
+    hass.bus.async_fire(
+        EVENT_SHOW_CHECK, data | {"ready": True, "problems": [], "notes": []}
+    )
+    await hass.async_block_till_done()
+    assert sent.pop()["title"] == "Ready for the show"

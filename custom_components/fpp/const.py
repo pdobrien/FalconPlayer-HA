@@ -26,17 +26,24 @@ PLATFORMS: Final = [
 
 DEFAULT_USERNAME: Final = "admin"
 
+CONF_CHECK_MINUTES: Final = "check_minutes"
 CONF_MODEL_LIGHTS: Final = "model_lights"
 CONF_MQTT_TOPIC: Final = "mqtt_topic"
 CONF_USE_MQTT: Final = "use_mqtt"
 CONF_REMOTE_FALCON_TOKEN: Final = "remote_falcon_token"
 CONF_REMOTE_FALCON_SECRET: Final = "remote_falcon_secret"
 
+DEFAULT_CHECK_MINUTES: Final = 30
+MAX_CHECK_MINUTES: Final = 240
+
 DEFAULT_SCAN_INTERVAL: Final = 10
 MIN_SCAN_INTERVAL: Final = 2
 MAX_SCAN_INTERVAL: Final = 300
 
 SYSTEM_SCAN_INTERVAL: Final = timedelta(seconds=60)
+
+# Fired with the result of a check before a show
+EVENT_SHOW_CHECK: Final = f"{DOMAIN}_show_check"
 
 # FPP publishes under <prefix>/falcon/player/<HostName>/...
 MQTT_BASE: Final = "falcon/player"

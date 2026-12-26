@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
@@ -35,6 +36,8 @@ SHOW_INTERVALS = (timedelta(seconds=10), timedelta(seconds=60))
 INSTALLED_INTERVAL = timedelta(minutes=5)
 # The listener reports every 10 seconds. Its own page warns after this long.
 LISTENER_SILENT = 90
+# Before a show, look at a new problem again after this many seconds.
+CONFIRM_DELAY = 5
 # A song that went wrong says something about the connection for this long.
 RECENT = 15 * 60
 
@@ -180,6 +183,13 @@ class FppPluginCoordinator(DataUpdateCoordinator[FppPluginData]):
         self._status = status
         self._looked: datetime | None = None
         self._suspected: set[str] = set()
+
+    async def async_confirm(self) -> None:
+        """Refresh, and find out right away whether a new problem lasts."""
+        await self.async_refresh()
+        if self._suspected:
+            await asyncio.sleep(CONFIRM_DELAY)
+            await self.async_refresh()
 
     async def _async_update_data(self) -> FppPluginData:
         try:

@@ -30,6 +30,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util, slugify
 
 from .api import FppInfo, FppSensor, FppStatus
+from .check import DATA_CHECKS, RESULTS, ShowChecks
 from .const import MODES, PLUGIN_REMOTE_FALCON, STATE_TESTING, STATES
 from .coordinator import (
     FppConfigEntry,
@@ -182,10 +183,12 @@ async def async_setup_entry(
                 for description in STATUS_SENSORS
                 if description.player_only
             ]
-            + ["next_item"],
+            + ["next_item", "show_check"],
         )
     else:
-        async_add_entities([FppNextItemSensor(entry)])
+        async_add_entities(
+            [FppNextItemSensor(entry), FppShowCheck(entry, hass.data[DATA_CHECKS])]
+        )
     async_add_entities(
         [
             FppStatusSensor(entry, description)
@@ -478,4 +481,51 @@ class FppRequestsTodaySensor(FppEntity[FppPluginCoordinator], RestoreSensor):
             "last_request": self._last.isoformat() if self._last else None,
             "sequence": song.sequence if song else None,
             "voted": song.voted if song else None,
+        }
+
+
+class FppShowCheck(FppEntity[FppSystemCoordinator], SensorEntity):
+    """The result of the check before the show."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = RESULTS
+    _attr_translation_key = "show_check"
+
+    def __init__(self, entry: FppConfigEntry, checks: ShowChecks) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.system, "show_check")
+        self._entry = entry
+        self._checks = checks
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the checks."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self._checks.async_add_listener(self._entry, self.async_write_ha_state)
+        )
+
+    @property
+    def available(self) -> bool:
+        """Return True: that a controller is off is just what this can tell."""
+        return True
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the result."""
+        return self._checks.get(self._entry).result
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return what is wrong, and which show this is about."""
+        known = self._checks.get(self._entry)
+        following = self._checks.next_show(self._entry)
+        next_check = self._checks.next_check(self._entry)
+        return {
+            "problems": known.problems,
+            "notes": known.notes,
+            "checked": known.checked and known.checked.isoformat(),
+            "start": known.show and known.show.start.isoformat(),
+            "next_show": following and following.name.removesuffix(".fseq"),
+            "next_start": following and following.start.isoformat(),
+            "next_check": next_check and next_check.isoformat(),
         }

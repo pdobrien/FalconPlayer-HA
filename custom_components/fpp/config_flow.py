@@ -43,15 +43,19 @@ from .api import (
     FppInfo,
     parse_url,
 )
+from .check import DATA_CHECKS
 from .const import (
+    CONF_CHECK_MINUTES,
     CONF_MODEL_LIGHTS,
     CONF_MQTT_TOPIC,
     CONF_REMOTE_FALCON_SECRET,
     CONF_REMOTE_FALCON_TOKEN,
     CONF_USE_MQTT,
+    DEFAULT_CHECK_MINUTES,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_USERNAME,
     DOMAIN,
+    MAX_CHECK_MINUTES,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
     PLUGIN_REMOTE_FALCON,
@@ -72,6 +76,19 @@ REMOTE_FALCON_SCHEMA = {
     vol.Optional(CONF_REMOTE_FALCON_SECRET): TextSelector(
         TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="off")
     ),
+}
+CHECK_SCHEMA = {
+    vol.Required(CONF_CHECK_MINUTES, default=DEFAULT_CHECK_MINUTES): vol.All(
+        NumberSelector(
+            NumberSelectorConfig(
+                min=0,
+                max=MAX_CHECK_MINUTES,
+                unit_of_measurement="min",
+                mode=NumberSelectorMode.BOX,
+            )
+        ),
+        vol.Coerce(int),
+    )
 }
 AUTH_SCHEMA = vol.Schema(
     {
@@ -341,10 +358,12 @@ class FppOptionsFlow(OptionsFlowWithReload):
                 if topic:
                     user_input[CONF_MQTT_TOPIC] = topic
                 return self.async_create_entry(data=user_input)
+        # A remote has no shows of its own.
+        remote = self.hass.data[DATA_CHECKS].get(self.config_entry).remote
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
-                OPTIONS_SCHEMA.extend(
+                OPTIONS_SCHEMA.extend({} if remote else CHECK_SCHEMA).extend(
                     REMOTE_FALCON_SCHEMA if self._has_remote_falcon else {}
                 ),
                 user_input or self.config_entry.options,

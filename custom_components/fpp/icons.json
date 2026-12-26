@@ -39,6 +39,9 @@
       }
     },
     "button": {
+      "check_show": {
+        "default": "mdi:clipboard-search"
+      },
       "next_scheduled": {
         "default": "mdi:calendar-start"
       },
@@ -121,6 +124,13 @@
       },
       "sequence": {
         "default": "mdi:led-strip-variant"
+      },
+      "show_check": {
+        "default": "mdi:clipboard-text-clock",
+        "state": {
+          "not_ready": "mdi:clipboard-alert",
+          "ready": "mdi:clipboard-check"
+        }
       },
       "show_end": {
         "default": "mdi:clock-end"

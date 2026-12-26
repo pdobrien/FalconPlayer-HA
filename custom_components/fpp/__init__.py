@@ -18,6 +18,7 @@ from homeassistant.util import slugify
 
 from .api import FppAuthError, FppClient, FppError
 from .card import async_load_card, async_register_card, async_unload_card
+from .check import DATA_CHECKS, async_setup_checks
 from .const import (
     CONF_REMOTE_FALCON_SECRET,
     CONF_REMOTE_FALCON_TOKEN,
@@ -49,11 +50,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_services(hass)
     async_setup_websocket(hass)
     await async_register_card(hass)
+    await async_setup_checks(hass)
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     """Set up one controller."""
+    checks = hass.data[DATA_CHECKS]
+    # Options may have changed, also when the controller is off.
+    checks.async_reschedule(entry)
     client = FppClient(
         async_get_clientsession(hass),
         entry.data[CONF_URL],
@@ -94,6 +99,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     entry.runtime_data = FppRuntimeData(
         client, status, system, hardware, push, tester, songs, lengths, plugins, show
     )
+
+    @callback
+    def update_checks() -> None:
+        checks.async_update(entry)
+
+    update_checks()
+    entry.async_on_unload(system.async_add_listener(update_checks))
+    entry.async_on_unload(status.async_add_listener(update_checks))
     if show:
         # A request changes what comes next.
         entry.async_on_unload(show.async_add_listener(status.async_update_listeners))
@@ -145,6 +158,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
         hass, _async_offer_peers(hass, client), f"fpp peers {entry.title}"
     )
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None:
+    """Forget a controller."""
+    if checks := hass.data.get(DATA_CHECKS):
+        checks.async_forget(entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:

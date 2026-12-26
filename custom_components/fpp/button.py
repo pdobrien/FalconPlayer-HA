@@ -14,6 +14,7 @@ from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .check import DATA_CHECKS, ShowChecks
 from .const import (
     CMD_ALL_OFF,
     CMD_NEXT,
@@ -127,8 +128,11 @@ async def async_setup_entry(
             [
                 *(item.key for item in BUTTONS if item.player_only),
                 *(f"command_{name}" for name in PLAYER_COMMANDS),
+                "check_show",
             ],
         )
+    else:
+        async_add_entities([FppCheckShow(entry, hass.data[DATA_CHECKS])])
     async_add_entities(
         [
             FppButton(entry, description)
@@ -230,3 +234,24 @@ class FppCommandButton(FppEntity[FppSystemCoordinator], ButtonEntity):
     async def async_press(self) -> None:
         """Run the command."""
         await self._status.async_command(self._command)
+
+
+class FppCheckShow(FppEntity[FppSystemCoordinator], ButtonEntity):
+    """Checks now whether everything is ready for the next show."""
+
+    _attr_translation_key = "check_show"
+
+    def __init__(self, entry: FppConfigEntry, checks: ShowChecks) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.system, "check_show")
+        self._entry = entry
+        self._checks = checks
+
+    @property
+    def available(self) -> bool:
+        """Return True: it can also tell that the controller is off."""
+        return True
+
+    async def async_press(self) -> None:
+        """Check."""
+        await self._checks.async_check_now(self._entry)

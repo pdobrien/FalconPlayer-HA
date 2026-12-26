@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator
 from homeassistant.core import HomeAssistant
 import pytest
 
-from custom_components.fpp import songs
+from custom_components.fpp import plugins, songs
 from custom_components.fpp.const import DOMAIN
 
 from .fake_fpp import FakeFpp
@@ -21,6 +21,7 @@ def _integration(
 ):
     """Load this integration, and let it reach the fake controllers."""
     monkeypatch.setattr(songs, "PAUSE", 0)
+    monkeypatch.setattr(plugins, "CONFIRM_DELAY", 0)
 
 
 @pytest.fixture

@@ -1,0 +1,51 @@
+blueprint:
+  name: "Falcon Player: tell me whether the show is ready"
+  description: >
+    Before a scheduled show, sends a message to your phone that everything is
+    ready, or what is wrong. This also works when the player does not turn on.
+    How long before the show is up to the options of the integration.
+  domain: automation
+  source_url: https://github.com/pdobrien/FalconPlayer-HA/blob/main/blueprints/automation/fpp/show_check.yaml
+  homeassistant:
+    min_version: 2026.5.2
+  input:
+    phone:
+      name: Phone
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    ready:
+      name: Also tell me when everything is ready
+      description: Then you know that the check ran.
+      default: true
+      selector:
+        boolean:
+
+mode: queued
+
+variables:
+  tell_ready: !input ready
+
+triggers:
+  - trigger: event
+    event_type: fpp_show_check
+
+conditions:
+  - "{{ not trigger.event.data.ready or tell_ready }}"
+
+actions:
+  - variables:
+      check: "{{ trigger.event.data }}"
+      start: >
+        {{ (check.show ~ ' starts in ' ~ time_until(check.start | as_datetime) ~ '.') if check.start else 'Nothing is scheduled.' }}
+      lines: >
+        {{ check.problems + [start] + (check.notes | map('regex_replace', '^', 'Good to know: ') | list) }}
+  - domain: mobile_app
+    type: notify
+    device_id: !input phone
+    title: >
+      {{ 'Ready for the show' if check.ready else 'The show is not ready' }}
+    message: "{{ lines | join('\n') }}"
+    data:
+      tag: "fpp-show-check-{{ check.name | slugify }}"

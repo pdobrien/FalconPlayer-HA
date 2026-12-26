@@ -9,6 +9,7 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
+from .check import DATA_CHECKS
 from .const import (
     CONF_MQTT_TOPIC,
     CONF_REMOTE_FALCON_SECRET,
@@ -46,6 +47,7 @@ async def async_get_config_entry_diagnostics(
         "plugins": asdict(data.plugins.data)
         | {"installed": sorted(data.plugins.data.installed)},
         "remote_falcon_api": data.show and data.show.last_update_success,
+        "show_check": hass.data[DATA_CHECKS].get(entry).as_dict(),
         "mqtt": {
             "subscribed": data.push.topic is not None,
             "messages": data.push.messages,

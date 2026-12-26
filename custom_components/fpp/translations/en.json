@@ -143,6 +143,9 @@
       }
     },
     "button": {
+      "check_show": {
+        "name": "Check show now"
+      },
       "next_scheduled": {
         "name": "Start next scheduled item"
       },
@@ -251,6 +254,37 @@
       "sequence": {
         "name": "Sequence"
       },
+      "show_check": {
+        "name": "Show check",
+        "state": {
+          "checking": "Checking",
+          "not_ready": "Not ready",
+          "ready": "Ready"
+        },
+        "state_attributes": {
+          "checked": {
+            "name": "Checked"
+          },
+          "next_check": {
+            "name": "Next check"
+          },
+          "next_show": {
+            "name": "Next show"
+          },
+          "next_start": {
+            "name": "Next start"
+          },
+          "notes": {
+            "name": "Good to know"
+          },
+          "problems": {
+            "name": "Problems"
+          },
+          "start": {
+            "name": "Show start"
+          }
+        }
+      },
       "show_end": {
         "name": "Scheduled end"
       },
@@ -343,6 +377,7 @@
     "step": {
       "init": {
         "data": {
+          "check_minutes": "Check before the show",
           "model_lights": "Add a light for each model",
           "mqtt_topic": "MQTT topic",
           "remote_falcon_secret": "Remote Falcon API secret key",
@@ -351,6 +386,7 @@
           "use_mqtt": "Use MQTT for instant updates"
         },
         "data_description": {
+          "check_minutes": "How long before a scheduled show to check that everything is ready. Your controllers need power by then, and get three minutes to start. 0 turns the check off",
           "model_lights": "Control each model by itself, with colors and effects. This can add many lights",
           "mqtt_topic": "Leave empty to detect it. It looks like falcon/player/FPP",
           "remote_falcon_secret": "Only shown right after you select Refresh Secret there. That stops other things that use the old secret",

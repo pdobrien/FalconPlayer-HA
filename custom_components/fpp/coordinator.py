@@ -79,6 +79,8 @@ class FppSystemData:
     sequences: tuple[str, ...] = ()
     presets: tuple[str, ...] = ()
     shows: tuple[FppShow, ...] = ()
+    # Whether that is what FPP said, and not just nothing yet
+    schedule_known: bool = False
     # Name -> FPP's description, with the arguments
     commands: dict[str, dict[str, Any]] = field(default_factory=dict)
     test_ports: tuple[FppLights, ...] = ()
@@ -242,6 +244,7 @@ class FppSystemCoordinator(DataUpdateCoordinator[FppSystemData]):
         commands = old.commands if old else {}
         models = old.models if old else ()
         shows = old.shows if old else ()
+        schedule_known = old.schedule_known if old else False
         try:
             presets = tuple(await self.client.get_presets())
             # A long list that only changes with FPP itself or its plugins
@@ -258,6 +261,7 @@ class FppSystemCoordinator(DataUpdateCoordinator[FppSystemData]):
             models = tuple((await self.client.get_models())[0])
             if info.mode != MODE_REMOTE:
                 shows = tuple(await self.client.get_shows())
+                schedule_known = True
         except FppError as err:
             LOGGER.debug(
                 "Could not read presets, commands, models or schedule: %s", err
@@ -271,6 +275,7 @@ class FppSystemCoordinator(DataUpdateCoordinator[FppSystemData]):
             sequences=tuple(sequences),
             presets=presets,
             shows=shows,
+            schedule_known=schedule_known,
             commands=commands,
             test_ports=tuple(test_ports),
             models=models,

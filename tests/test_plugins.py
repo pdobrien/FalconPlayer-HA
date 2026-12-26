@@ -423,6 +423,36 @@ async def test_problem_alert(
     assert sent == []
 
 
+async def test_player_drops_out(
+    hass: HomeAssistant, phone, freezer: FrozenDateTimeFactory
+) -> None:
+    """One message when it happens during a show, none after it."""
+    player = "media_player.fpp"
+    sensors = [FALCON, MESH]
+
+    async def become(state: str, both: str) -> None:
+        hass.states.async_set(player, state, {"friendly_name": "FPP"})
+        for sensor in sensors:
+            hass.states.async_set(sensor, both, {"device_class": "connectivity"})
+        await hass.async_block_till_done()
+        freezer.tick(timedelta(seconds=70))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    await become("idle", "on")
+    sent = await phone("problem_alert", sensors=sensors, player=[player])
+    await become("unavailable", "unavailable")
+    await become("idle", "on")
+    assert sent == []
+    await become("playing", "on")
+    await become("unavailable", "unavailable")
+    assert [item["message"] for item in sent] == [
+        "FPP: Home Assistant cannot reach the controller"
+    ]
+    await become("playing", "on")
+    assert "FPP is fine again" in [item["message"] for item in sent]
+
+
 async def test_song_alert(
     hass: HomeAssistant, phone, freezer: FrozenDateTimeFactory
 ) -> None:

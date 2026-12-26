@@ -128,9 +128,10 @@ function findControllers(hass) {
 /** The controller that plays, rather than one that follows it. */
 function findPlayer(hass) {
   const controllers = findControllers(hass);
-  const player = controllers.find(
-    ({ ids }) => hass.states[ids["sensor.mode"]]?.state === "player",
-  );
+  // Only players have a show check. That also tells while they are off.
+  const player =
+    controllers.find(({ ids }) => hass.states[ids["sensor.mode"]]?.state === "player") ??
+    controllers.find(({ ids }) => ids["sensor.show_check"]);
   return (player ?? controllers[0])?.ids["media_player.player"];
 }
 
@@ -326,6 +327,13 @@ const STYLE = `
   button.switch[aria-checked="true"]::after { transform: translateX(18px); }
   .next { display: flex; gap: 12px; align-items: start; }
   .next .plain { flex: 1; }
+  .check { display: grid; grid-template-columns: 10px 1fr auto; gap: 2px 12px; align-items: center;
+    font-size: 14px; line-height: 1.4; color: var(--secondary-text-color); }
+  .check b { font-weight: 500; color: var(--primary-text-color); }
+  .check ul { grid-column: 2 / -1; list-style: none; margin: 0; padding: 0; color: var(--primary-text-color); }
+  .check ul:empty { display: none; }
+  .check .note { color: var(--secondary-text-color); }
+  .check .lamp.none { background: color-mix(in srgb, var(--primary-text-color) 26%, transparent); }
   .plain { border: 0; padding: 0; min-width: 0; }
   .plain summary { min-height: 44px; gap: 10px; font-size: 14px; font-weight: 400; line-height: 1.35;
     color: var(--secondary-text-color); }
@@ -396,6 +404,7 @@ class FppCard extends HTMLElement {
       name: "Name",
       queue: "Up next",
       schedule: "Scheduled shows",
+      check: "Check before the show",
       presets: "Command presets",
       power: "Power switches",
       weather: "Weather",
@@ -420,6 +429,7 @@ class FppCard extends HTMLElement {
           schema: [
             "queue",
             "schedule",
+            "check",
             "playlists",
             "presets",
             "levels",
@@ -460,6 +470,7 @@ class FppCard extends HTMLElement {
     this._config = {
       queue: true,
       schedule: true,
+      check: true,
       presets: true,
       playlists: true,
       levels: true,
@@ -640,6 +651,26 @@ class FppCard extends HTMLElement {
         ),
       ),
     );
+    const check = ref(
+      "check",
+      el(
+        "div",
+        { className: "check" },
+        ref("checkLamp", el("span", { className: "lamp" })),
+        ref("checkText", el("span", { role: "status" })),
+        ref(
+          "checkButton",
+          el(
+            "button",
+            {
+              onclick: () => this._call("button", "press", this._main?.ids["button.check_show"]),
+            },
+            "Check now",
+          ),
+        ),
+        ref("checkList", el("ul")),
+      ),
+    );
     const presets = ref("presets", el("div", { className: "choices" }));
     const sky = ref("sky", el("p", { className: "sky" }));
     const power = ref("power", el("ul", { className: "switches" }));
@@ -768,6 +799,7 @@ class FppCard extends HTMLElement {
           stopChoices,
           queue,
           next,
+          check,
           sky,
           start,
           presets,
@@ -841,6 +873,7 @@ class FppCard extends HTMLElement {
     this._setLevel("volume", Math.round((volume ?? 0) * 100));
     this._setLevel("brightness", Number(brightness?.state));
 
+    this._updateCheck(active);
     this._updateQueue(usable && active && !testing);
     this._updatePresets(usable);
     this._updateExtras();
@@ -938,6 +971,45 @@ class FppCard extends HTMLElement {
     if (!missing(calendar) && key !== this._showsKey) {
       this._showsKey = key;
       this._loadShows(calendar.entity_id);
+    }
+  }
+
+  /** Whether everything is ready for the next show. Also works while the player is off. */
+  _updateCheck(active) {
+    const { _refs: refs, _config: config } = this;
+    const check = this._state(this._main, "sensor.show_check");
+    const { problems = [], notes = [], checked, start, next_start: coming, next_check: planned } =
+      check?.attributes ?? {};
+    // Once the show runs, the rest of the card tells how it goes.
+    setHidden(refs.check, !config.check || !check || active || !(coming || checked));
+    if (refs.check.hidden) return;
+    const busy = check.state === "checking";
+    // An old result says nothing about the next show.
+    const current = !busy && Boolean(checked) && (coming ? start === coming : !start);
+    const ready = current && check.state === "ready";
+    refs.checkLamp.className = `lamp ${ready ? "" : current ? "bad" : "none"}`;
+    refs.checkButton.disabled = busy;
+    if (busy) this._say(refs.checkText, "Checking the controllers");
+    else if (current) {
+      const day = this._day(new Date(checked));
+      const when = `${day === "today" ? "" : `${day} `}at ${this._time(new Date(checked))}`;
+      const about = coming ? "for the next show" : "";
+      this._say(
+        refs.checkText,
+        "",
+        `${ready ? "Ready" : "Not ready"} ${about}`.trim(),
+        `, checked ${when}`,
+      );
+    } else if (planned) {
+      this._say(refs.checkText, "Checks the controllers ", this._when(new Date(planned)));
+    } else this._say(refs.checkText, "Not checked for the next show");
+    const lines = current ? [...problems.map((text) => [text, ""]), ...notes.map((text) => [text, "note"])] : [];
+    const key = JSON.stringify(lines);
+    if (key !== refs.checkList.dataset.key) {
+      refs.checkList.dataset.key = key;
+      refs.checkList.replaceChildren(
+        ...lines.map(([text, className]) => el("li", { className }, text)),
+      );
     }
   }
 

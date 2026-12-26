@@ -216,6 +216,10 @@ class FakeFpp:
         self.parents: list[str] = []
         self.shows: list[tuple[str, int, int]] = []
         self.plugins: list[str] = []
+        # Playlist -> its sequences
+        self.contents: dict[str, list[str]] = {}
+        self.scheduler_enabled = 1
+        self.off = False  # no power
         # What the plugins and Remote Falcon answer; None for nothing useful
         self.listener: dict[str, Any] | None = None
         self.pulsemesh: dict[str, Any] | None = None
@@ -242,6 +246,10 @@ class FakeFpp:
 
     async def _handle(self, request: web.Request) -> web.StreamResponse:
         path = request.path.removeprefix("/api/")
+        if self.off:
+            assert request.transport
+            request.transport.close()
+            return web.Response()
         self.requests.append((request.method, path))
         if self.password is not None:
             token = base64.b64encode(f"admin:{self.password}".encode()).decode()
@@ -268,6 +276,15 @@ class FakeFpp:
             return web.json_response(data)
         if path == "playlists" and get:
             return web.json_response(self.playlists)
+        if path.removeprefix("playlist/") in self.contents and get:
+            names = self.contents[path.removeprefix("playlist/")]
+            return web.json_response(
+                {
+                    "mainPlaylist": [
+                        {"type": "sequence", "sequenceName": n} for n in names
+                    ]
+                }
+            )
         if path == "playlists/validate" and get:
             return web.json_response(
                 [
@@ -339,7 +356,12 @@ class FakeFpp:
             ]
             other = {"command": "All Lights Off", "args": [], "startTime": 1}
             return web.json_response(
-                {"schedule": {"enabled": 1, "items": [other, *items]}}
+                {
+                    "schedule": {
+                        "enabled": self.scheduler_enabled,
+                        "items": [other, *items],
+                    }
+                }
             )
         if path.startswith("media/") and path.endswith("/meta") and get:
             song = path.removeprefix("media/").removesuffix("/meta")
@@ -488,7 +510,7 @@ class FakeFpp:
             "powerBad": False,
             "repeat_mode": self.repeat if busy else "0",
             "scheduler": {
-                "enabled": 1,
+                "enabled": self.scheduler_enabled,
                 "nextPlaylist": {
                     "playlistName": "Christmas Show"
                     if self.scheduled

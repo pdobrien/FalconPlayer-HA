@@ -37,7 +37,8 @@ blueprint:
       name: Only during a show
       description: >
         Optional. Choose the media player of your FPP player to only hear about
-        problems while it plays.
+        problems while it plays, and when it drops out during a show. Without
+        this, you also get messages when you turn your controllers off.
       default: []
       selector:
         entity:
@@ -64,6 +65,19 @@ triggers:
     entity_id: !input sensors
     to: ["on", "off", "unavailable"]
     for: !input wait
+  # The player itself drops out while it plays, or comes back during the show.
+  - trigger: state
+    entity_id: !input player
+    from: ["playing", "paused"]
+    to: "unavailable"
+    for: !input wait
+    id: player
+  - trigger: state
+    entity_id: !input player
+    from: "unavailable"
+    to: ["playing", "paused"]
+    for: !input wait
+    id: player
 
 actions:
   - variables:
@@ -87,7 +101,7 @@ actions:
     value_template: "{{ bad or (solved and was_bad) }}"
   - condition: template
     value_template: >
-      {{ not players or players | select('is_state', ['playing', 'paused', 'unavailable']) | list | count > 0 }}
+      {{ not players or trigger.id == 'player' or players | select('is_state', ['playing', 'paused']) | list | count > 0 }}
   - domain: mobile_app
     type: notify
     device_id: !input phone
