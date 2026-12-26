@@ -29,6 +29,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_commands)
     websocket_api.async_register_command(hass, ws_command_fields)
     websocket_api.async_register_command(hass, ws_queue)
+    websocket_api.async_register_command(hass, ws_library)
 
 
 @callback
@@ -223,5 +224,37 @@ def ws_queue(
             "resumes": status.resumes,
             # Whether titles are still being looked up
             "pending": not all(songs.is_known(item.song) for item in queue.items),
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "fpp/library", vol.Required("entity_id"): cv.entity_id}
+)
+@websocket_api.async_response
+async def ws_library(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """List what can be started, with sizes and lengths as far as known."""
+    if not (entry := _async_get_entry(hass, connection, msg)):
+        return
+    data = entry.runtime_data
+    try:
+        sizes = await data.client.get_playlist_sizes()
+    except FppError as err:
+        LOGGER.debug("Could not read the sizes of the playlists: %s", err)
+        sizes = {}
+    system = data.system.data
+    connection.send_result(
+        msg["id"],
+        {
+            "playlists": [
+                {"name": name, "items": sizes.get(name)} for name in system.playlists
+            ],
+            "sequences": [
+                {"name": name, "length": data.lengths.get(name)}
+                for name in system.sequences
+            ],
+            "pending": not all(map(data.lengths.is_known, system.sequences)),
         },
     )

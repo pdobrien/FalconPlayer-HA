@@ -86,16 +86,16 @@ async def test_requests(hass: HomeAssistant, fpp: FakeFpp, show) -> None:
     def count(text: str) -> int:
         return sum(text in path for _, path in fpp.requests)
 
-    assert count("/meta") == 5  # one for each song
+    assert count("media/") == 5  # one for each song
     for _ in range(3):
         fpp.elapsed += 10
         await update(hass, show)
     assert count("playlist/config") == 1
-    assert count("/meta") == 5
+    assert count("media/") == 5
     fpp.play_item(5)
     await update(hass, show)
     assert count("playlist/config") == 2
-    assert count("/meta") == 5
+    assert count("media/") == 5
 
 
 async def test_playlist_moved_on(hass: HomeAssistant, fpp: FakeFpp, show) -> None:
@@ -246,3 +246,40 @@ async def test_out_of_step(
     fpp.play_item(1)
     assert await wait(50) == "unknown"
     assert hass.states.get("binary_sensor.fpp_out_of_step") is None
+
+
+async def test_library(hass: HomeAssistant, fpp: FakeFpp, hass_ws_client) -> None:
+    await add(hass, fpp)
+    client = await hass_ws_client(hass)
+
+    async def library() -> dict[str, Any]:
+        await client.send_json_auto_id(
+            {"type": "fpp/library", "entity_id": "media_player.fpp"}
+        )
+        return (await client.receive_json())["result"]
+
+    assert await library() == {
+        "playlists": [
+            {"name": "Christmas Show", "items": 1},
+            {"name": "Halloween", "items": 2},
+        ],
+        "sequences": [
+            {"name": "Carol of the Bells.fseq", "length": 166.1},
+            {"name": "Wizards.fseq", "length": None},
+        ],
+        "pending": False,
+    }
+    await hass.services.async_call(
+        "fpp",
+        "start_playlist",
+        {
+            "entity_id": "media_player.fpp",
+            "playlist": "Carol of the Bells.fseq",
+            "repeat": True,
+        },
+        blocking=True,
+    )
+    assert fpp.calls[-1] == (
+        "Start Playlist",
+        ["Carol of the Bells.fseq", "true", "false", "false"],
+    )

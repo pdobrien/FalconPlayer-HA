@@ -690,6 +690,24 @@ class FppClient:
         """List playlists."""
         return _names(await self._get("playlists"))
 
+    async def get_playlist_sizes(self) -> dict[str, int]:
+        """Count the items of each playlist. FPP 8 and 9 may not tell."""
+        data = await self._get("playlists/validate")
+        return {
+            name: count
+            for item in (data if isinstance(data, list) else [])
+            if (name := _str(_dict(item).get("name")))
+            and (count := _int(_dict(item).get("total_items"))) is not None
+        }
+
+    async def get_sequence_length(self, name: str) -> float | None:
+        """Read how many seconds a sequence takes."""
+        data = _dict(await self._get(f"sequence/{quote(name, safe='')}/meta"))
+        frames, step = _int(data.get("NumFrames")), _int(data.get("StepTime"))
+        if not frames or not step or frames < 0 or step < 0:
+            return None
+        return frames * step / 1000
+
     async def get_sequences(self) -> list[str]:
         """List sequences, with the extension that Start Playlist needs."""
         return [

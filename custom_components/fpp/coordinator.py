@@ -39,7 +39,7 @@ from .const import (
 
 if TYPE_CHECKING:
     from .push import FppPush
-    from .songs import FppSongs
+    from .songs import FppFiles, FppSongs
     from .testing import FppTester
 
 # FPP announces a command just before it runs it, so wait a moment before
@@ -61,6 +61,7 @@ class FppRuntimeData:
     push: FppPush
     tester: FppTester
     songs: FppSongs
+    lengths: FppFiles[float | None]
 
 
 type FppConfigEntry = ConfigEntry[FppRuntimeData]

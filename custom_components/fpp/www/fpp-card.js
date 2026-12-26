@@ -7,7 +7,7 @@
  */
 
 const PLATFORM = "fpp";
-const FEATURE = { VOLUME: 4, PREVIOUS: 16, NEXT: 32, STOP: 4096, PLAY: 16384 };
+const FEATURE = { VOLUME: 4, PREVIOUS: 16, NEXT: 32, STOP: 4096, PLAY: 16384, REPEAT: 262144 };
 // The colors of C9 bulbs, in the order they usually hang
 const BULBS = ["#e5383b", "#2fa84f", "#f5a623", "#2f6fed"];
 const RGB = { r: "#ff2d2d", g: "#22c55e", b: "#3b82f6", w: "#fff4d6" };
@@ -249,6 +249,10 @@ const STYLE = `
     outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .row { display: flex; gap: 8px; align-items: center; }
   .row > .grow { flex: 1; min-width: 0; }
+  .starter { display: grid; gap: 8px; }
+  .starter .row { gap: 12px; }
+  .starter .row > button:last-child { flex: 1; }
+  .repeat { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--primary-text-color); }
   .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; }
   select { width: 100%; min-height: 44px; padding: 0 36px 0 12px; border-radius: 12px;
     border: 1px solid var(--divider-color); font-size: 15px; text-overflow: ellipsis;
@@ -285,6 +289,9 @@ const STYLE = `
   .controllers .what { font-size: 15px; color: var(--primary-text-color); }
   .controllers .what b { font-weight: 400; }
   .controllers .what span { color: var(--secondary-text-color); margin-left: 8px; font-size: 14px; }
+  .controllers .what a { display: inline-block; margin: -8px 0 -8px 2px; padding: 8px 6px; font-size: 14px;
+    color: var(--primary-color); }
+  .controllers .what a:focus-visible { outline: 2px solid var(--primary-color); border-radius: 6px; }
   .controllers .problem { grid-column: 2 / -1; font-size: 14px; color: var(--primary-text-color); }
   .controllers .fix { margin: 2px 0 10px 22px; }
   .more { display: grid; gap: 12px; padding: 4px 0 14px 22px; }
@@ -292,10 +299,12 @@ const STYLE = `
   .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 8px 12px; margin: 0; }
   .facts dt { font-size: 13px; color: var(--secondary-text-color); }
   .facts dd { margin: 0; font-size: 15px; font-variant-numeric: tabular-nums; }
-  .ports { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
-    gap: 0 28px; list-style: none; margin: 0; padding: 0; }
+  .ports { list-style: none; margin: 0; padding: 0; }
   .ports li { display: grid; grid-template-columns: 1fr auto 44px; gap: 0 12px; align-items: center;
     min-height: 44px; font-size: 14px; }
+  .ports .head { min-height: 26px; font-size: 13px; color: var(--secondary-text-color); }
+  .ports .head span:last-child { text-align: center; }
+  .more .note { margin: 0; font-size: 14px; line-height: 1.4; color: var(--secondary-text-color); }
   .ports .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ports .where span { color: var(--secondary-text-color); margin-left: 6px; }
   .ports .amps { font-variant-numeric: tabular-nums; }
@@ -313,10 +322,6 @@ const STYLE = `
     border-radius: 50%; background: #fff; transition: transform .15s; }
   button.switch[aria-checked="true"]::before { background: var(--primary-color); }
   button.switch[aria-checked="true"]::after { transform: translateX(18px); }
-  .links { display: flex; flex-wrap: wrap; gap: 0 20px; }
-  .links a { display: inline-flex; align-items: center; min-height: 36px; font-size: 14px;
-    color: var(--primary-color); }
-  .links a:focus-visible { outline: 2px solid var(--primary-color); border-radius: 6px; }
   .next { display: flex; gap: 12px; align-items: start; }
   .next .plain { flex: 1; }
   .plain { border: 0; padding: 0; min-width: 0; }
@@ -389,7 +394,7 @@ class FppCard extends HTMLElement {
       power: "Power switches",
       weather: "Weather",
       camera: "Camera",
-      playlists: "Start playlists",
+      playlists: "Start playlists and sequences",
       levels: "Volume and brightness",
       controllers: "All controllers",
       test: "Light testing",
@@ -505,6 +510,7 @@ class FppCard extends HTMLElement {
     this._observer?.disconnect();
     clearInterval(this._timer);
     clearTimeout(this._queueTimer);
+    clearTimeout(this._libraryTimer);
     this._followForecast(undefined);
   }
 
@@ -651,11 +657,21 @@ class FppCard extends HTMLElement {
       "start",
       el(
         "div",
-        { className: "row" },
-        el("div", { className: "grow" }, pick("playlist", "Playlist", () => {
+        { className: "starter" },
+        pick("playlist", "Playlist or sequence", () => {
           this._playlist = refs.playlist.value;
-        })),
-        ref("startButton", el("button", { onclick: () => this._start() }, "Start")),
+        }),
+        el(
+          "div",
+          { className: "row" },
+          el(
+            "div",
+            { className: "repeat" },
+            el("span", {}, "Repeat"),
+            ref("repeat", toggle("Repeat", () => this._toggleRepeat())),
+          ),
+          ref("startButton", el("button", { onclick: () => this._start() }, "Start")),
+        ),
       ),
     );
     const levels = ref(
@@ -803,13 +819,8 @@ class FppCard extends HTMLElement {
     if (!active || !controls) this._toggleStop(false);
 
     this._updateNext(usable, active, testing);
-    const playlists = player?.attributes.source_list ?? [];
-    refs.start.hidden = !config.playlists || !controls || !playlists.length;
-    if (!playlists.includes(this._playlist)) {
-      const next = this._state(this._main, "sensor.next_playlist")?.state;
-      this._playlist = playlists.includes(next) ? next : playlists[0];
-    }
-    setOptions(refs.playlist, playlists.map((name) => [name, name]), this._playlist ?? "");
+    refs.start.hidden = !config.playlists || !controls;
+    if (!refs.start.hidden) this._updateStart(player, active);
 
     const volume = player?.attributes.volume_level;
     const brightness = this._state(this._main, "number.brightness");
@@ -826,6 +837,75 @@ class FppCard extends HTMLElement {
     this._updateTest();
     this._updateRun();
     this._tick();
+  }
+
+  /** The playlists and sequences to start, and whether to repeat them. */
+  _updateStart(player, active) {
+    const { _refs: refs } = this;
+    const { source_list: names = [], supported_features: features, repeat } = player.attributes;
+    // A new playlist shows up right away, a new sequence within ten minutes.
+    const key = JSON.stringify([this._entity, names, Math.floor(Date.now() / 6e5)]);
+    if (key !== this._libraryKey) {
+      if (this._libraryOf !== this._entity) this._library = undefined;
+      this._libraryKey = key;
+      this._libraryOf = this._entity;
+      this._loadLibrary();
+    }
+    const { playlists = names.map((name) => ({ name })), sequences = [] } = this._library ?? {};
+    const options = [
+      ...playlists.map(({ name, items }) => [
+        name,
+        `Playlist: ${name}${items >= 0 ? ` (${items} ${items === 1 ? "item" : "items"})` : ""}`,
+      ]),
+      ...sequences.map(({ name, length }) => [
+        name,
+        `Sequence: ${name.replace(/\.fseq$/, "")}${length ? ` (${clock(length)})` : ""}`,
+      ]),
+    ];
+    refs.start.hidden = !options.length;
+    const known = (name) => options.some(([value]) => value === name);
+    if (!known(this._playlist)) {
+      const next = this._state(this._main, "sensor.next_playlist")?.state;
+      this._playlist = known(next) ? next : options[0]?.[0];
+    }
+    // New options would close the list while someone looks at it.
+    if (this.shadowRoot.activeElement !== refs.playlist || !refs.playlist.options.length) {
+      setOptions(refs.playlist, options, this._playlist ?? "");
+    }
+
+    // During a show, this is about the running playlist, if FPP can change it.
+    this._repeats = active && (features & FEATURE.REPEAT) !== 0;
+    const on = this._repeats ? repeat !== "off" : Boolean(this._repeat);
+    refs.repeat.setAttribute("aria-checked", String(on));
+    refs.repeat.title = this._repeats ? "Repeat what plays now" : "Repeat what you start";
+  }
+
+  async _loadLibrary() {
+    const { _libraryKey: key, _entity: entity_id } = this;
+    clearTimeout(this._libraryTimer);
+    let library;
+    try {
+      library = await this._hass.callWS({ type: `${PLATFORM}/library`, entity_id });
+    } catch {
+      return; // The names of the playlists are known without it.
+    }
+    if (key !== this._libraryKey) return;
+    this._library = library;
+    this._update();
+    // Lengths come in one by one the first time.
+    if (library.pending && this.isConnected) {
+      this._libraryTimer = setTimeout(() => this._loadLibrary(), 10000);
+    }
+  }
+
+  _toggleRepeat() {
+    const on = this._refs.repeat.getAttribute("aria-checked") !== "true";
+    this._refs.repeat.setAttribute("aria-checked", String(on));
+    if (this._repeats) {
+      this._call("media_player", "repeat_set", this._entity, { repeat: on ? "all" : "off" });
+    } else {
+      this._repeat = on;
+    }
   }
 
   /** What the schedule starts next, and a way not to wait for it. */
@@ -1191,7 +1271,7 @@ class FppCard extends HTMLElement {
     const others = this._controllers.filter((controller) => controller !== this._main);
     const items = [...first, ...others].map((controller) => {
       let row = this._rows.get(controller.id);
-      if (!row) this._rows.set(controller.id, (row = this._buildRow(controller.id)));
+      if (!row) this._rows.set(controller.id, (row = this._buildRow()));
       this._updateRow(row, controller);
       return row.item;
     });
@@ -1203,8 +1283,7 @@ class FppCard extends HTMLElement {
   }
 
   /** One controller: a line that opens to its details and ports. */
-  _buildRow(id) {
-    const href = `/config/devices/device/${id}`;
+  _buildRow() {
     const row = { ports: new Map() };
     const part = (name, node) => (row[name] = node);
     const fact = (name, label) =>
@@ -1221,7 +1300,22 @@ class FppCard extends HTMLElement {
             "summary",
             {},
             part("lamp", el("span", { className: "lamp" })),
-            el("span", { className: "what" }, part("name", el("b")), part("status", el("span"))),
+            el(
+              "span",
+              { className: "what" },
+              part("name", el("b")),
+              part("status", el("span")),
+              " ",
+              part(
+                "page",
+                el(
+                  "a",
+                  // Following the link should not also open or close the row.
+                  { target: "_blank", rel: "noreferrer", onclick: (event) => event.stopPropagation() },
+                  "Open FPP",
+                ),
+              ),
+            ),
             part("health", el("span", { className: "health muted" })),
           ),
         ),
@@ -1237,25 +1331,13 @@ class FppCard extends HTMLElement {
             fact("version", "Version"),
           ),
           part("portList", el("ul", { className: "ports" })),
-          el(
-            "div",
-            { className: "links" },
+          part(
+            "note",
             el(
-              "a",
-              {
-                href,
-                onclick: (event) => {
-                  if (event.ctrlKey || event.metaKey || event.shiftKey) return;
-                  event.preventDefault();
-                  history.pushState(null, "", href);
-                  window.dispatchEvent(
-                    new CustomEvent("location-changed", { detail: { replace: false } }),
-                  );
-                },
-              },
-              "Device page",
+              "p",
+              { className: "note" },
+              "All ports are off now. FPP turns them on when the lights start, and off when they stop.",
             ),
-            part("page", el("a", { target: "_blank", rel: "noreferrer" })),
           ),
         ),
       ),
@@ -1294,7 +1376,6 @@ class FppCard extends HTMLElement {
     setText(row.version.lastChild, controller.version ?? "");
     setHidden(row.page, !/^https?:/.test(controller.url ?? ""));
     if (!row.page.hidden) row.page.href = controller.url;
-    setText(row.page, update ? "Update FPP on its own page" : "Open FPP");
 
     row.restart = restart;
     setHidden(row.fix, !restart);
@@ -1321,7 +1402,16 @@ class FppCard extends HTMLElement {
     if (key !== row.portNames) {
       row.portNames = key;
       row.ports = new Map(names.map((name) => [name, this._buildPort(row, name)]));
-      row.portList.replaceChildren(...[...row.ports.values()].map(({ item }) => item));
+      row.portList.replaceChildren(
+        el(
+          "li",
+          { className: "head" },
+          el("span", {}, "Port"),
+          el("span", {}, "Current"),
+          el("span", {}, "Power"),
+        ),
+        ...[...row.ports.values()].map(({ item }) => item),
+      );
     }
     const amps = (state) =>
       Number(state?.state) / (state?.attributes.unit_of_measurement === "mA" ? 1000 : 1) || 0;
@@ -1348,9 +1438,18 @@ class FppCard extends HTMLElement {
       port.bar.style.setProperty("--fill", `${fuse ? 0 : Math.round((amps(sensor) / most) * 100)}%`);
       setHidden(port.bar, !sensor);
       setHidden(port.power, !power);
-      port.power.setAttribute("aria-checked", String(power?.state === "on"));
+      const on = power?.state === "on";
+      port.power.setAttribute("aria-checked", String(on));
+      port.power.title = on
+        ? `Turn off the power to ${name}, until the lights start again`
+        : fuse
+          ? `Reset the fuse of ${name} and turn it on`
+          : `Turn on the power to ${name}`;
       port.entity = power?.entity_id;
     }
+    const switches = names.map((name) => ports.get(name).switch).filter(Boolean);
+    const idle = this._state(controller, "sensor.status")?.state === "idle";
+    setHidden(row.note, !idle || !switches.length || switches.some(({ state }) => state === "on"));
   }
 
   _buildPort(row, name) {
@@ -1752,7 +1851,10 @@ class FppCard extends HTMLElement {
   }
 
   _start() {
-    this._call(PLATFORM, "start_playlist", this._entity, { playlist: this._refs.playlist.value });
+    this._call(PLATFORM, "start_playlist", this._entity, {
+      playlist: this._refs.playlist.value,
+      repeat: this._refs.repeat.getAttribute("aria-checked") === "true",
+    });
   }
 
   _setTest(key, option) {

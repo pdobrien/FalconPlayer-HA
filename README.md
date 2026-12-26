@@ -91,10 +91,12 @@ Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is no
 - The string of lights shows how far the song is, and the pattern of a light test.
 - **Stop** asks whether to stop now, after this item, or after this loop.
 - **Up next** opens to the running playlist, in the order FPP shuffled it. Songs that visitors request, for example through Remote Falcon, only show once FPP plays them.
+- Start a playlist or a single sequence, and choose whether it repeats. During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing.
 - **Next show** opens to the shows of the next seven days. While nothing plays, **Start early** starts the next one now, and it still ends when it was scheduled to.
 - Your command presets are buttons, except those that FPP runs by itself, such as *FPPD_STARTED*.
 - Each controller is listed with its highest temperature, lowest voltage and total current. Tripped fuses, warnings and remotes that do not play along are spelled out below it, and there is a restart button when FPP needs one.
-- Open a controller for its processor, memory and storage use, and for the current and power switch of each port. Switching a port off and on resets its fuse.
+- **Open FPP** next to a controller opens its own page in a new tab.
+- Open a controller for its processor, memory and storage use. On boards that measure it, you also see the current of each port, with a switch for its power. FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. Switching a port with a tripped fuse on resets the fuse.
 - Under **Test lights**, the arrows walk along the ports and models, which is handy outside with a phone.
 - **Run command** has all commands of a controller, also those of its plugins, with a form for each. It shows what FPP answers. The only exceptions are commands made of other commands, such as *If*.
 
@@ -108,7 +110,7 @@ entity: media_player.fpp  # the player; found by itself when left out
 name: Christmas lights
 queue: true  # up next
 schedule: true  # next show
-playlists: true
+playlists: true  # start playlists and sequences
 presets: true
 levels: true  # volume and brightness
 controllers: true

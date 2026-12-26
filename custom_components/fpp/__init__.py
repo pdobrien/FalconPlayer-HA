@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY
 from homeassistant.const import CONF_NAME, CONF_PASSWORD, CONF_URL, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
@@ -27,7 +29,7 @@ from .coordinator import (
 from .entity import base_id, is_port_used, is_remote
 from .push import FppPush
 from .services import async_setup_services
-from .songs import FppSongs
+from .songs import FppFiles, FppSongs
 from .testing import FppTester
 from .websocket import async_setup_websocket
 
@@ -61,9 +63,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     push = FppPush(hass, entry, status, system)
     tester = FppTester(hass, status, system)
     entry.async_on_unload(tester.async_cancel_timer)
-    songs = FppSongs(hass, entry, client, status.async_update_listeners)
+    one_at_a_time = asyncio.Lock()
+    songs = FppSongs(hass, entry, client, one_at_a_time, status.async_update_listeners)
+    lengths = FppFiles[float | None](
+        hass, entry, one_at_a_time, client.get_sequence_length, None
+    )
     entry.runtime_data = FppRuntimeData(
-        client, status, system, hardware, push, tester, songs
+        client, status, system, hardware, push, tester, songs, lengths
     )
     if entry.minor_version < 2:
         _async_enable_entities(hass, entry)
@@ -82,7 +88,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
             [item.song for item in queue.items if item.song] if queue else [],
         )
 
+    @callback
+    def look_up_lengths() -> None:
+        """Get the lengths of the sequences, for choosing one to start."""
+        if not is_remote(entry):
+            lengths.async_request([], system.data.sequences)
+
     look_up_songs()
+    look_up_lengths()
+    entry.async_on_unload(system.async_add_listener(look_up_lengths))
     entry.async_on_unload(status.async_add_listener(look_up_songs))
 
     @callback

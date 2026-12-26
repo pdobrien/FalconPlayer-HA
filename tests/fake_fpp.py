@@ -179,6 +179,7 @@ class FakeFpp:
         self.legacy_get_only = True
         self.playlists = ["Christmas Show", "Halloween"]
         self.sequences = ["Carol of the Bells", "Wizards"]
+        self.frames = {"Carol of the Bells": 6644}
         self.presets: list[str] | None = ["Garage On", "Lights: 50%"]
         self.extra_commands: list[str] = []
         self.peers: list[dict[str, Any]] = []
@@ -260,6 +261,19 @@ class FakeFpp:
             return web.json_response(data)
         if path == "playlists" and get:
             return web.json_response(self.playlists)
+        if path == "playlists/validate" and get:
+            return web.json_response(
+                [
+                    {"name": name, "total_items": count}
+                    for count, name in enumerate(self.playlists, 1)
+                ]
+            )
+        if path.startswith("sequence/") and path.endswith("/meta") and get:
+            name = path.removeprefix("sequence/").removesuffix("/meta")
+            frames = self.frames.get(name.removesuffix(".fseq"), -1)
+            return web.json_response(
+                {"NumFrames": frames, "StepTime": 25 if frames > 0 else -1}
+            )
         if path == "sequence" and get:
             return web.json_response(self.sequences)
         if path == "commandPresets" and get:
