@@ -98,6 +98,37 @@
       "power": {
         "name": "Power supply"
       },
+      "pulsemesh": {
+        "name": "PulseMesh",
+        "state_attributes": {
+          "files": {
+            "name": "Song files"
+          },
+          "problems": {
+            "name": "Problems"
+          },
+          "version": {
+            "name": "Connector version"
+          }
+        }
+      },
+      "remote_falcon": {
+        "name": "Remote Falcon",
+        "state_attributes": {
+          "mode": {
+            "name": "Viewer control mode"
+          },
+          "playlist": {
+            "name": "Playlist for requests"
+          },
+          "problems": {
+            "name": "Problems"
+          },
+          "version": {
+            "name": "Plugin version"
+          }
+        }
+      },
       "restart_needed": {
         "name": "Restart needed"
       },
@@ -137,6 +168,19 @@
     "calendar": {
       "shows": {
         "name": "Shows"
+      }
+    },
+    "event": {
+      "song_request": {
+        "name": "Song request",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "queued": "About to play",
+              "requested": "Requested"
+            }
+          }
+        }
       }
     },
     "number": {
@@ -198,6 +242,12 @@
       "port_current": {
         "name": "{port} current"
       },
+      "requests": {
+        "name": "Songs waiting"
+      },
+      "requests_today": {
+        "name": "Requested songs today"
+      },
       "sequence": {
         "name": "Sequence"
       },
@@ -232,6 +282,9 @@
       },
       "test": {
         "name": "Test lights"
+      },
+      "viewer_control": {
+        "name": "Viewer control"
       }
     }
   },
@@ -253,6 +306,9 @@
     },
     "nothing_to_play": {
       "message": "Nothing has played yet. Choose a playlist to start"
+    },
+    "remote_falcon_failed": {
+      "message": "Could not ask Remote Falcon for the requests: {error}"
     },
     "remote_mode": {
       "message": "This controller is in remote mode and follows its player. Start the playlist on the player instead"
@@ -278,19 +334,27 @@
   },
   "options": {
     "error": {
-      "invalid_topic": "Enter a topic without # or +"
+      "invalid_topic": "Enter a topic without # or +",
+      "remote_falcon_auth": "Remote Falcon does not accept this token and secret",
+      "remote_falcon_blocked": "Remote Falcon blocks requests from your network. Try again later, or ask its support",
+      "remote_falcon_both": "Enter both the token and the secret, or leave both empty",
+      "remote_falcon_connect": "Could not reach Remote Falcon"
     },
     "step": {
       "init": {
         "data": {
           "model_lights": "Add a light for each model",
           "mqtt_topic": "MQTT topic",
+          "remote_falcon_secret": "Remote Falcon API secret key",
+          "remote_falcon_token": "Remote Falcon API access token",
           "scan_interval": "Update interval",
           "use_mqtt": "Use MQTT for instant updates"
         },
         "data_description": {
           "model_lights": "Control each model by itself, with colors and effects. This can add many lights",
           "mqtt_topic": "Leave empty to detect it. It looks like falcon/player/FPP",
+          "remote_falcon_secret": "Only shown right after you select Refresh Secret there. That stops other things that use the old secret",
+          "remote_falcon_token": "Optional. Shows requests as soon as visitors make them. In the [Remote Falcon control panel]({account_url}), open Account Settings, then Account, and request API access",
           "scan_interval": "How often to ask the controller for its status",
           "use_mqtt": "Needs the MQTT integration, and FPP connected to the same broker"
         }

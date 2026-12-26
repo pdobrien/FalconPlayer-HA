@@ -16,6 +16,7 @@ import voluptuous as vol
 from .api import FppClient, FppError, default_argument
 from .const import DOMAIN, LOGGER
 from .coordinator import FppConfigEntry
+from .plugins import next_request
 
 # Lists of other commands or conditions. FPP's own page is the place for those.
 NESTED_TYPES = frozenset({"commandlist", "conditionlist"})
@@ -202,6 +203,7 @@ def ws_queue(
         return
     coming = set(queue.upcoming(status.repeat))
     following = status.next_item
+    request = next_request(entry)
     connection.send_result(
         msg["id"],
         {
@@ -216,8 +218,17 @@ def ws_queue(
                 for index, item in enumerate(queue.items)
                 if item.is_show and (not item.skipped or index == queue.position)
             ],
-            "next": songs.title(following) if following else None,
-            "next_artist": songs.get(following.song).artist if following else None,
+            "next": request.title
+            if request
+            else songs.title(following)
+            if following
+            else None,
+            "next_artist": request.artist
+            if request
+            else songs.get(following.song).artist
+            if following
+            else None,
+            "requested": request is not None and not request.by_owner,
             # Why there may be no next item
             "ending": status.ending,
             "shuffles": queue.shuffles and status.repeat and not queue.last_loop,

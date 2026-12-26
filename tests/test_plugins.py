@@ -1,0 +1,446 @@
+"""Remote Falcon and PulseMesh."""
+
+from datetime import timedelta
+import json
+from pathlib import Path
+import shutil
+from typing import Any
+
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components.mobile_app.const import DOMAIN as MOBILE_APP
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+import jwt
+import pytest
+
+from custom_components.fpp import api, plugins
+from custom_components.fpp.diagnostics import async_get_config_entry_diagnostics
+
+from .conftest import add
+from .fake_fpp import FakeFpp, song
+from .harness import MockConfigEntry, async_fire_time_changed
+
+FALCON = "binary_sensor.fpp_remote_falcon"
+MESH = "binary_sensor.fpp_pulsemesh"
+REQUEST = "event.fpp_song_request"
+NOW = 1_798_269_364
+SECRETS = ("the-connector-token", "api-token", "a-secret-that-is-long-enough", "38.9")
+
+
+def listener(**more: Any) -> dict[str, Any]:
+    """What a healthy listener reports."""
+    return {
+        "ok": True,
+        "now": NOW,
+        "status": {
+            "pluginVersion": "2026.10.17.01",
+            "updatedAt": NOW - 2,
+            "viewerControlMode": "jukebox",
+            "modeConfirmed": True,
+            "modeError": None,
+            "lastHeartbeat": {"at": NOW - 2, "ok": True},
+            "remotePlaylist": "Jukebox",
+            "remotePlaylistWarning": None,
+            "lastFetch": {"at": NOW - 90, "kind": "request", "error": False},
+            **more,
+        },
+    }
+
+
+def connector(**more: Any) -> dict[str, Any]:
+    """What a healthy connector reports, with its secret."""
+    return {
+        "connected": True,
+        "message": "",
+        "token": "the-connector-token",
+        "fileStatus": "ready",
+        "connectorVersion": "1.4.4",
+        "playerStatus": {"checks": [{"key": "fpp.multisync", "state": "on"}]},
+        **more,
+    }
+
+
+def request(name: str, position: int, **more: Any) -> dict[str, Any]:
+    return {
+        "sequence": {"name": name, "displayName": f"{name}!", "artist": "Band"},
+        "position": position,
+        "viewerRequested": "someone",
+        "ownerRequested": False,
+        **more,
+    }
+
+
+def details(*requests: dict[str, Any], **more: Any) -> dict[str, Any]:
+    return {
+        "preferences": {
+            "viewerControlEnabled": True,
+            "viewerControlMode": "JUKEBOX",
+            "showLatitude": 38.9,
+            **more,
+        },
+        "requests": list(requests),
+        "votes": [],
+    }
+
+
+@pytest.fixture(autouse=True)
+def _addresses(monkeypatch: pytest.MonkeyPatch, fpp: FakeFpp) -> None:
+    monkeypatch.setattr(api, "PULSEMESH_PORT", fpp.port)
+    monkeypatch.setattr(plugins, "REMOTE_FALCON_URL", f"{fpp.url}/rf")
+    fpp.plugins = ["remote-falcon", "fpp-PulseMesh"]
+    fpp.listener, fpp.pulsemesh = listener(), connector()
+
+
+def state(hass: HomeAssistant, entity_id: str) -> str:
+    return hass.states.get(entity_id).state
+
+
+def problems(hass: HomeAssistant, entity_id: str) -> list[str]:
+    return hass.states.get(entity_id).attributes["problems"]
+
+
+async def update(hass: HomeAssistant, entry, times: int = 1) -> None:
+    for _ in range(times):
+        await entry.runtime_data.plugins.async_refresh()
+        if entry.runtime_data.show:
+            await entry.runtime_data.show.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_healthy(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    entry = await add(hass, fpp)
+    assert state(hass, FALCON) == state(hass, MESH) == "on"
+    falcon = hass.states.get(FALCON).attributes
+    assert (falcon["mode"], falcon["playlist"]) == ("jukebox", "Jukebox")
+    assert hass.states.get(MESH).attributes["files"] == "ready"
+    # These need the API of Remote Falcon.
+    assert hass.states.get("switch.fpp_viewer_control") is None
+    assert hass.states.get("sensor.fpp_songs_waiting") is None
+
+    fpp.show_details = details()
+    dump = json.dumps(
+        await async_get_config_entry_diagnostics(hass, entry), default=str
+    )
+    dump += str([item.as_dict() for item in hass.states.async_all()])
+    assert not [secret for secret in SECRETS if secret in dump]
+
+
+async def test_not_installed(hass: HomeAssistant, second: FakeFpp) -> None:
+    await add(hass, second)
+    assert hass.states.get("binary_sensor.garage_remote_falcon") is None
+    assert hass.states.get("binary_sensor.garage_pulsemesh") is None
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ({"updatedAt": NOW - 600}, "The listener stopped reporting 10 minutes ago"),
+        ({"lastHeartbeat": {"at": NOW, "ok": False}}, "Remote Falcon does not answer"),
+        (
+            {"modeConfirmed": False, "modeError": {"failures": 3}},
+            "Remote Falcon does not tell the viewer control mode",
+        ),
+        (
+            {"lastFetch": {"at": NOW - 20, "kind": "vote", "error": True}},
+            "Could not ask Remote Falcon for requests",
+        ),
+        (
+            {"lastInsert": {"at": NOW - 20, "ok": False, "sequence": "Snow"}},
+            "FPP did not accept Snow",
+        ),
+        ({"remotePlaylistWarning": "WARNING - No playlist"}, "No playlist"),
+    ],
+)
+async def test_remote_falcon_problems(
+    hass: HomeAssistant, fpp: FakeFpp, change: dict[str, Any], expected: str
+) -> None:
+    entry = await add(hass, fpp)
+    fpp.listener = listener(**change)
+    await update(hass, entry)
+    assert state(hass, FALCON) == "on"  # it may be over the next time
+    await update(hass, entry)
+    assert state(hass, FALCON) == "off"
+    assert problems(hass, FALCON) == [expected]
+    fpp.listener = listener()
+    await update(hass, entry)
+    assert (state(hass, FALCON), problems(hass, FALCON)) == ("on", [])
+
+
+async def test_old_trouble_and_old_plugin(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    old = {"at": NOW - 3600, "sequence": "Snow", "kind": "request"}
+    fpp.listener = listener(
+        lastFetch=old | {"error": True}, lastInsert=old | {"ok": False}
+    )
+    entry = await add(hass, fpp)
+    assert state(hass, FALCON) == "on"
+    fpp.listener = {"ok": False, "error": "no_status", "now": NOW}
+    await update(hass, entry, 2)
+    assert state(hass, FALCON) == "off"
+    fpp.listener = None  # a version without the page
+    await update(hass, entry)
+    assert state(hass, FALCON) == "unknown"
+
+
+async def test_pulsemesh_problems(
+    hass: HomeAssistant, fpp: FakeFpp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await add(hass, fpp)
+    for change, expected in (
+        ({"connected": False}, "Not connected to PulseMesh"),
+        ({"connected": False, "message": "Bad token"}, "Bad token"),
+        (
+            {"playerStatus": {"checks": [{"key": "fpp.multisync", "state": "off"}]}},
+            "MultiSync is off in FPP, so PulseMesh cannot follow the show",
+        ),
+    ):
+        fpp.pulsemesh = connector(**change)
+        await update(hass, entry, 2)
+        assert (state(hass, MESH), problems(hass, MESH)) == ("off", [expected])
+    # An answer from some other version is no reason for an alarm.
+    fpp.pulsemesh = {"online": 1}
+    await update(hass, entry)
+    assert state(hass, MESH) == "unknown"
+    monkeypatch.setattr(api, "PULSEMESH_PORT", 1)
+    await update(hass, entry, 2)
+    assert problems(hass, MESH) == ["The Connector is not running"]
+
+
+async def test_queued(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    """What the plugin gives to FPP."""
+    now = int(dt_util.utcnow().timestamp())
+    fpp.listener = listener(lastInsert={"at": now - 60, "ok": True, "sequence": "Old"})
+    fpp.tags = {"Snow.mp3": {"title": "Let It Snow", "artist": "Dean"}}
+    fpp.items = [song("Snow"), song("Deck")]
+    fpp.play_item(1)
+    entry = await add(hass, fpp)
+    today = "sensor.fpp_requested_songs_today"
+    # That was before Home Assistant looked.
+    assert (state(hass, REQUEST), state(hass, today)) == ("unknown", "0")
+
+    fpp.listener = listener(
+        lastFetch={"at": NOW, "kind": "vote", "error": False},
+        lastInsert={"at": now, "ok": True, "sequence": "Snow"},
+    )
+    await update(hass, entry, 2)
+    event = hass.states.get(REQUEST).attributes
+    assert event["event_type"] == "queued"
+    assert (event["title"], event["artist"]) == ("Let It Snow", "Dean")
+    assert (event["sequence"], event["voted"]) == ("Snow", True)
+    assert state(hass, today) == "1"
+    counted = hass.states.get(today).attributes
+    assert (counted["sequence"], counted["voted"]) == ("Snow", True)
+    assert dt_util.parse_datetime(counted["last_request"]).timestamp() == now
+
+
+async def set_up_api(hass: HomeAssistant, fpp: FakeFpp) -> MockConfigEntry:
+    return await add(
+        hass,
+        fpp,
+        options={
+            "remote_falcon_token": "api-token",
+            "remote_falcon_secret": "a-secret-that-is-long-enough",
+        },
+    )
+
+
+async def test_api(hass: HomeAssistant, fpp: FakeFpp, hass_ws_client) -> None:
+    fpp.show_details = details(request("Snow", 1))
+    fpp.items = [song("Deck"), song("Bells")]
+    fpp.extra_commands = ["Remote Falcon - Turn Viewer Control Off"]
+    fpp.play_item(1)
+    entry = await set_up_api(hass, fpp)
+    assert jwt.decode(
+        fpp.authorization.removeprefix("Bearer "),
+        "a-secret-that-is-long-enough",
+        algorithms=["HS256"],
+    ) == {"accessToken": "api-token"}
+
+    waiting = hass.states.get("sensor.fpp_songs_waiting")
+    assert waiting.state == "1"
+    assert waiting.attributes["songs"] == [{"title": "Snow!", "artist": "Band"}]
+    assert state(hass, REQUEST) == "unknown"
+    # A request goes before the playlist.
+    upcoming = hass.states.get("sensor.fpp_next_item")
+    assert (upcoming.state, upcoming.attributes["requested"]) == ("Snow!", True)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "fpp/queue", "entity_id": "media_player.fpp"}
+    )
+    queue = (await client.receive_json())["result"]
+    assert (queue["next"], queue["requested"]) == ("Snow!", True)
+
+    # The owner's own requests are no news to the owner.
+    fpp.show_details = details(
+        request("Snow", 1), request("Mine", 2, ownerRequested=True), request("Wiz", 3)
+    )
+    await update(hass, entry)
+    event = hass.states.get(REQUEST).attributes
+    assert (event["event_type"], event["title"]) == ("requested", "Wiz!")
+
+    dump = json.dumps(
+        await async_get_config_entry_diagnostics(hass, entry), default=str
+    )
+    dump += str([item.as_dict() for item in hass.states.async_all()])
+    assert not [s for s in (*SECRETS, "someone") if s in dump]
+
+    assert state(hass, "switch.fpp_viewer_control") == "on"
+    fpp.show_details = details(viewerControlEnabled=False)
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.fpp_viewer_control"}, blocking=True
+    )
+    assert fpp.calls[-1] == ("Remote Falcon - Turn Viewer Control Off", [])
+    await update(hass, entry)
+    assert state(hass, "switch.fpp_viewer_control") == "off"
+    assert state(hass, "sensor.fpp_next_item") == "Bells"
+
+
+async def test_api_down(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    """The controller works without Remote Falcon."""
+    fpp.show_status = 503
+    entry = await set_up_api(hass, fpp)
+    assert state(hass, "media_player.fpp") == "idle"
+    assert state(hass, "switch.fpp_viewer_control") == "unavailable"
+    fpp.show_status, fpp.show_details = 200, details()
+    await update(hass, entry)
+    assert state(hass, "switch.fpp_viewer_control") == "on"
+
+
+async def test_votes(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    fpp.show_details = details(viewerControlMode="VOTING") | {
+        "votes": [request("Snow", 0, votes=2), request("Deck", 0, votes=5)]
+    }
+    await set_up_api(hass, fpp)
+    votes = hass.states.get("sensor.fpp_songs_waiting").attributes["votes"]
+    assert [(item["title"], item["votes"]) for item in votes] == [
+        ("Deck!", 5),
+        ("Snow!", 2),
+    ]
+
+
+async def test_options(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    entry = await add(hass, fpp)
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    data = {"scan_interval": 10, "use_mqtt": False, "model_lights": False}
+    both = {"remote_falcon_token": " api-token ", "remote_falcon_secret": "x" * 32}
+
+    async def submit(**more: Any) -> Any:
+        return await hass.config_entries.options.async_configure(
+            flow["flow_id"], data | more
+        )
+
+    result = await submit(remote_falcon_token="api-token")
+    assert result["errors"] == {"remote_falcon_token": "remote_falcon_both"}
+    for status, error in ((401, "auth"), (403, "blocked"), (500, "connect")):
+        fpp.show_status = status
+        result = await submit(**both)
+        assert result["errors"] == {"remote_falcon_token": f"remote_falcon_{error}"}
+    fpp.show_status, fpp.show_details = 200, details()
+    result = await submit(**both)
+    assert result["data"]["remote_falcon_token"] == "api-token"
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert state(hass, "switch.fpp_viewer_control") == "on"
+
+
+async def test_options_without_plugin(hass: HomeAssistant, second: FakeFpp) -> None:
+    entry = await add(hass, second)
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    assert "remote_falcon_token" not in flow["data_schema"].schema
+
+
+@pytest.fixture
+async def phone(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch):
+    """A phone, and the messages it gets."""
+    sent: list[dict[str, Any]] = []
+    entry = MockConfigEntry(domain=MOBILE_APP, data={})
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(MOBILE_APP, "phone")}
+    )
+
+    async def notify(call) -> None:
+        sent.append(dict(call.data))
+
+    hass.services.async_register("notify", "mobile_app_phone", notify)
+    base = "homeassistant.components.mobile_app.device_action"
+    monkeypatch.setattr(f"{base}.webhook_id_from_device_id", lambda *_: "phone")
+    monkeypatch.setattr(f"{base}.supports_push", lambda *_: True)
+    monkeypatch.setattr(f"{base}.get_notify_service", lambda *_: "mobile_app_phone")
+    folder = Path(hass.config.path("blueprints/automation/fpp"))
+    source = Path(__file__).parents[1] / "blueprints/automation/fpp"
+    await hass.async_add_executor_job(
+        lambda: shutil.copytree(source, folder, dirs_exist_ok=True)
+    )
+
+    async def automate(name: str, **inputs: Any) -> list[dict[str, Any]]:
+        blueprint = {"path": f"fpp/{name}.yaml", "input": {"phone": device.id} | inputs}
+        assert await async_setup_component(
+            hass, "automation", {"automation": {"use_blueprint": blueprint}}
+        )
+        await hass.async_block_till_done()
+        assert hass.states.get("automation.automation_0").state == "on"
+        return sent
+
+    yield automate
+    await hass.async_add_executor_job(shutil.rmtree, folder)
+
+
+async def test_problem_alert(
+    hass: HomeAssistant, phone, freezer: FrozenDateTimeFactory
+) -> None:
+    wait = {"minutes": 1}
+    connection = {"device_class": "connectivity", "friendly_name": "Remote Falcon"}
+    hass.states.async_set(FALCON, "on", connection)
+    fuses = "binary_sensor.fuses"
+    hass.states.async_set(fuses, "off", {"device_class": "problem"})
+    sent = await phone("problem_alert", sensors=[FALCON, fuses], wait=wait)
+
+    async def become(entity_id: str, new: str, seconds: int, **more: Any) -> None:
+        old = hass.states.get(entity_id).attributes
+        hass.states.async_set(entity_id, new, {**old, **more})
+        await hass.async_block_till_done()
+        freezer.tick(timedelta(seconds=seconds))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    # Too short to bother anyone, also when it is over
+    await become(FALCON, "unavailable", 20)
+    await become(FALCON, "on", 70)
+    assert sent == []
+    # An interruption first must not hide the problem behind it.
+    await become(FALCON, "unavailable", 20)
+    await become(FALCON, "off", 70, problems=["It does not answer"])
+    assert sent.pop()["message"] == "Remote Falcon: It does not answer"
+    await become(FALCON, "on", 70, problems=[])
+    assert sent.pop()["message"] == "Remote Falcon is fine again"
+    await become(fuses, "on", 70, tripped_ports=["Port 3"], friendly_name="Fuses")
+    message = sent.pop()
+    assert (message["title"], message["message"]) == (
+        "Light show problem",
+        "Fuses: Port 3",
+    )
+    assert sent == []
+
+
+async def test_song_alert(
+    hass: HomeAssistant, phone, freezer: FrozenDateTimeFactory
+) -> None:
+    hass.states.async_set(REQUEST, "unknown")
+    sent = await phone("song_request", request=REQUEST, pause=10)
+
+    async def fire(kind: str, title: str) -> None:
+        freezer.tick(timedelta(minutes=4))
+        song = {"event_type": kind, "title": title, "artist": "Dean", "voted": False}
+        hass.states.async_set(REQUEST, dt_util.utcnow().isoformat(), song)
+        await hass.async_block_till_done()
+
+    await fire("requested", "Snow")
+    assert sent == []
+    await fire("queued", "Snow")
+    assert sent.pop()["message"] == "Snow by Dean is about to play"
+    await fire("queued", "Deck")
+    await fire("queued", "Bells")
+    assert sent == []
+    await fire("queued", "Wizards")
+    assert len(sent) == 1

@@ -215,6 +215,13 @@ class FakeFpp:
         self.stop_type = 0
         self.parents: list[str] = []
         self.shows: list[tuple[str, int, int]] = []
+        self.plugins: list[str] = []
+        # What the plugins and Remote Falcon answer; None for nothing useful
+        self.listener: dict[str, Any] | None = None
+        self.pulsemesh: dict[str, Any] | None = None
+        self.show_details: dict[str, Any] | None = None
+        self.show_status = 200
+        self.authorization = ""
         self.url = ""
         self._runner: web.AppRunner | None = None
 
@@ -353,6 +360,21 @@ class FakeFpp:
             )
         if path == "pipewire/audio/targets" and get:
             return web.json_response({"slot:1": "Media Stream Slot 1"})
+        if path == "plugin" and get:
+            return web.json_response(self.plugins)
+        if path == "status" and get:  # on the port of the PulseMesh Connector
+            if self.pulsemesh is None:
+                return web.Response(text="<html>")
+            return web.json_response(self.pulsemesh)
+        if path == "/rf/showDetails" and get:
+            self.authorization = request.headers["Authorization"]
+            if self.show_status != 200:
+                return web.Response(status=self.show_status, text="")
+            return web.json_response(self.show_details)
+        if path == "/plugin.php" and request.query.get("page") == "status.php":
+            if self.listener is None:
+                return web.Response(text="<html>")
+            return web.json_response(self.listener)
         if path == "/plugin.php" and get:
             return web.json_response(["Halloween", "Christmas"])
         if path == "fppd/ports" and get:

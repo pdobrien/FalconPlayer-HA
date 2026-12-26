@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
+    RestoreSensor,
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
@@ -25,10 +26,11 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.util import slugify
+from homeassistant.helpers.event import async_track_time_change
+from homeassistant.util import dt as dt_util, slugify
 
 from .api import FppInfo, FppSensor, FppStatus
-from .const import MODES, STATE_TESTING, STATES
+from .const import MODES, PLUGIN_REMOTE_FALCON, STATE_TESTING, STATES
 from .coordinator import (
     FppConfigEntry,
     FppHardwareCoordinator,
@@ -42,6 +44,7 @@ from .entity import (
     is_port_used,
     is_remote,
 )
+from .plugins import FppPluginCoordinator, RemoteFalconCoordinator, next_request
 
 PARALLEL_UPDATES = 0
 
@@ -193,6 +196,15 @@ async def async_setup_entry(
     async_add_entities(
         [FppSystemSensor(entry, description) for description in SYSTEM_SENSORS]
     )
+    if data.show:
+        async_add_entities([FppRequestsSensor(entry, data.show)])
+    async_add_as_found(
+        entry,
+        data.plugins,
+        async_add_entities,
+        lambda: data.plugins.data.installed & {PLUGIN_REMOTE_FALCON},
+        lambda _: [FppRequestsTodaySensor(entry)],
+    )
 
     # The first one also brings the total.
     async_add_as_found(
@@ -291,19 +303,27 @@ class FppNextItemSensor(FppEntity[FppStatusCoordinator], SensorEntity):
     def __init__(self, entry: FppConfigEntry) -> None:
         """Initialize."""
         super().__init__(entry, entry.runtime_data.status, "next_item")
+        self._entry = entry
         self._songs = entry.runtime_data.songs
 
     @property
     def native_value(self) -> str | None:
-        """Return the title."""
+        """Return the title. A request goes before the playlist."""
+        if request := next_request(self._entry):
+            return request.title[:MAX_LENGTH_STATE_STATE]
         item = self.coordinator.data.next_item
         return self._songs.title(item)[:MAX_LENGTH_STATE_STATE] if item else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return who plays it."""
+        """Return who plays it, and whether a visitor asked for it."""
+        if request := next_request(self._entry):
+            return {"artist": request.artist, "requested": not request.by_owner}
         item = self.coordinator.data.next_item
-        return {"artist": self._songs.get(item.song).artist if item else None}
+        return {
+            "artist": self._songs.get(item.song).artist if item else None,
+            "requested": False,
+        }
 
 
 class FppSystemSensor(FppEntity[FppSystemCoordinator], SensorEntity):
@@ -362,3 +382,100 @@ class FppHardwareSensor(FppEntity[FppStatusCoordinator], SensorEntity):
         """Return the value."""
         sensor = self.coordinator.data.sensors.get(self._label)
         return None if sensor is None else round(sensor.value, 2)
+
+
+class FppRequestsSensor(FppEntity[RemoteFalconCoordinator], SensorEntity):
+    """How many requests wait for their turn."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_translation_key = "requests"
+
+    def __init__(self, entry: FppConfigEntry, show: RemoteFalconCoordinator) -> None:
+        """Initialize."""
+        super().__init__(entry, show, "requests")
+
+    @property
+    def native_value(self) -> int:
+        """Return the number."""
+        return len(self.coordinator.data.requests)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the songs, in the order they play, or with their votes."""
+        show = self.coordinator.data
+        return {
+            "songs": [
+                {"title": song.title, "artist": song.artist} for song in show.requests
+            ],
+            "votes": [
+                {"title": song.title, "artist": song.artist, "votes": song.votes}
+                for song in show.votes
+            ],
+        }
+
+
+class FppRequestsTodaySensor(FppEntity[FppPluginCoordinator], RestoreSensor):
+    """How many songs that visitors chose went to FPP today."""
+
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_translation_key = "requests_today"
+
+    def __init__(self, entry: FppConfigEntry) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.plugins, "requests_today")
+        self._attr_native_value = 0
+        self._last: datetime | None = None
+        self._day = dt_util.now().date()
+
+    async def async_added_to_hass(self) -> None:
+        """Go on counting after a restart."""
+        await super().async_added_to_hass()
+        state = await self.async_get_last_state()
+        data = await self.async_get_last_sensor_data()
+        if state and data and isinstance(data.native_value, (int, float)):
+            last = state.attributes.get("last_request")
+            self._last = last and dt_util.parse_datetime(str(last))
+            if dt_util.as_local(state.last_updated).date() == self._day:
+                self._attr_native_value = int(data.native_value)
+        else:
+            # What was queued before this existed does not count.
+            self._last = self._queued
+        self._count()
+        self.async_on_remove(
+            async_track_time_change(
+                self.hass, self._new_day, hour=0, minute=0, second=0
+            )
+        )
+
+    @property
+    def _queued(self) -> datetime | None:
+        report = self.coordinator.data.remote_falcon
+        return report.queued.at if report and report.queued else None
+
+    @callback
+    def _new_day(self, now: datetime) -> None:
+        self._attr_native_value = 0
+        self.async_write_ha_state()
+
+    @callback
+    def _count(self) -> None:
+        if (at := self._queued) and (self._last is None or at > self._last):
+            self._last = at
+            if dt_util.as_local(at).date() == dt_util.now().date():
+                self._attr_native_value = int(self._attr_native_value or 0) + 1  # type: ignore[arg-type]
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._count()
+        super()._handle_coordinator_update()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the last one."""
+        report = self.coordinator.data.remote_falcon
+        song = report.queued if report else None
+        return {
+            "last_request": self._last.isoformat() if self._last else None,
+            "sequence": song.sequence if song else None,
+            "voted": song.voted if song else None,
+        }

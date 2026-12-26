@@ -20,6 +20,7 @@ from yarl import URL
 from .const import (
     CMD_START,
     FPP_TYPE_IDS,
+    PULSEMESH_PORT,
     STATE_IDLE,
     STATE_NOT_RUNNING,
     STATE_PAUSED,
@@ -689,6 +690,46 @@ class FppClient:
     async def get_playlists(self) -> list[str]:
         """List playlists."""
         return _names(await self._get("playlists"))
+
+    async def get_plugins(self) -> list[str]:
+        """List the installed plugins."""
+        return _names(await self._get("plugin"))
+
+    async def get_remote_falcon(self) -> dict[str, Any]:
+        """Read what the listener of the Remote Falcon plugin reports."""
+        return _dict(
+            await self._get(
+                "plugin.php?plugin=remote-falcon&page=status.php&nopage=1", root=""
+            )
+        )
+
+    async def get_pulsemesh(self) -> dict[str, Any]:
+        """Read the status of the PulseMesh Connector, without its secrets."""
+        url = URL(self.url).with_scheme("http").with_port(PULSEMESH_PORT)
+        try:
+            async with self._session.get(
+                url / "api/status", timeout=TIMEOUT
+            ) as response:
+                status, text = response.status, await response.text(errors="replace")
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise FppConnectionError(str(err) or type(err).__name__) from err
+        try:
+            data = _dict(json.loads(text)) if status == HTTPStatus.OK else {}
+        except ValueError:
+            data = {}
+        # The error must not hold the answer, which has the connector's token.
+        if not data:
+            raise FppResponseError(f"HTTP {status} without a usable status")
+        return {
+            key: data.get(key)
+            for key in (
+                "connected",
+                "message",
+                "fileStatus",
+                "connectorVersion",
+                "playerStatus",
+            )
+        }
 
     async def get_playlist_sizes(self) -> dict[str, int]:
         """Count the items of each playlist. FPP 8 and 9 may not tell."""

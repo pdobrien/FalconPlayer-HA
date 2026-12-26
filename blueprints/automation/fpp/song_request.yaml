@@ -1,0 +1,80 @@
+blueprint:
+  name: "Falcon Player: tell me about song requests"
+  description: >
+    Sends a message to your phone when a visitor chooses a song with Remote
+    Falcon.
+  domain: automation
+  source_url: https://github.com/pdobrien/FalconPlayer-HA/blob/main/blueprints/automation/fpp/song_request.yaml
+  homeassistant:
+    min_version: 2026.5.2
+  input:
+    request:
+      name: Song request
+      description: The event of your FPP player.
+      selector:
+        entity:
+          filter:
+            - integration: fpp
+              domain: event
+    phone:
+      name: Phone
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    moment:
+      name: When
+      description: >
+        Hearing about it right away needs a Remote Falcon API token in the
+        options of the integration.
+      default: queued
+      selector:
+        select:
+          options:
+            - label: When the song is about to play
+              value: queued
+            - label: As soon as a visitor asks
+              value: requested
+    pause:
+      name: Least time between messages
+      description: >
+        A busy evening can bring dozens of requests. Those in between are left
+        out.
+      default: 10
+      selector:
+        number:
+          min: 0
+          max: 240
+          unit_of_measurement: min
+
+mode: single
+max_exceeded: silent
+
+variables:
+  moment: !input moment
+  pause: !input pause
+
+triggers:
+  - trigger: state
+    entity_id: !input request
+    not_from: unavailable
+    not_to: ["unavailable", "unknown"]
+
+conditions:
+  - "{{ trigger.to_state.attributes.event_type == moment }}"
+  - >
+    {{ this.attributes.last_triggered is none
+       or now() - this.attributes.last_triggered >= timedelta(minutes=pause | int) }}
+
+actions:
+  - variables:
+      song: "{{ trigger.to_state.attributes }}"
+  - domain: mobile_app
+    type: notify
+    device_id: !input phone
+    title: >
+      {{ 'Voted for by visitors' if song.voted else 'Song request' }}
+    message: >
+      {{ song.title }}{{ ' by ' ~ song.artist if song.artist else '' }}{{ ' is about to play' if moment == 'queued' else '' }}
+    data:
+      tag: fpp-song-request

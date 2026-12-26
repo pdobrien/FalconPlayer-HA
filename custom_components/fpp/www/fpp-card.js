@@ -276,6 +276,7 @@ const STYLE = `
   .level input::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%;
     background: var(--primary-color); }
   .controllers { list-style: none; margin: 0; padding: 6px 0 0; border-top: 1px solid var(--divider-color); }
+  .controllers + .controllers:not([hidden]) { margin-top: -8px; }
   .controllers details { border: 0; padding: 0; }
   .controllers summary { display: grid; grid-template-columns: 10px 1fr auto 12px; gap: 2px 12px;
     align-items: center; align-content: center; min-height: 44px; padding: 6px 0;
@@ -341,6 +342,10 @@ const STYLE = `
   .list small { font-size: 13px; font-weight: 400; color: var(--secondary-text-color); display: block; }
   .sky { margin: 0; font-size: 14px; line-height: 1.45; color: var(--secondary-text-color); white-space: pre-line; }
   .switches { list-style: none; margin: 0; padding: 0; }
+  .more .choices { grid-template-columns: 1fr 1fr; }
+  .wait { display: grid; gap: 2px; }
+  .wait p { margin: 0; font-size: 13px; color: var(--secondary-text-color); }
+  .wait .list { max-height: 240px; padding: 0; }
   .switches li { display: grid; grid-template-columns: 1fr auto; align-items: center; min-height: 44px; font-size: 15px; }
   button.camera { display: block; width: 100%; padding: 0; overflow: hidden; background: none; }
   button.camera img { display: block; width: 100%; }
@@ -398,6 +403,7 @@ class FppCard extends HTMLElement {
       playlists: "Start playlists and sequences",
       levels: "Volume and brightness",
       controllers: "All controllers",
+      services: "Remote Falcon and PulseMesh",
       test: "Light testing",
       commands: "Run commands",
     };
@@ -418,6 +424,7 @@ class FppCard extends HTMLElement {
             "presets",
             "levels",
             "controllers",
+            "services",
             "test",
             "commands",
           ].map((name) => ({
@@ -457,6 +464,7 @@ class FppCard extends HTMLElement {
       playlists: true,
       levels: true,
       controllers: true,
+      services: true,
       test: true,
       commands: true,
       ...config,
@@ -743,6 +751,7 @@ class FppCard extends HTMLElement {
       ),
     );
     this._rows = new Map();
+    this._services = new Map();
     this._forms = {};
     this._refs = refs;
     root.append(
@@ -766,6 +775,7 @@ class FppCard extends HTMLElement {
           power,
           camera,
           ref("controllers", el("ul", { className: "controllers" })),
+          ref("services", el("ul", { className: "controllers" })),
           test,
           run,
         ),
@@ -835,6 +845,7 @@ class FppCard extends HTMLElement {
     this._updatePresets(usable);
     this._updateExtras();
     this._updateControllers();
+    this._updateServices();
     this._updateTest();
     this._updateRun();
     this._tick();
@@ -995,6 +1006,7 @@ class FppCard extends HTMLElement {
       attributes.repeat,
       next?.state,
       next?.attributes.artist,
+      next?.attributes.requested,
     ]);
     if (key === this._queueKey) return;
     this._queueKey = key;
@@ -1016,7 +1028,10 @@ class FppCard extends HTMLElement {
     const { items } = queue;
     const artist = queue.next_artist ? ` by ${queue.next_artist}` : "";
     if (status === "stopping_gracefully") this._say(refs.queueText, "Stops after this one");
-    else if (queue.next) this._say(refs.queueText, "Up next: ", queue.next, artist);
+    else if (queue.next) {
+      const why = queue.requested ? ", requested by a visitor" : "";
+      this._say(refs.queueText, "Up next: ", queue.next, artist + why);
+    }
     else if (queue.ending) this._say(refs.queueText, "The show ends with this one");
     else if (queue.resumes) this._say(refs.queueText, "Up next: back to ", queue.resumes);
     else if (queue.shuffles && status !== "stopping_after_loop") {
@@ -1211,6 +1226,7 @@ class FppCard extends HTMLElement {
       const title = attributes.media_title || attributes.source || "Playing";
       const lines = [
         attributes.media_artist,
+        this._chosen(player),
         place && place !== title ? `${place}${until}` : until.replace(", u", "U"),
       ];
       return [title, lines.filter(Boolean).join("\n")];
@@ -1220,6 +1236,21 @@ class FppCard extends HTMLElement {
     }
     const at = this._state(this._main, "sensor.next_start");
     return ["Nothing playing", missing(at) ? "Nothing is scheduled." : ""];
+  }
+
+  /** Whether visitors chose the current song: they did when it began right after a request. */
+  _chosen({ state, attributes }) {
+    const last = this._state(this._main, "sensor.requests_today")?.attributes;
+    const { sequence, media_position: position, media_position_updated_at: at } = attributes;
+    if (state !== "playing" || !last?.sequence || !sequence || position === undefined) return "";
+    const began = new Date(at) - position * 1000;
+    if (
+      sequence.replace(/\.fseq$/, "") !== last.sequence ||
+      Math.abs(began - new Date(last.last_request)) > 90000
+    ) {
+      return "";
+    }
+    return last.voted ? "Voted for by visitors" : "Requested by a visitor";
   }
 
   /** "5:30 PM", in the person's own format and time zone. */
@@ -1481,6 +1512,234 @@ class FppCard extends HTMLElement {
       this._call("button", "press", controller.ids[`button.${restart}`]);
     }
     this._updateRow(row, controller);
+  }
+
+  // What runs on a controller and reaches visitors
+
+  _updateServices() {
+    const { _refs: refs, _config: config } = this;
+    const rows = !config.services
+      ? []
+      : ["remote_falcon", "pulsemesh"].flatMap((kind) =>
+          this._controllers
+            .filter((controller) => this._state(controller, `binary_sensor.${kind}`))
+            .map((controller, _, all) => {
+              const key = `${kind} ${controller.id}`;
+              let row = this._services.get(key);
+              if (!row) this._services.set(key, (row = this._buildService(kind)));
+              this._updateService(row, controller, all.length > 1);
+              return row.item;
+            }),
+        );
+    setHidden(refs.services, !rows.length);
+    if (rows.some((item, index) => refs.services.children[index] !== item) ||
+        refs.services.children.length !== rows.length) {
+      refs.services.replaceChildren(...rows);
+    }
+  }
+
+  _buildService(kind) {
+    const row = { kind };
+    const falcon = kind === "remote_falcon";
+    const part = (name, node) => (row[name] = node);
+    const fact = (name, label) => part(name, el("div", {}, el("dt", {}, label), el("dd")));
+    const command = (label, name) => el("button", { onclick: () => this._remoteFalcon(row, name) }, label);
+    row.item = el(
+      "li",
+      {},
+      el(
+        "details",
+        {},
+        part(
+          "summary",
+          el(
+            "summary",
+            {},
+            part("lamp", el("span", { className: "lamp" })),
+            el(
+              "span",
+              { className: "what" },
+              part("name", el("b")),
+              part("status", el("span")),
+              part(
+                "page",
+                el(
+                  "a",
+                  { target: "_blank", rel: "noreferrer", onclick: (event) => event.stopPropagation() },
+                  "Open",
+                ),
+              ),
+            ),
+            part("count", el("span", { className: "health muted" })),
+          ),
+        ),
+        el(
+          "div",
+          { className: "more" },
+          el(
+            "dl",
+            { className: "facts" },
+            ...(falcon
+              ? [fact("today", "Played today"), fact("playlist", "Playlist")]
+              : [fact("files", "Song files")]),
+            fact("version", "Version"),
+          ),
+          ...(falcon
+            ? [
+                part(
+                  "control",
+                  el(
+                    "ul",
+                    { className: "switches" },
+                    el(
+                      "li",
+                      {},
+                      "Visitors can choose songs",
+                      part("allow", toggle("Visitors can choose songs", () => {
+                        const on = row.allow.getAttribute("aria-checked") === "true";
+                        this._call(
+                          "switch",
+                          on ? "turn_off" : "turn_on",
+                          row.controller.ids["switch.viewer_control"],
+                        );
+                      })),
+                    ),
+                  ),
+                ),
+                part(
+                  "wait",
+                  el(
+                    "div",
+                    { className: "wait" },
+                    part("waitText", el("p")),
+                    part("waitList", el("ul", { className: "list" })),
+                  ),
+                ),
+                part(
+                  "hint",
+                  el(
+                    "p",
+                    { className: "note" },
+                    "To see requests as visitors make them, add your Remote Falcon API token in the options of the integration.",
+                  ),
+                ),
+                el(
+                  "div",
+                  { className: "choices" },
+                  part("start", command("Allow requests", "Turn Viewer Control On")),
+                  part("stop", command("Stop requests", "Turn Viewer Control Off")),
+                  part("clear", command("Clear requests", "Purge Queue/Reset Votes")),
+                  command("Restart listener", "Restart Listener"),
+                ),
+                part("said", el("p", { className: "note", role: "status" })),
+              ]
+            : []),
+        ),
+      ),
+    );
+    return row;
+  }
+
+  _updateService(row, controller, several) {
+    Object.assign(row, { controller, several });
+    const falcon = row.kind === "remote_falcon";
+    const state = this._state(controller, `binary_sensor.${row.kind}`);
+    const { problems = [], mode, playlist, files, version } = state.attributes;
+    const allow = falcon ? this._state(controller, "switch.viewer_control") : undefined;
+    const status = {
+      on: ["", "Connected"],
+      off: ["warn", "Needs attention"],
+      unknown: ["warn", falcon ? "The plugin does not report its status" : "Status not known"],
+    }[state.state] ?? ["bad", "Not reachable"];
+    row.lamp.className = `lamp ${status[0]}`;
+    const name = falcon ? "Remote Falcon" : "PulseMesh";
+    setText(row.name, several ? `${name} on ${controller.name}` : name);
+    const modes = { jukebox: "jukebox", voting: "voting" };
+    const doing =
+      state.state !== "on" ? "" : allow?.state === "off" ? "requests are off" : modes[mode?.toLowerCase()];
+    setText(row.status, [status[1], doing].filter(Boolean).join(", "));
+    const key = JSON.stringify(problems);
+    if (key !== row.problems) {
+      row.problems = key;
+      row.summary.querySelectorAll(".problem").forEach((node) => node.remove());
+      row.summary.append(...problems.map((text) => el("span", { className: "problem" }, text)));
+    }
+    const { url = "" } = controller;
+    setHidden(row.page, !/^https?:/.test(url));
+    if (!row.page.hidden) {
+      const page = falcon ? "remote-falcon&page=remote_falcon_ui.html" : "fpp-PulseMesh&page=content.php";
+      row.page.href = new URL(`/plugin.php?plugin=${page}`, url).href;
+    }
+    const show = (part, text) => {
+      setHidden(row[part], !text);
+      setText(row[part].lastChild, text ?? "");
+    };
+    show("version", version);
+    if (!falcon) {
+      show("files", files && files[0].toUpperCase() + files.slice(1));
+      return;
+    }
+
+    const today = this._state(controller, "sensor.requests_today");
+    show("today", missing(today) ? "" : today.state);
+    show("playlist", playlist);
+    const known = !missing(allow);
+    setHidden(row.control, !known);
+    if (known) row.allow.setAttribute("aria-checked", String(allow.state === "on"));
+    setHidden(row.start, known);
+    setHidden(row.stop, known);
+    setHidden(row.hint, Boolean(allow));
+    const { state: number, attributes } = this._state(controller, "sensor.requests") ?? {};
+    const { songs = [], votes = [] } = attributes ?? {};
+    const voting = !songs.length && votes.length > 0;
+    const waiting = known && songs.length > 0;
+    setText(row.count, waiting ? `${number} waiting` : "");
+    setHidden(row.wait, !known);
+    setText(row.waitText, waiting ? "Waiting to play" : voting ? "Votes" : "No requests are waiting.");
+    const list = JSON.stringify([songs, votes]);
+    if (list !== row.list) {
+      row.list = list;
+      row.waitList.replaceChildren(
+        ...(voting ? votes : songs).map((song) =>
+          el(
+            "li",
+            {},
+            el("div", {}, song.title, ...(song.artist ? [el("small", {}, song.artist)] : [])),
+            el("span", {}, voting ? String(song.votes) : ""),
+          ),
+        ),
+      );
+    }
+    setText(row.clear, row.asked ? "Clear all of them?" : "Clear requests");
+  }
+
+  /** Run one of the plugin's commands. Clearing takes something from visitors, so ask again. */
+  async _remoteFalcon(row, name) {
+    const again = () => this._updateService(row, row.controller, row.several);
+    if (name.startsWith("Purge") && !row.asked) {
+      row.asked = true;
+      setTimeout(() => {
+        row.asked = false;
+        again();
+      }, 6000);
+      again();
+      return;
+    }
+    row.asked = false;
+    again();
+    setText(row.said, "");
+    try {
+      await this._hass.callService(
+        PLATFORM,
+        "run_command",
+        { command: `Remote Falcon - ${name}` },
+        { entity_id: row.controller.ids["media_player.player"] },
+      );
+      setText(row.said, "FPP passed it on to Remote Falcon.");
+    } catch {
+      return; // Home Assistant shows the error itself.
+    }
+    setTimeout(() => setText(row.said, ""), 6000);
   }
 
   /** The numbers that show trouble first: the hottest and the lowest voltage. */

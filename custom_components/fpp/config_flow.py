@@ -46,16 +46,33 @@ from .api import (
 from .const import (
     CONF_MODEL_LIGHTS,
     CONF_MQTT_TOPIC,
+    CONF_REMOTE_FALCON_SECRET,
+    CONF_REMOTE_FALCON_TOKEN,
     CONF_USE_MQTT,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_USERNAME,
     DOMAIN,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
+    PLUGIN_REMOTE_FALCON,
 )
 from .coordinator import FppConfigEntry
+from .plugins import (
+    RemoteFalconAuthError,
+    RemoteFalconBlockedError,
+    RemoteFalconError,
+    async_get_show,
+)
 
 HOST_SCHEMA = vol.Schema({vol.Required(CONF_HOST): TextSelector()})
+REMOTE_FALCON_SCHEMA = {
+    vol.Optional(CONF_REMOTE_FALCON_TOKEN): TextSelector(
+        TextSelectorConfig(autocomplete="off")
+    ),
+    vol.Optional(CONF_REMOTE_FALCON_SECRET): TextSelector(
+        TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="off")
+    ),
+}
 AUTH_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_USERNAME, default=DEFAULT_USERNAME): TextSelector(),
@@ -317,6 +334,8 @@ class FppOptionsFlow(OptionsFlowWithReload):
             topic = user_input.get(CONF_MQTT_TOPIC, "").strip().strip("/")
             if "#" in topic or "+" in topic:
                 errors[CONF_MQTT_TOPIC] = "invalid_topic"
+            elif error := await self._async_check_remote_falcon(user_input):
+                errors[CONF_REMOTE_FALCON_TOKEN] = error
             else:
                 user_input.pop(CONF_MQTT_TOPIC, None)
                 if topic:
@@ -325,7 +344,55 @@ class FppOptionsFlow(OptionsFlowWithReload):
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
-                OPTIONS_SCHEMA, user_input or self.config_entry.options
+                OPTIONS_SCHEMA.extend(
+                    REMOTE_FALCON_SCHEMA if self._has_remote_falcon else {}
+                ),
+                user_input or self.config_entry.options,
             ),
             errors=errors,
+            description_placeholders={
+                "account_url": "https://remotefalcon.com/control-panel"
+            },
         )
+
+    @property
+    def _has_remote_falcon(self) -> bool:
+        """Return whether the fields for Remote Falcon make sense here."""
+        entry: FppConfigEntry = self.config_entry
+        return CONF_REMOTE_FALCON_TOKEN in entry.options or (
+            entry.state is ConfigEntryState.LOADED
+            and PLUGIN_REMOTE_FALCON in entry.runtime_data.plugins.data.installed
+        )
+
+    async def _async_check_remote_falcon(
+        self, user_input: dict[str, Any]
+    ) -> str | None:
+        """Try the token and the secret, and return what is wrong with them."""
+        new = [
+            str(user_input.pop(key, "")).strip()
+            for key in (CONF_REMOTE_FALCON_TOKEN, CONF_REMOTE_FALCON_SECRET)
+        ]
+        if not any(new):
+            return None
+        token, secret = new
+        user_input |= {
+            CONF_REMOTE_FALCON_TOKEN: token,
+            CONF_REMOTE_FALCON_SECRET: secret,
+        }
+        if not all(new):
+            return "remote_falcon_both"
+        options = self.config_entry.options
+        if (token, secret) == (
+            options.get(CONF_REMOTE_FALCON_TOKEN),
+            options.get(CONF_REMOTE_FALCON_SECRET),
+        ):
+            return None
+        try:
+            await async_get_show(async_get_clientsession(self.hass), token, secret)
+        except RemoteFalconAuthError:
+            return "remote_falcon_auth"
+        except RemoteFalconBlockedError:
+            return "remote_falcon_blocked"
+        except RemoteFalconError:
+            return "remote_falcon_connect"
+        return None

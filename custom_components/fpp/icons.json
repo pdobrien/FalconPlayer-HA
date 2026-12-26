@@ -16,6 +16,18 @@
       "port_fuses": {
         "default": "mdi:fuse"
       },
+      "pulsemesh": {
+        "default": "mdi:cast-audio",
+        "state": {
+          "off": "mdi:cloud-alert"
+        }
+      },
+      "remote_falcon": {
+        "default": "mdi:bird",
+        "state": {
+          "off": "mdi:cloud-alert"
+        }
+      },
       "restart_needed": {
         "default": "mdi:restart-alert"
       },
@@ -46,6 +58,11 @@
     "calendar": {
       "shows": {
         "default": "mdi:string-lights"
+      }
+    },
+    "event": {
+      "song_request": {
+        "default": "mdi:music-note-plus"
       }
     },
     "light": {
@@ -96,6 +113,12 @@
       "playlist": {
         "default": "mdi:playlist-play"
       },
+      "requests": {
+        "default": "mdi:playlist-music"
+      },
+      "requests_today": {
+        "default": "mdi:account-music"
+      },
       "sequence": {
         "default": "mdi:led-strip-variant"
       },
@@ -114,6 +137,12 @@
         "default": "mdi:lightbulb-question-outline",
         "state": {
           "on": "mdi:lightbulb-on"
+        }
+      },
+      "viewer_control": {
+        "default": "mdi:account-music",
+        "state": {
+          "off": "mdi:account-off"
         }
       }
     }

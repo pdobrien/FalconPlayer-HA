@@ -8,8 +8,9 @@ Run your [Falcon Player](https://github.com/FalconChristmas/fpp) light show from
 - **Full control.** Start playlists or single sequences, repeat, pause, skip, or stop after the current song. Press your command presets, or run any FPP command with a form that lists the choices.
 - **Light testing.** Test all lights, one port or one model, and step through them with your phone outside.
 - **Problems you would miss from inside.** Tripped fuses, remotes that do not play along, FPP's own warnings, and pending restarts and updates, next to the temperature and voltage of each controller.
+- **Remote Falcon and PulseMesh.** See whether they are connected, what visitors request, and get a message on your phone when something is wrong.
 - **Made for automations.** The same values are entities, the schedule is a calendar, and there are actions for playlists, tests and commands.
-- **Easy to set up.** Controllers are discovered on your network, and each one also finds the others it knows through MultiSync. Everything stays local. If FPP and Home Assistant share an MQTT broker, changes show up almost at once.
+- **Easy to set up.** Controllers are discovered on your network, and each one also finds the others it knows through MultiSync. Everything stays local, unless you add a Remote Falcon API token. If FPP and Home Assistant share an MQTT broker, changes show up almost at once.
 
 This is an unofficial community project. It is not made or endorsed by the Falcon Player team.
 
@@ -70,6 +71,10 @@ Each controller is one device.
 | Restart FPP service | Restarts the player. This stops a running show |
 | Reboot, Start next scheduled item, CPU usage, Memory usage, MQTT | MQTT shows whether FPP reaches its broker, and is unknown when FPP does not use one |
 | Power and current of each port | Turning a port on also resets its fuse |
+| Remote Falcon, PulseMesh | Whether each one is connected and works. The `problems` attribute tells what is wrong. Only with the plugin installed |
+| Song request | An event for each song that visitors choose, see below |
+| Requested songs today | How many of those songs went to FPP |
+| Songs waiting, Viewer control | The requests or votes, and a switch to turn requests off. Needs a Remote Falcon API token |
 | A button for each other FPP command without arguments | Includes those of plugins such as Remote Falcon. Under *Configuration* on the device page |
 
 Everything is enabled, except for a few that you can enable yourself:
@@ -90,13 +95,14 @@ Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is no
 
 - The string of lights shows how far the song is, and the pattern of a light test.
 - **Stop** asks whether to stop now, after this item, or after this loop.
-- **Up next** opens to the running playlist, in the order FPP shuffled it. Songs that visitors request, for example through Remote Falcon, only show once FPP plays them.
+- **Up next** opens to the running playlist, in the order FPP shuffled it. Songs that visitors request through Remote Falcon only show once FPP plays them, unless you add an API token (see below).
 - Start a playlist or a single sequence, and choose whether it repeats. During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing.
 - **Next show** opens to the shows of the next seven days. While nothing plays, **Start early** starts the next one now, and it still ends when it was scheduled to.
 - Your command presets are buttons, except those that FPP runs by itself, such as *FPPD_STARTED*.
 - Each controller is listed with its highest temperature, lowest voltage and total current. Tripped fuses, warnings and remotes that do not play along are spelled out below it, and there is a restart button when FPP needs one.
 - **Open FPP** next to a controller opens its own page in a new tab.
 - Open a controller for its processor, memory and storage use. On boards that measure it, you also see the current of each port, with a switch for its power. FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. Switching a port with a tripped fuse on resets the fuse.
+- **Remote Falcon** and **PulseMesh** are listed below the controllers, if their plugins are installed. Problems are spelled out. Open Remote Falcon to allow or stop requests, clear them, or restart the listener.
 - Under **Test lights**, the arrows walk along the ports and models, which is handy outside with a phone.
 - **Run command** has all commands of a controller, also those of its plugins, with a form for each. It shows what FPP answers. The only exceptions are commands made of other commands, such as *If*.
 
@@ -116,6 +122,7 @@ playlists: true  # start playlists and sequences
 presets: true
 levels: true  # volume and brightness
 controllers: true
+services: true  # Remote Falcon and PulseMesh
 test: true
 commands: true
 power:
@@ -123,6 +130,30 @@ power:
 weather: weather.home
 camera: camera.front_yard
 ```
+
+## Remote Falcon and PulseMesh
+
+If your player has the plugin of [Remote Falcon](https://remotefalcon.com) or [PulseMesh](https://pulsemesh.io), there is nothing to set up. The integration finds it within five minutes and watches:
+
+- **Remote Falcon:** whether the plugin's listener runs, reaches Remote Falcon and can ask for requests, and whether FPP accepted the last song. This needs a version of the plugin with a status page.
+- **PulseMesh:** whether the Connector runs and is connected, and whether MultiSync, which it needs, is on.
+
+A problem is reported when it is still there at the next check, 10 seconds later during a show and 30 seconds later the rest of the time.
+
+The plugin asks Remote Falcon for a song a few seconds before the current one ends, so that is when you hear about it. To see requests and votes as visitors make them, add an API token. That also makes **Up next** show the request that plays next, and adds the **Viewer control** switch:
+
+1. In the [Remote Falcon control panel](https://remotefalcon.com/control-panel), open **Account Settings**, then **Account**, and request API access.
+2. Copy the access token. The secret key is only shown right after you select **Refresh Secret**, and other things that use the old secret stop working then.
+3. In Home Assistant, open the options of your player's integration entry and enter both.
+
+This is the only part of the integration that uses the internet. It reads your show from Remote Falcon every 10 seconds during a show and every minute the rest of the time. What identifies visitors is not kept.
+
+### Messages on your phone
+
+Two blueprints do this, for phones with the Home Assistant app. Import them, then create an automation from each:
+
+- [Tell me about problems](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fproblem_alert.yaml): choose what to watch, such as Remote Falcon, PulseMesh, Port fuses and Out of step, and whether to only hear about it during a show.
+- [Tell me about song requests](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fsong_request.yaml): when a visitor asks, or when the song is about to play, with a least time between messages.
 
 ## Testing lights
 
@@ -229,7 +260,7 @@ actions:
 
 ## Problems?
 
-Download the diagnostics from the device page and attach them to an [issue](https://github.com/pdobrien/FalconPlayer-HA/issues). The controller's address, password and ID are removed. Playlist names and warnings are not, so look them over first.
+Download the diagnostics from the device page and attach them to an [issue](https://github.com/pdobrien/FalconPlayer-HA/issues). The controller's address, password and ID are removed, and so are Remote Falcon's token and secret. Playlist names and warnings are not, so look them over first.
 
 ## Development
 

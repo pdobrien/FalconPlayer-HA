@@ -20,7 +20,13 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from .api import FppStatus
-from .const import ACTIVE_STATES, DOMAIN, STATE_PLAYING
+from .const import (
+    ACTIVE_STATES,
+    DOMAIN,
+    PLUGIN_PULSEMESH,
+    PLUGIN_REMOTE_FALCON,
+    STATE_PLAYING,
+)
 from .coordinator import (
     FppConfigEntry,
     FppHardwareCoordinator,
@@ -28,6 +34,7 @@ from .coordinator import (
     FppSystemCoordinator,
 )
 from .entity import FppEntity, async_add_as_found, async_remove_entities, is_remote
+from .plugins import FppPluginCoordinator
 
 PARALLEL_UPDATES = 0
 
@@ -126,6 +133,17 @@ async def async_setup_entry(
     else:
         async_remove_entities(hass, entry, Platform.BINARY_SENSOR, ["out_of_step"])
     async_add_entities([FppRestartNeeded(entry), FppUpdateAvailable(entry)])
+
+    plugins = entry.runtime_data.plugins
+    async_add_as_found(
+        entry,
+        plugins,
+        async_add_entities,
+        lambda: plugins.data.installed & {PLUGIN_PULSEMESH, PLUGIN_REMOTE_FALCON},
+        lambda name: [
+            FppPulseMesh(entry) if name == PLUGIN_PULSEMESH else FppRemoteFalcon(entry)
+        ],
+    )
 
     hardware = entry.runtime_data.hardware
     async_add_as_found(
@@ -328,4 +346,59 @@ class FppOutOfStep(FppEntity[FppStatusCoordinator], BinarySensorEntity):
         return {
             "expected": self._expected,
             "actual": _file(self.coordinator.data.sequence),
+        }
+
+
+class FppRemoteFalcon(FppEntity[FppPluginCoordinator], BinarySensorEntity):
+    """On while the Remote Falcon plugin works and reaches Remote Falcon."""
+
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_translation_key = "remote_falcon"
+
+    def __init__(self, entry: FppConfigEntry) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.plugins, "remote_falcon")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the state. Unknown with a plugin that does not report."""
+        report = self.coordinator.data.remote_falcon
+        return None if report is None else not report.problems
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return what is wrong, and how it is set up."""
+        report = self.coordinator.data.remote_falcon
+        return {
+            "problems": list(report.problems) if report else [],
+            "mode": report.mode if report else None,
+            "playlist": report.playlist if report else None,
+            "version": report.version if report else None,
+        }
+
+
+class FppPulseMesh(FppEntity[FppPluginCoordinator], BinarySensorEntity):
+    """On while the PulseMesh Connector works and reaches PulseMesh."""
+
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_translation_key = "pulsemesh"
+
+    def __init__(self, entry: FppConfigEntry) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.plugins, "pulsemesh")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the state. Unknown when the answer makes no sense."""
+        report = self.coordinator.data.pulsemesh
+        return None if report is None else not report.problems
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return what is wrong, and whether the song files are ready."""
+        report = self.coordinator.data.pulsemesh
+        return {
+            "problems": list(report.problems) if report else [],
+            "files": report.files if report else None,
+            "version": report.version if report else None,
         }

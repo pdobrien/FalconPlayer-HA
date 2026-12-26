@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from typing import Any
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
@@ -10,15 +11,13 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.helpers.update_coordinator import (
+    CoordinatorEntity,
+    DataUpdateCoordinator,
+)
 
 from .const import DOMAIN, MODE_REMOTE
-from .coordinator import (
-    FppConfigEntry,
-    FppHardwareCoordinator,
-    FppStatusCoordinator,
-    FppSystemCoordinator,
-)
+from .coordinator import FppConfigEntry
 
 
 @callback
@@ -65,9 +64,9 @@ def is_port_used(entry: FppConfigEntry, port: str) -> bool:
     return number in used or number.removesuffix("A") in used
 
 
-class FppEntity[
-    CoordinatorT: FppStatusCoordinator | FppSystemCoordinator | FppHardwareCoordinator
-](CoordinatorEntity[CoordinatorT]):
+class FppEntity[CoordinatorT: DataUpdateCoordinator[Any]](
+    CoordinatorEntity[CoordinatorT]
+):
     """An entity on the controller's device."""
 
     _attr_has_entity_name = True
@@ -93,7 +92,7 @@ class FppEntity[
 @callback
 def async_add_as_found[KeyT](
     entry: FppConfigEntry,
-    coordinator: FppSystemCoordinator | FppHardwareCoordinator,
+    coordinator: DataUpdateCoordinator[Any],
     async_add_entities: AddConfigEntryEntitiesCallback,
     find: Callable[[], Iterable[KeyT]],
     create: Callable[[KeyT], Iterable[Entity]],

@@ -9,12 +9,18 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_MQTT_TOPIC
+from .const import (
+    CONF_MQTT_TOPIC,
+    CONF_REMOTE_FALCON_SECRET,
+    CONF_REMOTE_FALCON_TOKEN,
+)
 from .coordinator import FppConfigEntry
 
 TO_REDACT = {
     CONF_MQTT_TOPIC,
     CONF_PASSWORD,
+    CONF_REMOTE_FALCON_SECRET,
+    CONF_REMOTE_FALCON_TOKEN,
     CONF_URL,
     CONF_USERNAME,
     "host_name",
@@ -37,6 +43,9 @@ async def async_get_config_entry_diagnostics(
         "status_updates_ok": data.status.last_update_success,
         "system": async_redact_data(system, TO_REDACT),
         "hardware": asdict(data.hardware.data),
+        "plugins": asdict(data.plugins.data)
+        | {"installed": sorted(data.plugins.data.installed)},
+        "remote_falcon_api": data.show and data.show.last_update_success,
         "mqtt": {
             "subscribed": data.push.topic is not None,
             "messages": data.push.messages,

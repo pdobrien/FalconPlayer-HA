@@ -38,6 +38,7 @@ from .const import (
 )
 
 if TYPE_CHECKING:
+    from .plugins import FppPluginCoordinator, RemoteFalconCoordinator
     from .push import FppPush
     from .songs import FppFiles, FppSongs
     from .testing import FppTester
@@ -62,6 +63,8 @@ class FppRuntimeData:
     tester: FppTester
     songs: FppSongs
     lengths: FppFiles[float | None]
+    plugins: FppPluginCoordinator
+    show: RemoteFalconCoordinator | None = None
 
 
 type FppConfigEntry = ConfigEntry[FppRuntimeData]

@@ -18,7 +18,14 @@ from homeassistant.util import slugify
 
 from .api import FppAuthError, FppClient, FppError
 from .card import async_load_card, async_register_card, async_unload_card
-from .const import DOMAIN, LOGGER, MODE_COMMANDS, PLATFORMS
+from .const import (
+    CONF_REMOTE_FALCON_SECRET,
+    CONF_REMOTE_FALCON_TOKEN,
+    DOMAIN,
+    LOGGER,
+    MODE_COMMANDS,
+    PLATFORMS,
+)
 from .coordinator import (
     FppConfigEntry,
     FppHardwareCoordinator,
@@ -27,6 +34,7 @@ from .coordinator import (
     FppSystemCoordinator,
 )
 from .entity import base_id, is_port_used, is_remote
+from .plugins import FppPluginCoordinator, RemoteFalconCoordinator
 from .push import FppPush
 from .services import async_setup_services
 from .songs import FppFiles, FppSongs
@@ -63,14 +71,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     push = FppPush(hass, entry, status, system)
     tester = FppTester(hass, status, system)
     entry.async_on_unload(tester.async_cancel_timer)
+    plugins = FppPluginCoordinator(hass, entry, client, status)
+    await plugins.async_refresh()  # not every controller has any
+    show = None
+    if token := entry.options.get(CONF_REMOTE_FALCON_TOKEN):
+        show = RemoteFalconCoordinator(
+            hass,
+            entry,
+            async_get_clientsession(hass),
+            token,
+            entry.options[CONF_REMOTE_FALCON_SECRET],
+            status,
+        )
+        # Not reaching Remote Falcon is no reason to do without the controller.
+        await show.async_refresh()
+
     one_at_a_time = asyncio.Lock()
     songs = FppSongs(hass, entry, client, one_at_a_time, status.async_update_listeners)
     lengths = FppFiles[float | None](
         hass, entry, one_at_a_time, client.get_sequence_length, None
     )
     entry.runtime_data = FppRuntimeData(
-        client, status, system, hardware, push, tester, songs, lengths
+        client, status, system, hardware, push, tester, songs, lengths, plugins, show
     )
+    if show:
+        # A request changes what comes next.
+        entry.async_on_unload(show.async_add_listener(status.async_update_listeners))
     if entry.minor_version < 2:
         _async_enable_entities(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

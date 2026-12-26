@@ -15,6 +15,7 @@ PLATFORMS: Final = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
     Platform.CALENDAR,
+    Platform.EVENT,
     Platform.LIGHT,
     Platform.MEDIA_PLAYER,
     Platform.NUMBER,
@@ -28,6 +29,8 @@ DEFAULT_USERNAME: Final = "admin"
 CONF_MODEL_LIGHTS: Final = "model_lights"
 CONF_MQTT_TOPIC: Final = "mqtt_topic"
 CONF_USE_MQTT: Final = "use_mqtt"
+CONF_REMOTE_FALCON_TOKEN: Final = "remote_falcon_token"
+CONF_REMOTE_FALCON_SECRET: Final = "remote_falcon_secret"
 
 DEFAULT_SCAN_INTERVAL: Final = 10
 MIN_SCAN_INTERVAL: Final = 2
@@ -103,7 +106,15 @@ CMD_MODEL_FILL: Final = "Overlay Model Fill"
 CMD_MODEL_CLEAR: Final = "Overlay Model Clear"
 CMD_MODEL_STATE: Final = "Overlay Model State"
 CMD_MODEL_EFFECT: Final = "Overlay Model Effect"
+CMD_VIEWER_CONTROL_ON: Final = "Remote Falcon - Turn Viewer Control On"
+CMD_VIEWER_CONTROL_OFF: Final = "Remote Falcon - Turn Viewer Control Off"
 EFFECT_STOP: Final = "Stop Effects"
 
 # These turn a player into a remote and back, which takes a show apart.
 MODE_COMMANDS: Final = frozenset({"Switch To Player Mode", "Switch To Remote Mode"})
+
+# How FPP names the plugins
+PLUGIN_REMOTE_FALCON: Final = "remote-falcon"
+PLUGIN_PULSEMESH: Final = "fpp-PulseMesh"
+PULSEMESH_PORT: Final = 8089
+REMOTE_FALCON_URL: Final = "https://remotefalcon.com/remote-falcon-external-api"

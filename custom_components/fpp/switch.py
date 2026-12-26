@@ -10,9 +10,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
-from .const import CMD_PORT
+from .const import CMD_PORT, CMD_VIEWER_CONTROL_OFF, CMD_VIEWER_CONTROL_ON
 from .coordinator import FppConfigEntry, FppHardwareCoordinator, FppStatusCoordinator
 from .entity import FppEntity, async_add_as_found, is_port_used
+from .plugins import RemoteFalconCoordinator
 
 PARALLEL_UPDATES = 0
 
@@ -24,6 +25,8 @@ async def async_setup_entry(
 ) -> None:
     """Set up the switches."""
     async_add_entities([FppTestSwitch(entry)])
+    if show := entry.runtime_data.show:
+        async_add_entities([FppViewerControl(entry, show)])
     hardware = entry.runtime_data.hardware
     async_add_as_found(
         entry,
@@ -102,3 +105,32 @@ class FppPortSwitch(FppEntity[FppHardwareCoordinator], SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the port off."""
         await self._async_set(False)
+
+
+class FppViewerControl(FppEntity[RemoteFalconCoordinator], SwitchEntity):
+    """Whether visitors can choose songs with Remote Falcon."""
+
+    _attr_translation_key = "viewer_control"
+
+    def __init__(self, entry: FppConfigEntry, show: RemoteFalconCoordinator) -> None:
+        """Initialize."""
+        super().__init__(entry, show, "viewer_control")
+        self._status = entry.runtime_data.status
+
+    @property
+    def is_on(self) -> bool:
+        """Return the state."""
+        return self.coordinator.data.viewer_control
+
+    async def _async_set(self, command: str) -> None:
+        # The API can only read this. The plugin has commands to change it.
+        await self._status.async_command(command)
+        await self.coordinator.async_request_refresh()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Let visitors choose."""
+        await self._async_set(CMD_VIEWER_CONTROL_ON)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Only play the playlist."""
+        await self._async_set(CMD_VIEWER_CONTROL_OFF)
