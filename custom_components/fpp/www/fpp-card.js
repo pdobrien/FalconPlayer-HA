@@ -26,6 +26,46 @@ const PATTERNS = {
 const TRIGGERS =
   /^(FPPD|MEDIA|PLAYLIST)_(STARTED|STOPPED|STOPPING_\w+)$|^OUTPUTS_(EN|DIS)ABLED$|^EFUSE_TRIGGERED$/;
 const HOURLY_FORECAST = 2;
+
+// The parts of the card, in their usual order
+const BLOCKS = {
+  show: "Show and problems",
+  play: "Play",
+  switches: "Switches",
+  automations: "Automations",
+  cameras: "Cameras",
+  controllers: "Controllers",
+  plugins: "Plugins",
+  test: "Test lights",
+  commands: "Run command",
+};
+const CLOSED = ["test", "commands"]; // until someone opens them
+// Parts inside the blocks that can be left out
+const PARTS = {
+  queue: "Up next",
+  schedule: "Next show",
+  check: "Check before the show",
+  playlists: "Start playlists and sequences",
+  presets: "Command presets",
+  levels: "Volume and brightness",
+};
+const ICONS = { light: "mdi:lightbulb", switch: "mdi:power-plug", input_boolean: "mdi:toggle-switch" };
+
+const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
+
+/** The settings, with those of versions before 0.10.0 in their new place. */
+function modernize({ camera, controllers, services, test, commands, ...config }) {
+  const old = { controllers, plugins: services, test, commands };
+  const blocks = list(config.blocks).filter((name) => BLOCKS[name]);
+  return {
+    ...Object.fromEntries(Object.keys(PARTS).map((name) => [name, true])),
+    ...config,
+    blocks: blocks.length ? blocks : Object.keys(BLOCKS).filter((name) => old[name] !== false),
+    power: list(config.power),
+    automations: list(config.automations),
+    cameras: list(config.cameras ?? camera),
+  };
+}
 const DAY = 864e5;
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -216,43 +256,64 @@ class Strand {
 // The card gets another column when each can be this wide, and four only on
 // very wide screens.
 const COLUMN = 340;
-const GAP = 32;
+const GAP = 12;
 const FOUR_COLUMNS = 1600;
 
-/** Divide areas of these heights over columns, in order, with the tallest as low as it can be. */
-function divide(heights, columns) {
-  if (columns <= 1) return [heights.length];
-  let best;
-  let lowest = Infinity;
-  for (let first = 1; first <= heights.length - columns + 1; first++) {
-    const rest = divide(heights.slice(first), columns - 1);
-    let at = 0;
-    const tallest = Math.max(
-      ...[first, ...rest].map((count) =>
-        heights.slice(at, (at += count)).reduce((sum, height) => sum + height, 0),
-      ),
-    );
-    if (tallest < lowest) {
-      lowest = tallest;
-      best = [first, ...rest];
-    }
-  }
-  return best;
+/** Put each block in the column that is the shortest so far. */
+function spread(heights, columns) {
+  const filled = Array.from({ length: columns }, () => 0);
+  return heights.map((height) => {
+    const column = filled.indexOf(Math.min(...filled));
+    filled[column] += height + GAP;
+    return column;
+  });
 }
 
 const STYLE = `
   :host { display: block; }
-  ha-card { height: 100%; box-sizing: border-box; padding: 16px; overflow: hidden; }
-  .page { display: grid; grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
-    gap: 14px ${GAP}px; align-items: start; }
-  .column, .area { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  /* The line above an area divides it from the one before, so not at the top of a column. */
-  .column + .column > .area:nth-child(1 of :not([hidden])) > :nth-child(1 of :not([hidden])) {
-    border-top: 0; padding-top: 0; }
+  .page, .columns, .column { display: grid; grid-template-columns: minmax(0, 1fr); gap: ${GAP}px; }
+  .columns { grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr)); align-items: start; }
+  ha-card { display: block; box-sizing: border-box; padding: 8px 16px; overflow: hidden; }
+  ha-card.block-show { padding: 16px; }
+  .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  h3 { margin: 0; }
+  button.title { display: flex; justify-content: flex-start; gap: 12px; width: 100%; min-height: 40px;
+    padding: 0; background: none; border-radius: 6px; font-size: 15px; font-weight: 500; text-align: left; }
+  button.title:hover { background: none; }
+  button.title:active:not(:disabled) { transform: none; }
+  button.title span:last-child { margin-left: auto; font-size: 14px; font-weight: 400;
+    color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  button.title span.bad { color: var(--error-color, #e5383b); }
+  button.title::after { content: ""; flex: none; margin: -4px 4px 0 0; width: 7px; height: 7px;
+    border: solid var(--secondary-text-color); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  button.title[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 4px; }
+  h3 + .body { padding: 6px 0 8px; }
+  .halves { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .half { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
+  .wide .halves.both { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 40px; }
+  .errors { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .errors li > * { display: grid; grid-template-columns: 10px 1fr; gap: 12px; align-items: center; box-sizing: border-box;
+    width: 100%; min-height: 36px; padding: 4px 0; background: none; border-radius: 6px; text-align: left;
+    font-size: 14px; font-weight: 400; line-height: 1.4; }
+  .errors button:hover { background: none; text-decoration: underline; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; }
+  button.tile { justify-content: flex-start; gap: 10px; padding: 6px 12px; font-size: 14px; font-weight: 400;
+    line-height: 1.25; text-align: left; }
+  button.tile ha-icon { flex: none; --mdc-icon-size: 20px; color: var(--secondary-text-color); }
+  button.tile span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  button.tile[aria-checked="true"] { background: color-mix(in srgb, var(--primary-color) 20%, transparent); }
+  button.tile[aria-checked="true"] ha-icon { color: var(--primary-color); }
+  .automations { list-style: none; margin: 0; padding: 0; }
+  .automations li { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center;
+    min-height: 48px; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
+  .automations small { display: block; font-size: 13px; color: var(--secondary-text-color); }
+  .cameras { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
   .top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
   .muted, .top { color: var(--secondary-text-color); font-size: 14px; line-height: 1.4; }
   h2 { margin: 2px 0 0; font-size: 22px; font-weight: 600; line-height: 1.25;
     letter-spacing: -0.01em; color: var(--primary-text-color); overflow-wrap: anywhere; }
+  .top span:last-child { flex: none; font-weight: 500; color: var(--primary-text-color); }
   .now p { margin: 2px 0 0; white-space: pre-line; }
   .strand { display: block; width: 100%; height: 52px; overflow: visible; }
   .wire { fill: none; stroke: var(--secondary-text-color); stroke-width: 1.5; opacity: .55; }
@@ -308,9 +369,7 @@ const STYLE = `
     border: 0; border-radius: 50%; background: var(--primary-color); }
   .level input::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%;
     background: var(--primary-color); }
-  .controllers { list-style: none; margin: 0; padding: 6px 0 0; border-top: 1px solid var(--divider-color); }
-  .controllers + .controllers:not([hidden]) { margin-top: -8px; }
-  .controllers details { border: 0; padding: 0; }
+  .controllers { list-style: none; margin: 0; padding: 0; }
   .controllers summary { display: grid; grid-template-columns: 10px 1fr auto 12px; gap: 2px 12px;
     align-items: center; align-content: center; min-height: 44px; padding: 6px 0;
     font-weight: 400; box-sizing: border-box; }
@@ -327,8 +386,8 @@ const STYLE = `
   .controllers .what a { margin: -6px 0; padding: 6px 0; font-size: 14px;
     color: var(--primary-color); }
   .controllers .what a:focus-visible { outline: 2px solid var(--primary-color); border-radius: 6px; }
-  .controllers .problem { grid-column: 2 / -1; font-size: 14px; color: var(--primary-text-color); }
-  .controllers .fix { margin: 2px 0 10px 22px; }
+  .more .problems { list-style: none; margin: 0; padding: 0; font-size: 14px; line-height: 1.45; color: var(--primary-text-color); }
+  .more .problems:empty { display: none; }
   .more { display: grid; gap: 12px; padding: 4px 0 14px 22px; }
   .health { font-variant-numeric: tabular-nums; }
   .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 8px 12px; margin: 0; }
@@ -366,7 +425,7 @@ const STYLE = `
   .check ul:empty { display: none; }
   .check .note { color: var(--secondary-text-color); }
   .check .lamp.none { background: color-mix(in srgb, var(--primary-text-color) 26%, transparent); }
-  .plain { border: 0; padding: 0; min-width: 0; }
+  .plain { min-width: 0; }
   .plain summary { min-height: 44px; gap: 10px; font-size: 14px; font-weight: 400; line-height: 1.35;
     color: var(--secondary-text-color); }
   .plain summary b { font-weight: 500; color: var(--primary-text-color); overflow-wrap: anywhere; }
@@ -387,18 +446,19 @@ const STYLE = `
   .wait p { margin: 0; font-size: 13px; color: var(--secondary-text-color); }
   .wait .list { max-height: 240px; padding: 0; }
   .switches li { display: grid; grid-template-columns: 1fr auto; align-items: center; min-height: 44px; font-size: 15px; }
-  button.camera { display: block; width: 100%; padding: 0; overflow: hidden; background: none; }
-  button.camera img { display: block; width: 100%; }
-  details { border-top: 1px solid var(--divider-color); padding-top: 4px; }
+  button.camera { display: block; width: 100%; padding: 0; background: none; font-size: 13px; font-weight: 400;
+    color: var(--secondary-text-color); text-align: left; }
+  button.camera:hover { background: none; }
+  button.camera img { display: block; width: 100%; border-radius: 12px; }
+  button.camera span { display: block; padding: 6px 2px 0; }
   summary { min-height: 40px; display: flex; align-items: center; cursor: pointer;
     font-size: 15px; font-weight: 500; list-style: none; color: var(--primary-text-color); }
   summary::-webkit-details-marker { display: none; }
   summary::after { content: ""; margin: -4px 6px 0 auto; width: 7px; height: 7px;
     border: solid var(--secondary-text-color); border-width: 0 2px 2px 0; transform: rotate(45deg); }
   details[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
-  .test { display: grid; gap: 10px; padding: 4px 0 2px; }
+  .test { display: grid; gap: 10px; }
   .test p { margin: 0; }
-  .test details, .area > details { min-width: 0; }
   .fields { display: grid; gap: 10px; }
   .fields:empty { display: none; }
   .field { display: grid; gap: 4px; min-width: 0; font-size: 14px; color: var(--secondary-text-color); }
@@ -430,92 +490,25 @@ class FppCard extends HTMLElement {
     return entity ? { entity } : {};
   }
 
-  static getConfigForm() {
-    const labels = {
-      entity: "Controller",
-      name: "Name",
-      queue: "Up next",
-      schedule: "Scheduled shows",
-      check: "Check before the show",
-      presets: "Command presets",
-      power: "Power switches",
-      weather: "Weather",
-      camera: "Camera",
-      playlists: "Start playlists and sequences",
-      levels: "Volume and brightness",
-      controllers: "All controllers",
-      services: "Remote Falcon and PulseMesh",
-      test: "Light testing",
-      commands: "Run commands",
-    };
-    return {
-      schema: [
-        {
-          name: "entity",
-          selector: { entity: { filter: { integration: PLATFORM, domain: "media_player" } } },
-        },
-        { name: "name", selector: { text: {} } },
-        {
-          type: "grid",
-          name: "",
-          schema: [
-            "queue",
-            "schedule",
-            "check",
-            "playlists",
-            "presets",
-            "levels",
-            "controllers",
-            "services",
-            "test",
-            "commands",
-          ].map((name) => ({
-            name,
-            default: true,
-            selector: { boolean: {} },
-          })),
-        },
-        {
-          name: "power",
-          selector: {
-            entity: { multiple: true, filter: { domain: ["switch", "light", "input_boolean"] } },
-          },
-        },
-        { name: "weather", selector: { entity: { filter: { domain: "weather" } } } },
-        { name: "camera", selector: { entity: { filter: { domain: "camera" } } } },
-      ],
-      computeLabel: (item) => labels[item.name],
-      computeHelper: (item) =>
-        ({
-          entity: "Pick the player. Leave empty to have it found for you",
-          power: "For example the smart plugs of your power supplies",
-          weather: "Shows the weather now and during the show",
-          camera: "A picture of your lights",
-        })[item.name],
-    };
+  static async getConfigElement() {
+    // Home Assistant only loads its form together with one of its own editors.
+    if (!customElements.get("ha-form")) {
+      const { createCardElement } = await window.loadCardHelpers();
+      await createCardElement({ type: "entities", entities: [] }).constructor.getConfigElement();
+    }
+    return document.createElement("fpp-card-editor");
   }
 
   setConfig(config) {
     if (config.entity && !String(config.entity).startsWith("media_player.")) {
       throw new Error("Choose the media player of an FPP controller");
     }
-    this._config = {
-      queue: true,
-      schedule: true,
-      check: true,
-      presets: true,
-      playlists: true,
-      levels: true,
-      controllers: true,
-      services: true,
-      test: true,
-      commands: true,
-      ...config,
-    };
-    const { power } = this._config;
-    this._power = Array.isArray(power) ? power : power ? [power] : [];
-    this._extras = [...this._power, this._config.weather, this._config.camera].filter(Boolean);
+    this._config = modernize(config);
+    const { power, automations, cameras, weather } = this._config;
+    this._extras = [...power, ...automations, ...cameras, weather].filter(Boolean);
+    this._opened = this._remembered();
     if (!this._refs) this._build();
+    this._arrangement = undefined;
     if (this._hass) this._update();
   }
 
@@ -608,6 +601,26 @@ class FppCard extends HTMLElement {
       });
       ref(name, input);
       return ref(`${name}Row`, el("div", { className: "level" }, el("span", {}, label), output, input));
+    };
+
+    // A tile with a title that opens and closes it
+    this._blocks = {};
+    const block = (name, ...parts) => {
+      const body = el("div", { className: "body" }, ...parts);
+      const built = (this._blocks[name] = { body });
+      if (name === "show") {
+        built.node = el("ha-card", { className: `block-${name}` }, body);
+        return;
+      }
+      built.label = el("span", {}, BLOCKS[name]);
+      built.summary = el("span");
+      built.title = el(
+        "button",
+        { className: "title", type: "button", onclick: () => this._open(name, body.hidden) },
+        built.label,
+        built.summary,
+      );
+      built.node = el("ha-card", { className: `block-${name}` }, el("h3", {}, built.title), body);
     };
 
     const now = el(
@@ -713,26 +726,6 @@ class FppCard extends HTMLElement {
     );
     const presets = ref("presets", el("div", { className: "choices" }));
     const sky = ref("sky", el("p", { className: "sky" }));
-    const power = ref("power", el("ul", { className: "switches" }));
-    const camera = ref(
-      "camera",
-      el(
-        "button",
-        {
-          className: "camera",
-          "aria-label": "Open the camera",
-          onclick: () =>
-            this.dispatchEvent(
-              new CustomEvent("hass-more-info", {
-                bubbles: true,
-                composed: true,
-                detail: { entityId: this._config.camera },
-              }),
-            ),
-        },
-        ref("picture", el("img", { alt: "" })),
-      ),
-    );
     const start = ref(
       "start",
       el(
@@ -768,83 +761,74 @@ class FppCard extends HTMLElement {
       ),
     );
     refs.brightness.max = 200;
-    const test = ref(
+    block(
       "test",
       el(
-        "details",
-        {},
-        el("summary", {}, "Test lights"),
+        "div",
+        { className: "test" },
+        ref("testControllerBox", pick("testController", "Controller to test", () => {
+          this._testId = refs.testController.value;
+          this._update();
+        })),
         el(
           "div",
-          { className: "test" },
-          ref("testControllerBox", pick("testController", "Controller to test", () => {
-            this._testId = refs.testController.value;
-            this._update();
-          })),
-          el(
-            "div",
-            { className: "row" },
-            icon("testPrevious", "Previous lights", "mdi:chevron-left", () => this._stepTest(-1)),
-            el("div", { className: "grow" }, pick("testLights", "Lights to test", () =>
-              this._setTest("test_lights", refs.testLights.value),
-            )),
-            icon("testNext", "Next lights", "mdi:chevron-right", () => this._stepTest(1)),
-          ),
-          pick("testPattern", "Pattern", () => this._setTest("test_pattern", refs.testPattern.value)),
-          level("testBrightness", "Test brightness", (value) =>
-            this._call("number", "set_value", this._tested?.ids["number.test_brightness"], { value }),
-          ),
-          ref("testToggle", el("button", { onclick: () => this._toggleTest() }, "Start test")),
+          { className: "row" },
+          icon("testPrevious", "Previous lights", "mdi:chevron-left", () => this._stepTest(-1)),
+          el("div", { className: "grow" }, pick("testLights", "Lights to test", () =>
+            this._setTest("test_lights", refs.testLights.value),
+          )),
+          icon("testNext", "Next lights", "mdi:chevron-right", () => this._stepTest(1)),
         ),
+        pick("testPattern", "Pattern", () => this._setTest("test_pattern", refs.testPattern.value)),
+        level("testBrightness", "Test brightness", (value) =>
+          this._call("number", "set_value", this._tested?.ids["number.test_brightness"], { value }),
+        ),
+        ref("testToggle", el("button", { onclick: () => this._toggleTest() }, "Start test")),
       ),
     );
     refs.testBrightness.min = 1;
-    const run = ref(
-      "run",
+    block(
+      "commands",
       el(
-        "details",
-        { ontoggle: () => refs.run.open && this._loadCommands() },
-        el("summary", {}, "Run command"),
-        el(
-          "div",
-          { className: "test" },
-          ref("runControllerBox", pick("runController", "Controller to run it on", () => {
-            this._runId = refs.runController.value;
-            this._update();
-          })),
-          pick("command", "Command", () => this._chooseCommand(refs.command.value)),
-          ref("commandInfo", el("p", { className: "muted", hidden: true })),
-          ref("fields", el("div", { className: "fields" })),
-          ref("extraFields", el("div", { className: "fields" })),
-          ref("runButton", el("button", { disabled: true, onclick: () => this._runCommand() }, "Run")),
-          ref("result", el("p", { className: "result", role: "status" })),
-        ),
+        "div",
+        { className: "test" },
+        ref("runControllerBox", pick("runController", "Controller to run it on", () => {
+          this._runId = refs.runController.value;
+          this._update();
+        })),
+        pick("command", "Command", () => this._chooseCommand(refs.command.value)),
+        ref("commandInfo", el("p", { className: "muted", hidden: true })),
+        ref("fields", el("div", { className: "fields" })),
+        ref("extraFields", el("div", { className: "fields" })),
+        ref("runButton", el("button", { disabled: true, onclick: () => this._runCommand() }, "Run")),
+        ref("result", el("p", { className: "result", role: "status" })),
       ),
     );
+    block(
+      "show",
+      ref(
+        "halves",
+        el(
+          "div",
+          { className: "halves" },
+          el("div", { className: "half" }, now, strand),
+          ref("coming", el("div", { className: "half" }, queue, next, check, sky)),
+        ),
+      ),
+      ref("errors", el("ul", { className: "errors", "aria-label": "Problems" })),
+    );
+    block("play", transport, stopChoices, start, presets, levels);
+    block("switches", ref("power", el("div", { className: "tiles" })));
+    block("automations", ref("automations", el("ul", { className: "automations" })));
+    block("cameras", ref("cameras", el("div", { className: "cameras" })));
+    block("controllers", ref("controllers", el("ul", { className: "controllers" })));
+    block("plugins", ref("services", el("ul", { className: "controllers" })));
     this._rows = new Map();
     this._services = new Map();
     this._forms = {};
     this._refs = refs;
-    const area = (...parts) => el("div", { className: "area" }, ...parts);
-    this._areas = {
-      show: area(now, strand, transport, stopChoices, queue, next, check, sky),
-      start: area(start, presets, levels),
-      extras: area(power, camera),
-      controllers: area(
-        ref("controllers", el("ul", { className: "controllers" })),
-        ref("services", el("ul", { className: "controllers" })),
-      ),
-      tools: area(test, run),
-    };
     this._arrangement = undefined;
-    root.append(
-      el("style", {}, STYLE),
-      el(
-        "ha-card",
-        {},
-        ref("page", el("div", { className: "page" })),
-      ),
-    );
+    root.append(el("style", {}, STYLE), ref("page", el("div", { className: "page" })));
     if (this.isConnected) this._observe();
   }
 
@@ -854,37 +838,166 @@ class FppCard extends HTMLElement {
     this._observer.observe(this._refs.page);
   }
 
-  /** Divide the areas over as many columns as fit. */
+  // The blocks
+
+  /** Whether each block is open, as this browser remembers it. */
+  _remembered() {
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(this._memory)) ?? {};
+    } catch {
+      // Then everything is as usual.
+    }
+    return Object.fromEntries(
+      Object.keys(BLOCKS).map((name) => [name, saved[name] ?? !CLOSED.includes(name)]),
+    );
+  }
+
+  get _memory() {
+    return `fpp-card/${this._config.entity ?? ""}`;
+  }
+
+  _open(name, open, remember = true) {
+    if (this._opened[name] === open) return;
+    this._opened[name] = open;
+    if (remember) {
+      try {
+        localStorage.setItem(this._memory, JSON.stringify(this._opened));
+      } catch {
+        // It works, but only until the page is loaded again.
+      }
+    }
+    this._showOpen(name);
+    if (open && name === "commands") this._loadCommands();
+    if (open && name === "cameras") this._tick();
+  }
+
+  _showOpen(name) {
+    const { title, body } = this._blocks[name];
+    if (!title) return;
+    setHidden(body, !this._opened[name]);
+    title.setAttribute("aria-expanded", String(this._opened[name]));
+  }
+
+  /** Say how a block is doing next to its title, also while it is closed. */
+  _summarize(name, text, bad = false) {
+    const { summary } = this._blocks[name];
+    setText(summary, text);
+    summary.classList.toggle("bad", bad);
+  }
+
+  /** Whether a block is in the settings and has something to show. */
+  _offer(name, useful) {
+    const shown = Boolean(useful) && this._config.blocks.includes(name);
+    this._blocks[name].shown = shown;
+    return shown;
+  }
+
+  /** Divide the blocks over as many columns as fit, with the show above them. */
   _arrange() {
     const { _refs: refs, _config: config } = this;
-    // Usual heights, not the real ones: opening something must not move the rest.
-    const heights = {
-      show: 380,
-      start: (config.playlists ? 120 : 0) + (config.presets ? 58 : 0) + (config.levels ? 64 : 0),
-      extras: this._power.length * 44 + (config.camera ? 240 : 0),
-      controllers: (refs.controllers.children.length + refs.services.children.length) * 50,
-      tools: 100,
-    };
-    const areas = Object.entries(this._areas);
-    for (const [, area] of areas) setHidden(area, [...area.children].every((node) => node.hidden));
-    const shown = areas.filter(([, area]) => !area.hidden);
+    const names = config.blocks.filter((name) => this._blocks[name].shown);
     const width = this._width ?? 0;
     const fit = Math.floor((width + GAP) / (COLUMN + GAP));
-    const columns = Math.max(1, Math.min(fit, width < FOUR_COLUMNS ? 3 : 4, shown.length));
-    const counts = divide(shown.map(([name]) => heights[name]), columns);
-    const key = JSON.stringify([counts, shown.map(([name]) => name)]);
+    const rest = names.filter((name) => name !== "show");
+    const columns = Math.max(1, Math.min(fit, width < FOUR_COLUMNS ? 3 : 4, rest.length));
+    const key = JSON.stringify([columns, names]);
     if (key === this._arrangement) return;
     this._arrangement = key;
 
-    const focused = this.shadowRoot.activeElement;
-    let at = 0;
-    const filled = counts.map((count) =>
-      el("div", { className: "column" }, ...shown.slice(at, (at += count)).map(([, area]) => area)),
+    // Only now, and with usual heights: opening something must not move others.
+    const each = (width - (columns - 1) * GAP) / columns - 32;
+    const rows = (count, least, height) => Math.ceil(count / Math.max(1, Math.floor(each / least))) * height;
+    const heights = {
+      play: 190 + (config.presets && this._main?.presets.length ? 58 : 0) + (config.levels ? 64 : 0),
+      switches: rows(config.power.length, 144, 52),
+      automations: config.automations.length * 48,
+      cameras: rows(config.cameras.length, 210, (each / Math.max(1, Math.floor(each / 210))) * 0.56 + 30),
+      controllers: refs.controllers.children.length * 44,
+      plugins: refs.services.children.length * 44,
+      test: 290,
+      commands: 170,
+    };
+    const places = spread(
+      rest.map((name) => 56 + (this._opened[name] ? heights[name] + 14 : 0)),
+      columns,
     );
-    filled.at(-1).append(...areas.filter(([, area]) => area.hidden).map(([, area]) => area));
-    refs.page.style.setProperty("--columns", columns);
-    refs.page.replaceChildren(...filled);
+    const node = (name) => this._blocks[name].node;
+    const focused = this.shadowRoot.activeElement;
+    const grid = el(
+      "div",
+      { className: "columns" },
+      ...Array.from({ length: columns }, (_, column) =>
+        el(
+          "div",
+          { className: "column" },
+          ...(columns === 1 ? names : rest.filter((_name, index) => places[index] === column)).map(node),
+        ),
+      ),
+    );
+    grid.style.setProperty("--columns", columns);
+    refs.page.classList.toggle("wide", columns > 1);
+    refs.page.replaceChildren(
+      ...(columns > 1 && names.includes("show") ? [node("show")] : []),
+      grid,
+    );
     focused?.focus({ preventScroll: true });
+  }
+
+  /** Everything that is wrong, in one place. Each leads to where it is. */
+  _updateErrors() {
+    const { _refs: refs } = this;
+    const errors = [];
+    const main = this._main && this._state(this._main, "media_player.player");
+    for (const { controller, item } of this._rows.values()) {
+      if (!this._controllers.includes(controller)) continue;
+      const player = this._state(controller, "media_player.player");
+      const away = missing(player);
+      // The title tells about the player. While it is off, the others usually are too.
+      if ((controller === this._main && (away || player.state === "off")) || (away && missing(main))) continue;
+      const { level, problems } = this._problems(controller);
+      errors.push(...problems.map((text) => ({ level, text: `${controller.name}: ${text}`, block: "controllers", item })));
+    }
+    for (const { kind, controller, item, lamp, name } of this._services.values()) {
+      if (!this._controllers.includes(controller)) continue;
+      const state = this._state(controller, `binary_sensor.${kind}`);
+      if (state?.state !== "off") continue;
+      const { problems = [] } = state.attributes;
+      const level = lamp.className.replace("lamp ", "");
+      errors.push(
+        ...(problems.length ? problems : ["Not connected"]).map((text) => ({
+          level,
+          text: text.includes(name.textContent) ? text : `${name.textContent}: ${text}`,
+          block: "plugins",
+          item,
+        })),
+      );
+    }
+    setHidden(refs.errors, !errors.length);
+    const key = JSON.stringify(errors.map(({ level, text, block }) => [level, text, this._blocks[block].shown]));
+    if (key === refs.errors.dataset.key) return;
+    refs.errors.dataset.key = key;
+    refs.errors.replaceChildren(
+      ...errors.map(({ level, text, block, item }) => {
+        const parts = [el("span", { className: `lamp ${level}` }), el("span", {}, text)];
+        return el(
+          "li",
+          {},
+          this._blocks[block].shown
+            ? el("button", { type: "button", title: "Show it", onclick: () => this._reveal(block, item) }, ...parts)
+            : el("div", {}, ...parts),
+        );
+      }),
+    );
+  }
+
+  _reveal(block, item) {
+    this._open(block, true);
+    const details = item.querySelector("details");
+    details.open = true;
+    details.querySelector("summary").focus({ preventScroll: true });
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    details.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
   }
 
   // Showing the state
@@ -911,11 +1024,7 @@ class FppCard extends HTMLElement {
     const usable = !missing(player) && player.state !== "off";
 
     setText(refs.name, config.name || this._main?.name || "Falcon Player");
-    const status = this._state(this._main, "sensor.status");
-    setText(
-      refs.state,
-      usable && status ? hass.formatEntityState(status) : "",
-    );
+    setText(refs.state, this._summary(player, testing));
     const [title, detail] = this._describe(player, testing);
     setText(refs.title, title);
     setText(refs.detail, detail);
@@ -947,13 +1056,38 @@ class FppCard extends HTMLElement {
     this._updateCheck(active);
     this._updateQueue(usable && active && !testing);
     this._updatePresets(usable);
-    this._updateExtras();
+    this._updateSwitches();
+    this._updateAutomations();
+    this._updateCameras();
+    this._updateWeather();
     this._updateControllers();
     this._updateServices();
     this._updateTest();
     this._updateRun();
+    this._updateErrors();
+    this._offer("show", true);
+    const { body } = this._blocks.play;
+    this._offer("play", [...body.children].some((node) => !node.hidden));
+    this._updateHalves();
+    for (const name of Object.keys(BLOCKS)) this._showOpen(name);
     this._arrange();
     this._tick();
+  }
+
+  /** Without anything next to it, the song gets all the room. */
+  _updateHalves() {
+    const { halves, coming } = this._refs;
+    setHidden(coming, [...coming.children].every((node) => node.hidden));
+    halves.classList.toggle("both", !coming.hidden);
+  }
+
+  /** How the show is doing, in a few words. */
+  _summary(player, testing) {
+    if (missing(player) || player.state === "off" || testing) return "";
+    const status = this._state(this._main, "sensor.status");
+    if (player.state === "playing" && ["playing", undefined].includes(status?.state)) return "Show running";
+    // The title already says that nothing plays.
+    return !status || status.state === "idle" ? "" : this._hass.formatEntityState(status);
   }
 
   /** The playlists and sequences to start, and whether to repeat them. */
@@ -1031,9 +1165,14 @@ class FppCard extends HTMLElement {
     const name = this._state(this._main, "sensor.next_playlist");
     const start = this._state(this._main, "sensor.next_start");
     const at = missing(start) ? undefined : new Date(start.state);
-    const known = config.schedule && usable && !testing && !missing(name) && at > Date.now();
+    // Home Assistant remembers the next show while the player is off.
+    const check = this._state(this._main, "sensor.show_check")?.attributes;
+    const [show, from] = usable
+      ? [missing(name) ? undefined : name.state, at]
+      : [check?.next_show, check?.next_start && new Date(check.next_start)];
+    const known = config.schedule && !testing && show && from > Date.now();
     setHidden(refs.next, !known);
-    if (known) this._say(refs.showsText, "Next show: ", name.state, `, ${this._when(at)}`);
+    if (known) this._say(refs.showsText, "Next show: ", show, `, ${this._when(from)}`);
     // During a show, FPP would cut it off to start the next one.
     const button = this._state(this._main, "button.next_scheduled");
     setHidden(refs.early, active || !button || button.state === "unavailable");
@@ -1168,6 +1307,7 @@ class FppCard extends HTMLElement {
     }
     if (key !== this._queueKey) return;
     setHidden(refs.queue, !queue);
+    this._updateHalves();
     if (!queue) return;
     const { items } = queue;
     const artist = queue.next_artist ? ` by ${queue.next_artist}` : "";
@@ -1223,34 +1363,140 @@ class FppCard extends HTMLElement {
 
   // Things from elsewhere in Home Assistant
 
-  _updateExtras() {
+  _updateSwitches() {
     const { _refs: refs, _config: config, _hass: hass } = this;
-    const key = JSON.stringify(this._power);
+    if (!this._offer("switches", config.power.length)) return;
+    const key = JSON.stringify(config.power);
     if (key !== refs.power.dataset.key) {
       refs.power.dataset.key = key;
-      this._powerRows = this._power.map((id) => {
-        const name = el("span");
-        const control = toggle(id, () =>
-          this._call(
-            "homeassistant",
-            control.getAttribute("aria-checked") === "true" ? "turn_off" : "turn_on",
-            id,
+      refs.power.replaceChildren(
+        ...config.power.map((id) =>
+          el(
+            "button",
+            {
+              className: "tile",
+              type: "button",
+              role: "switch",
+              onclick: () =>
+                this._call(
+                  "homeassistant",
+                  this._hass.states[id]?.state === "on" ? "turn_off" : "turn_on",
+                  id,
+                ),
+            },
+            el("ha-icon"),
+            el("span"),
           ),
-        );
-        return { id, name, control, item: el("li", {}, name, control) };
-      });
-      refs.power.replaceChildren(...this._powerRows.map(({ item }) => item));
+        ),
+      );
     }
-    setHidden(refs.power, !this._power.length);
-    for (const { id, name, control } of this._powerRows) {
+    let on = 0;
+    config.power.forEach((id, index) => {
       const state = hass.states[id];
+      const tile = refs.power.children[index];
+      const [icon, name] = tile.children;
+      const lit = state?.state === "on";
+      on += lit;
       const label = state?.attributes.friendly_name ?? id;
-      setText(name, missing(state) ? `${label}: not available` : label);
-      control.setAttribute("aria-label", label);
-      control.setAttribute("aria-checked", String(state?.state === "on"));
+      icon.setAttribute("icon", state?.attributes.icon ?? ICONS[id.split(".")[0]] ?? "mdi:power");
+      setText(name, label);
+      tile.title = missing(state) ? `${label} is not available` : label;
+      tile.setAttribute("aria-checked", String(lit));
+      tile.disabled = missing(state);
+    });
+    this._summarize("switches", `${on} of ${config.power.length} on`);
+  }
+
+  _updateAutomations() {
+    const { _refs: refs, _config: config, _hass: hass } = this;
+    if (!this._offer("automations", config.automations.length)) return;
+    const key = JSON.stringify(config.automations);
+    if (key !== refs.automations.dataset.key) {
+      refs.automations.dataset.key = key;
+      this._automationRows = config.automations.map((id) => {
+        const row = { id, name: el("div"), status: el("small") };
+        row.control = toggle(id, () => {
+          const enabled = row.control.getAttribute("aria-checked") === "true";
+          this._call("automation", enabled ? "turn_off" : "turn_on", id);
+        });
+        row.item = el("li", {}, row.control, el("div", {}, row.name, row.status));
+        return row;
+      });
+      refs.automations.replaceChildren(...this._automationRows.map(({ item }) => item));
+    }
+    let enabled = 0;
+    for (const { id, name, status, control } of this._automationRows) {
+      const state = hass.states[id];
+      const on = state?.state === "on";
+      enabled += on;
+      const label = state?.attributes.friendly_name ?? id;
+      const { last_triggered: last, current } = state?.attributes ?? {};
+      setText(name, label);
+      setText(
+        status,
+        missing(state)
+          ? "Not available"
+          : current > 0
+            ? "Running now"
+            : `${on ? "Enabled" : "Disabled"}, ${last ? `last ran ${this._when(new Date(last))}` : "never ran"}`,
+      );
+      control.setAttribute("aria-label", `Enable ${label}`);
+      control.setAttribute("aria-checked", String(on));
       control.disabled = missing(state);
     }
-    setHidden(refs.camera, !config.camera || missing(hass.states[config.camera]));
+    this._summarize("automations", `${enabled} of ${config.automations.length} enabled`);
+  }
+
+  /** Cameras and image entities, or the address of a picture. */
+  _updateCameras() {
+    const { _refs: refs, _config: config, _hass: hass } = this;
+    const fixed = (id) => /^(https?:\/)?\//.test(id);
+    const usable = config.cameras.filter((id) => fixed(id) || !missing(hass.states[id]));
+    if (!this._offer("cameras", usable.length)) return;
+    const several = usable.length > 1;
+    const key = JSON.stringify(usable);
+    if (key !== refs.cameras.dataset.key) {
+      refs.cameras.dataset.key = key;
+      this._pictures = usable.map((id) => {
+        const picture = { id, fixed: fixed(id), image: el("img", { alt: "" }), name: el("span"), at: 0 };
+        if (picture.fixed) picture.image.src = id;
+        picture.button = el(
+          "button",
+          {
+            className: "camera",
+            type: "button",
+            onclick: () =>
+              picture.fixed
+                ? window.open(id, "_blank", "noreferrer")
+                : this.dispatchEvent(
+                    new CustomEvent("hass-more-info", {
+                      bubbles: true,
+                      composed: true,
+                      detail: { entityId: id },
+                    }),
+                  ),
+          },
+          picture.image,
+          picture.name,
+        );
+        return picture;
+      });
+      refs.cameras.replaceChildren(...this._pictures.map(({ button }) => button));
+    }
+    const names = this._pictures.map(({ id, fixed: still }) =>
+      still ? "" : (hass.states[id].attributes.friendly_name ?? id),
+    );
+    this._pictures.forEach(({ button, name }, index) => {
+      setText(name, names[index]);
+      setHidden(name, !several || !names[index]);
+      button.setAttribute("aria-label", names[index] ? `Open ${names[index]}` : "Open the picture");
+    });
+    setText(this._blocks.cameras.label, several ? "Cameras" : "Camera");
+    this._summarize("cameras", several ? String(usable.length) : names[0]);
+  }
+
+  _updateWeather() {
+    const { _config: config, _hass: hass } = this;
     const weather = hass.states[config.weather];
     const hourly = (weather?.attributes.supported_features ?? 0) & HOURLY_FORECAST;
     this._followForecast(hourly && this.isConnected ? config.weather : undefined);
@@ -1317,25 +1563,28 @@ class FppCard extends HTMLElement {
   }
 
   /** A new picture now and then, more often while there is something to see. */
-  _updateCamera(busy) {
-    const { _refs: refs, _hass: hass } = this;
-    const path = hass.states[this._config.camera]?.attributes.entity_picture;
-    if (refs.camera.hidden || !path || this._loading) return;
-    if (Date.now() - (this._pictureAt ?? 0) < (busy ? 3000 : 10000)) return;
-    // Load it out of sight first, so that the old one stays until then.
-    const url = `${hass.hassUrl?.(path) ?? path}&_=${Date.now()}`;
-    const image = new Image();
-    this._loading = true;
-    const done = () => {
-      this._loading = false;
-      this._pictureAt = Date.now();
-    };
-    image.onload = () => {
-      refs.picture.src = url;
-      done();
-    };
-    image.onerror = done;
-    image.src = url;
+  _refreshPictures(busy) {
+    if (!this._blocks.cameras.shown || !this._opened.cameras) return;
+    const { _hass: hass } = this;
+    for (const picture of this._pictures) {
+      const path = hass.states[picture.id]?.attributes.entity_picture;
+      if (picture.fixed || !path || picture.loading) continue;
+      if (Date.now() - picture.at < (busy ? 3000 : 10000)) continue;
+      // Load it out of sight first, so that the old one stays until then.
+      const url = `${hass.hassUrl?.(path) ?? path}&_=${Date.now()}`;
+      const image = new Image();
+      picture.loading = true;
+      const done = () => {
+        picture.loading = false;
+        picture.at = Date.now();
+      };
+      image.onload = () => {
+        picture.image.src = url;
+        done();
+      };
+      image.onerror = done;
+      image.src = url;
+    }
   }
 
   /** The heading and the line below it. */
@@ -1346,7 +1595,7 @@ class FppCard extends HTMLElement {
         : ["No controllers yet", "Add one under Settings > Devices & services."];
     }
     if (missing(player)) {
-      return ["Not reachable", "Check that the controller has power and is on the network."];
+      return ["Not reachable", "The controller is off, or not on the network."];
     }
     if (player.state === "off") {
       return ["FPP is not running", "Restart the FPP service on the controller's device page."];
@@ -1420,7 +1669,8 @@ class FppCard extends HTMLElement {
       new Intl.DateTimeFormat("en-CA", { timeZone, dateStyle: "short" }).format(value);
     if (day(date) === day(Date.now())) return "today";
     if (day(date) === day(Date.now() + DAY)) return "tomorrow";
-    const soon = date - Date.now() < 6 * DAY;
+    if (day(date) === day(Date.now() - DAY)) return "yesterday";
+    const soon = Math.abs(date - Date.now()) < 6 * DAY;
     return new Intl.DateTimeFormat(
       this._hass.locale.language,
       soon ? { timeZone, weekday: "long" } : { timeZone, month: "long", day: "numeric" },
@@ -1440,9 +1690,8 @@ class FppCard extends HTMLElement {
   }
 
   _updateControllers() {
-    const { _refs: refs, _config: config } = this;
-    refs.controllers.hidden = !config.controllers || !this._controllers.length;
-    if (refs.controllers.hidden) return;
+    const { _refs: refs } = this;
+    this._offer("controllers", this._controllers.length);
     const first = this._controllers.filter((controller) => controller === this._main);
     const others = this._controllers.filter((controller) => controller !== this._main);
     const items = [...first, ...others].map((controller) => {
@@ -1456,6 +1705,13 @@ class FppCard extends HTMLElement {
         refs.controllers.children.length !== items.length) {
       refs.controllers.replaceChildren(...items);
     }
+    const levels = this._controllers.map((controller) => this._problems(controller).level);
+    const bad = levels.filter(Boolean).length;
+    this._summarize(
+      "controllers",
+      bad ? `${bad} of ${levels.length} with problems` : levels.length > 1 ? `All ${levels.length} fine` : "Fine",
+      levels.includes("bad"),
+    );
   }
 
   /** One controller: a line that opens to its details and ports. */
@@ -1497,6 +1753,8 @@ class FppCard extends HTMLElement {
         el(
           "div",
           { className: "more" },
+          part("problemList", el("ul", { className: "problems" })),
+          part("fix", el("button", { hidden: true, onclick: () => this._restart(row) })),
           el(
             "dl",
             { className: "facts" },
@@ -1516,7 +1774,6 @@ class FppCard extends HTMLElement {
           ),
         ),
       ),
-      part("fix", el("button", { className: "fix", hidden: true, onclick: () => this._restart(row) })),
     );
     return row;
   }
@@ -1531,7 +1788,11 @@ class FppCard extends HTMLElement {
     setText(
       row.status,
       [
-        missing(status) ? "" : this._hass.formatEntityState(status),
+        missing(status) ? "Not reachable" : this._hass.formatEntityState(status),
+        // The show lists the problems. Without it, there is more inside.
+        problems.length && !missing(this._state(controller, "media_player.player"))
+          ? `${problems.length} ${problems.length === 1 ? "problem" : "problems"}`
+          : "",
         update ? "update available" : "",
       ].filter(Boolean).join(", "),
     );
@@ -1539,8 +1800,7 @@ class FppCard extends HTMLElement {
     const key = JSON.stringify(problems);
     if (key !== row.problems) {
       row.problems = key;
-      row.summary.querySelectorAll(".problem").forEach((node) => node.remove());
-      row.summary.append(...problems.map((text) => el("span", { className: "problem" }, text)));
+      row.problemList.replaceChildren(...problems.map((text) => el("li", {}, text)));
     }
     for (const name of ["cpu", "memory", "disk_used"]) {
       const state = this._state(controller, `sensor.${name}`);
@@ -1661,21 +1921,30 @@ class FppCard extends HTMLElement {
   // What runs on a controller and reaches visitors
 
   _updateServices() {
-    const { _refs: refs, _config: config } = this;
-    const rows = !config.services
-      ? []
-      : ["remote_falcon", "pulsemesh"].flatMap((kind) =>
-          this._controllers
-            .filter((controller) => this._state(controller, `binary_sensor.${kind}`))
-            .map((controller, _, all) => {
-              const key = `${kind} ${controller.id}`;
-              let row = this._services.get(key);
-              if (!row) this._services.set(key, (row = this._buildService(kind)));
-              this._updateService(row, controller, all.length > 1);
-              return row.item;
-            }),
-        );
-    setHidden(refs.services, !rows.length);
+    const { _refs: refs } = this;
+    const states = [];
+    const rows = ["remote_falcon", "pulsemesh"].flatMap((kind) =>
+      this._controllers
+        .filter((controller) => this._state(controller, `binary_sensor.${kind}`))
+        .map((controller, _, all) => {
+          const key = `${kind} ${controller.id}`;
+          let row = this._services.get(key);
+          if (!row) this._services.set(key, (row = this._buildService(kind)));
+          this._updateService(row, controller, all.length > 1);
+          states.push(this._state(controller, `binary_sensor.${kind}`).state);
+          return row.item;
+        }),
+    );
+    this._offer("plugins", rows.length);
+    const count = (state) => states.filter((value) => value === state).length;
+    this._summarize(
+      "plugins",
+      count("off")
+        ? `${count("off")} of ${rows.length} with problems`
+        : count("on") === rows.length
+          ? rows.length > 1 ? "All connected" : "Connected"
+          : "",
+    );
     if (rows.some((item, index) => refs.services.children[index] !== item) ||
         refs.services.children.length !== rows.length) {
       refs.services.replaceChildren(...rows);
@@ -1720,6 +1989,7 @@ class FppCard extends HTMLElement {
         el(
           "div",
           { className: "more" },
+          part("problemList", el("ul", { className: "problems" })),
           el(
             "dl",
             { className: "facts" },
@@ -1805,8 +2075,7 @@ class FppCard extends HTMLElement {
     const key = JSON.stringify(problems);
     if (key !== row.problems) {
       row.problems = key;
-      row.summary.querySelectorAll(".problem").forEach((node) => node.remove());
-      row.summary.append(...problems.map((text) => el("span", { className: "problem" }, text)));
+      row.problemList.replaceChildren(...problems.map((text) => el("li", {}, text)));
     }
     const { url = "" } = controller;
     setHidden(row.page, !/^https?:/.test(url));
@@ -1943,10 +2212,9 @@ class FppCard extends HTMLElement {
   }
 
   _updateTest() {
-    const { _refs: refs, _config: config, _hass: hass } = this;
+    const { _refs: refs, _hass: hass } = this;
     const testable = this._controllers.filter(({ ids }) => !missing(hass.states[ids["switch.test"]]));
-    refs.test.hidden = !config.test || !testable.length;
-    if (refs.test.hidden) return;
+    if (!this._offer("test", testable.length)) return;
     this._tested =
       testable.find(({ id }) => id === this._testId) ??
       testable.find((controller) => this._is(controller, "switch.test")) ??
@@ -1972,20 +2240,20 @@ class FppCard extends HTMLElement {
     setText(refs.testToggle, on ? "Stop test" : "Start test");
     refs.testToggle.classList.toggle("main", on);
     // Someone has to find the way to turn it off.
-    if (on && !this._wasTesting) refs.test.open = true;
+    if (on && !this._wasTesting) this._open("test", true, false);
+    this._summarize("test", on ? "Testing now" : "");
     this._wasTesting = on;
   }
 
   // Running commands
 
   _updateRun() {
-    const { _refs: refs, _config: config, _hass: hass } = this;
+    const { _refs: refs, _hass: hass } = this;
     const usable = this._controllers.filter(({ ids }) => {
       const player = hass.states[ids["media_player.player"]];
       return !missing(player) && player.state !== "off";
     });
-    setHidden(refs.run, !config.commands || !usable.length);
-    if (refs.run.hidden) return;
+    if (!this._offer("commands", usable.length)) return;
     const target =
       usable.find(({ id }) => id === this._runId) ??
       usable.find((controller) => controller === this._main) ??
@@ -1995,7 +2263,7 @@ class FppCard extends HTMLElement {
     if (target.id === this._runTarget?.id) return;
     this._runTarget = target;
     this._commands = undefined;
-    if (refs.run.open) this._loadCommands();
+    if (this._opened.commands) this._loadCommands();
   }
 
   _ask(type, data = {}) {
@@ -2199,7 +2467,7 @@ class FppCard extends HTMLElement {
     const { media_position: position, media_duration: duration } = player?.attributes ?? {};
     const active = player?.state === "playing" || player?.state === "paused";
     const testing = this._is(this._main, "switch.test");
-    this._updateCamera(active || this._controllers.some((item) => this._is(item, "switch.test")));
+    this._refreshPictures(active || this._controllers.some((item) => this._is(item, "switch.test")));
     const timed = active && !testing && duration > 0 && position !== undefined;
     refs.times.hidden = !timed;
     let progress = 0;
@@ -2279,6 +2547,96 @@ class FppCard extends HTMLElement {
   }
 }
 
+/** The settings of the card, in Home Assistant's own form. */
+class FppCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = config;
+    this._update();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._update();
+  }
+
+  _update() {
+    if (!this._config || !this._hass) return;
+    if (!this._form) {
+      const entities = (domain) => ({ entity: { multiple: true, filter: { domain } } });
+      const labels = {
+        ...PARTS,
+        entity: "Controller",
+        name: "Name",
+        blocks: "Blocks",
+        power: "Switches",
+        automations: "Automations",
+        cameras: "Cameras and pictures",
+        weather: "Weather",
+      };
+      const help = {
+        entity: "Pick the player. Leave empty to have it found for you",
+        blocks: "Drag them into the order you like. Blocks without anything to show stay away",
+        power: "For example the smart plugs of your power supplies, and lights that should be off during the show",
+        automations: "To turn them on and off, and see when they last ran",
+        weather: "Shows the weather now and during the show",
+      };
+      this._form = el("ha-form");
+      Object.assign(this._form, {
+        schema: [
+          {
+            name: "entity",
+            selector: { entity: { filter: { integration: PLATFORM, domain: "media_player" } } },
+          },
+          { name: "name", selector: { text: {} } },
+          {
+            name: "blocks",
+            selector: {
+              select: {
+                multiple: true,
+                reorder: true,
+                options: Object.entries(BLOCKS).map(([value, label]) => ({ value, label })),
+              },
+            },
+          },
+          { name: "power", selector: entities(["switch", "light", "input_boolean"]) },
+          { name: "automations", selector: entities("automation") },
+          { name: "cameras", selector: entities(["camera", "image"]) },
+          { name: "weather", selector: { entity: { filter: { domain: "weather" } } } },
+          {
+            type: "grid",
+            name: "",
+            schema: Object.keys(PARTS).map((name) => ({ name, selector: { boolean: {} } })),
+          },
+        ],
+        computeLabel: ({ name }) => labels[name],
+        computeHelper: ({ name }) => help[name],
+      });
+      this._form.addEventListener("value-changed", (event) => {
+        event.stopPropagation();
+        this._change(event.detail.value);
+      });
+      this.append(this._form);
+    }
+    this._form.hass = this._hass;
+    this._form.data = modernize(this._config);
+  }
+
+  /** Only keep what differs from the usual. */
+  _change(data) {
+    const usual = modernize({});
+    const config = Object.fromEntries(
+      Object.entries(data).filter(
+        ([name, value]) =>
+          value !== undefined && value !== "" && JSON.stringify(value) !== JSON.stringify(usual[name]),
+      ),
+    );
+    this._config = config;
+    this.dispatchEvent(
+      new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }),
+    );
+  }
+}
+
 window.customCards = window.customCards || [];
 if (!window.customCards.some((card) => card.type === "fpp-card")) {
   window.customCards.push({
@@ -2299,6 +2657,7 @@ if (!window.customCards.some((card) => card.type === "fpp-card")) {
 // Assistant's own element, and look the registry up again afterwards.
 customElements.whenDefined("home-assistant").then(() => {
   if (!window.customElements.get("fpp-card")) {
+    window.customElements.define("fpp-card-editor", FppCardEditor);
     window.customElements.define("fpp-card", FppCard);
   }
 });

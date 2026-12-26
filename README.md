@@ -95,46 +95,56 @@ A controller in remote mode follows its player. Its media player only offers the
 
 Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is not in the list after installing or updating, reload the page in your browser.
 
-- The string of lights shows how far the song is, and the pattern of a light test.
-- **Stop** asks whether to stop now, after this item, or after this loop.
-- **Up next** opens to the running playlist, in the order FPP shuffled it. Songs that visitors request through Remote Falcon only show once FPP plays them, unless you add an API token (see below).
-- Start a playlist or a single sequence, and choose whether it repeats. During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing.
-- **Next show** opens to the shows of the next seven days. While nothing plays, **Start early** starts the next one now, and it still ends when it was scheduled to.
-- Below it, you see whether everything is ready for the next show, and what is not. **Check now** looks right away.
-- Your command presets are buttons, except those that FPP runs by itself, such as *FPPD_STARTED*.
-- Each controller is listed with its highest temperature, lowest voltage and total current. Tripped fuses, warnings and remotes that do not play along are spelled out below it, and there is a restart button when FPP needs one.
-- **Open FPP** next to a controller opens its own page in a new tab.
-- Open a controller for its processor, memory and storage use. On boards that measure it, you also see the current of each port, with a switch for its power. FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. Switching a port with a tripped fuse on resets the fuse.
-- **Remote Falcon** and **PulseMesh** are listed below the controllers, if their plugins are installed. Problems are spelled out. Open Remote Falcon to allow or stop requests, clear them, or restart the listener.
-- Under **Test lights**, the arrows walk along the ports and models, which is handy outside with a phone.
+The card is made of blocks. Each has a title that opens and closes it, with a short summary next to it, and your browser remembers which ones you closed.
+
+- **Show and problems** is always on top. It has the song, the string of lights that shows how far it is, and everything that is wrong: tripped fuses, warnings, remotes that do not play along, and lost connections. Select a problem to go to its controller.
+  - **Up next** opens to the running playlist, in the order FPP shuffled it. Songs that visitors request through Remote Falcon only show once FPP plays them, unless you add an API token (see below).
+  - **Next show** opens to the shows of the next seven days. While nothing plays, **Start early** starts the next one now, and it still ends when it was scheduled to.
+  - You see whether everything is ready for the next show, and what is not. **Check now** looks right away.
+- **Play** starts a playlist or a single sequence, and you choose whether it repeats. **Stop** asks whether to stop now, after this item, or after this loop. During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing. Volume, brightness and your command presets are here too, except the presets that FPP runs by itself, such as *FPPD_STARTED*.
+- **Switches** are the switches and lights you choose, such as those of your power supplies.
+- **Automations** are the ones you choose. Turn them on or off, and see when they last ran.
+- **Cameras** shows as many cameras and image entities as you like. The pictures are new every 10 seconds, or every 3 seconds while lights are on. Select one for the live view.
+- **Controllers** lists each one with its highest temperature, lowest voltage and total current. **Open FPP** opens its own page in a new tab. Open a controller for its problems, a restart button when FPP needs one, and its processor, memory and storage use. On boards that measure it, you also see the current of each port, with a switch for its power. FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. Switching a port with a tripped fuse on resets the fuse.
+- **Plugins** has Remote Falcon and PulseMesh, if they are installed. Open Remote Falcon to allow or stop requests, clear them, or restart the listener.
+- **Test lights** has arrows that walk along the ports and models, which is handy outside with a phone.
 - **Run command** has all commands of a controller, also those of its plugins, with a form for each. It shows what FPP answers. The only exceptions are commands made of other commands, such as *If*.
 
 ![An opened controller with its ports, a light test, and the form of a command](docs/sections.png)
 
-The card uses up to four columns when it has the room. In a dashboard with sections, edit the section and make it wider: a card in a section of two columns gets two columns itself. On a phone, everything stays below each other.
+The blocks fill up to four columns when the card has the room. In a dashboard with sections, edit the section and make it wider: a card in a section of two columns gets two columns itself. On a phone, everything stays below each other.
 
-In the card's settings, you can also add things from elsewhere in Home Assistant: the switches of your power supplies, a camera, and the weather. With hourly forecasts, it tells the chance of rain or snow and the wind during the show. The camera shows a new picture every 10 seconds, or every 3 seconds while lights are on. Select it for the live view.
+In the card's settings, choose the switches, automations and cameras, and drag the blocks into the order you like or take some out. You can also add the card more than once, each with other blocks, to put them anywhere on your dashboard. With a weather entity, the card tells the weather, and with hourly forecasts also the chance of rain or snow and the wind during the show.
 
-You can hide the parts you do not need there too. In YAML, everything is optional:
+In YAML, everything is optional:
 
 ```yaml
 type: custom:fpp-card
 entity: media_player.fpp  # the player; found by itself when left out
 name: Christmas lights
+blocks:  # in this order; all of them when left out
+  - show
+  - play
+  - switches
+  - automations
+  - cameras
+  - controllers
+  - plugins
+  - test
+  - commands
+power:  # switches and lights
+  - switch.porch_lights
+automations:
+  - automation.turn_on_the_power_supplies
+cameras:  # also image entities, or an address such as /local/yard.jpg
+  - camera.front_yard
+weather: weather.home
 queue: true  # up next
 schedule: true  # next show
 check: true  # whether everything is ready for it
 playlists: true  # start playlists and sequences
 presets: true
 levels: true  # volume and brightness
-controllers: true
-services: true  # Remote Falcon and PulseMesh
-test: true
-commands: true
-power:
-  - switch.porch_lights
-weather: weather.home
-camera: camera.front_yard
 ```
 
 ## Check before the show
