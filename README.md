@@ -137,6 +137,8 @@ camera: camera.front_yard
 
 ## Check before the show
 
+![The check before the show, and Remote Falcon with waiting requests](docs/ready.png)
+
 Before each scheduled show, the integration checks:
 
 - Every controller can be reached and runs FPP: the player and the remotes that Home Assistant knows.
@@ -279,7 +281,7 @@ actions:
 ## Good to know
 
 - FPP's scheduler keeps running. If it is in a scheduled period, it can start a playlist again after you stop one.
-- Song titles and artists come from the media file's tags, and need MQTT. Without it, you see the file name.
+- Turn your controllers off as you like. Home Assistant finds them again within a minute or two after they start.
 
 ## Problems?
 
