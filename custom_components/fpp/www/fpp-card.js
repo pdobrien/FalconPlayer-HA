@@ -327,8 +327,9 @@ const STYLE = `
   button.tile[aria-checked="true"] { background: color-mix(in srgb, var(--primary-color) 20%, transparent); }
   button.tile[aria-checked="true"] ha-icon { color: var(--primary-color); }
   .automations { list-style: none; margin: 0; padding: 0; }
-  .automations li { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center;
-    min-height: 48px; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
+  .automations li { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center;
+    min-height: 48px; padding: 3px 0; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; text-wrap: pretty; }
+  .automations .run { min-width: 84px; min-height: 40px; padding: 0 12px; font-size: 14px; }
   .automations small { display: block; font-size: 13px; color: var(--secondary-text-color); }
   .cameras { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
   .top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
@@ -1456,20 +1457,22 @@ class FppCard extends HTMLElement {
         const row = { id, name: el("div"), status: el("small") };
         row.control = toggle(id, () => {
           const enabled = row.control.getAttribute("aria-checked") === "true";
-          this._call("automation", enabled ? "turn_off" : "turn_on", id);
+          // It would also stop what it is doing, and leave some of the outlets on.
+          this._call("automation", enabled ? "turn_off" : "turn_on", id, enabled ? { stop_actions: false } : {});
         });
-        row.item = el("li", {}, row.control, el("div", {}, row.name, row.status));
+        row.run = el("button", { className: "run", type: "button", onclick: () => this._runAutomation(row) });
+        row.item = el("li", {}, row.control, el("div", {}, row.name, row.status), row.run);
         return row;
       });
       refs.automations.replaceChildren(...this._automationRows.map(({ item }) => item));
     }
     let enabled = 0;
-    for (const { id, name, status, control } of this._automationRows) {
+    for (const { id, name, status, control, run, asked } of this._automationRows) {
       const state = hass.states[id];
       const on = state?.state === "on";
       enabled += on;
       const label = state?.attributes.friendly_name ?? id;
-      const { last_triggered: last, current } = state?.attributes ?? {};
+      const { last_triggered: last, current = 0, max = 1 } = state?.attributes ?? {};
       setText(name, label);
       setText(
         status,
@@ -1477,13 +1480,31 @@ class FppCard extends HTMLElement {
           ? "Not available"
           : current > 0
             ? "Running now"
-            : `${on ? "Enabled" : "Disabled"}, ${last ? `last ran ${this._when(new Date(last))}` : "never ran"}`,
+            : `${on ? "Enabled" : "Disabled"}, ${last ? `ran ${this._when(new Date(last))}` : "never ran"}`,
       );
       control.setAttribute("aria-label", `Enable ${label}`);
       control.setAttribute("aria-checked", String(on));
       control.disabled = missing(state);
+      setText(run, asked ? "Run anyway?" : "Run now");
+      run.setAttribute("aria-label", `${run.textContent} ${label}`);
+      run.classList.toggle("main", Boolean(asked));
+      run.disabled = missing(state) || current >= max;
     }
     this._summarize("automations", `${enabled} of ${config.automations.length} enabled`);
+  }
+
+  /** Run it, also when it is disabled. One may turn off the power, so ask again during a show. */
+  _runAutomation(row) {
+    clearTimeout(row.timer);
+    const player = this._hass.states[this._entity];
+    row.asked = !row.asked && ["playing", "paused"].includes(player?.state);
+    if (row.asked) {
+      row.timer = setTimeout(() => {
+        row.asked = false;
+        this._updateAutomations();
+      }, 6000);
+    } else this._call("automation", "trigger", row.id);
+    this._updateAutomations();
   }
 
   /** Cameras and image entities, or the address of a picture. */
