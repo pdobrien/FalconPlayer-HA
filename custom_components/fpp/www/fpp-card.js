@@ -286,10 +286,11 @@ const STYLE = `
     background: var(--success-color, #2fa84f); }
   .lamp.warn { background: var(--warning-color, #f5a623); }
   .lamp.bad { background: var(--error-color, #e5383b); }
-  .controllers .what { font-size: 15px; color: var(--primary-text-color); }
+  .controllers .what { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline;
+    font-size: 15px; color: var(--primary-text-color); }
   .controllers .what b { font-weight: 400; }
-  .controllers .what span { color: var(--secondary-text-color); margin-left: 8px; font-size: 14px; }
-  .controllers .what a { display: inline-block; margin: -8px 0 -8px 2px; padding: 8px 6px; font-size: 14px;
+  .controllers .what span { color: var(--secondary-text-color); font-size: 14px; }
+  .controllers .what a { margin: -6px 0; padding: 6px 0; font-size: 14px;
     color: var(--primary-color); }
   .controllers .what a:focus-visible { outline: 2px solid var(--primary-color); border-radius: 6px; }
   .controllers .problem { grid-column: 2 / -1; font-size: 14px; color: var(--primary-text-color); }
@@ -1305,7 +1306,6 @@ class FppCard extends HTMLElement {
               { className: "what" },
               part("name", el("b")),
               part("status", el("span")),
-              " ",
               part(
                 "page",
                 el(

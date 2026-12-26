@@ -1,13 +1,15 @@
 # FalconPlayer-HA: Falcon Player (FPP) for Home Assistant
 
-Monitor and control your [Falcon Player](https://github.com/FalconChristmas/fpp) light show from Home Assistant. Add as many controllers as you have, whether they are players or remotes.
+Run your [Falcon Player](https://github.com/FalconChristmas/fpp) light show from Home Assistant. Start playlists, see what plays next, test your lights, and see at a glance when a controller has a problem. Add as many controllers as you have, whether they are players or remotes.
 
-- **Set up from the UI.** Controllers are discovered on your network, and each one also finds the others it knows through MultiSync.
-- **Always current.** Status is polled locally. If FPP and Home Assistant share an MQTT broker, changes also show up almost at once.
-- **Full control.** Start, stop, pause and skip playlists, set the volume, press your command presets, or run any FPP command from an automation.
-- **Light testing.** Test all lights, one port or one model, from the device page or an automation.
-- **A dashboard card.** It comes with the integration, with nothing else to install.
-- **Health at a glance.** Warnings, temperatures, voltages, port fuses and current, storage, and whether FPP needs a restart or an update.
+![The dashboard card during a show, on a computer and on a phone](docs/card.png)
+
+- **A dashboard card that comes with it.** The song and its progress, what is up next, the schedule, volume and brightness, and the health of every controller. There is nothing else to install.
+- **Full control.** Start playlists or single sequences, repeat, pause, skip, or stop after the current song. Press your command presets, or run any FPP command with a form that lists the choices.
+- **Light testing.** Test all lights, one port or one model, and step through them with your phone outside.
+- **Problems you would miss from inside.** Tripped fuses, remotes that do not play along, FPP's own warnings, and pending restarts and updates, next to the temperature and voltage of each controller.
+- **Made for automations.** The same values are entities, the schedule is a calendar, and there are actions for playlists, tests and commands.
+- **Easy to set up.** Controllers are discovered on your network, and each one also finds the others it knows through MultiSync. Everything stays local. If FPP and Home Assistant share an MQTT broker, changes show up almost at once.
 
 This is an unofficial community project. It is not made or endorsed by the Falcon Player team.
 
@@ -84,8 +86,6 @@ A controller in remote mode follows its player. Its media player only offers the
 
 ## Dashboard card
 
-![The card on a dashboard and on a phone, in a light and a dark theme](docs/card.png)
-
 Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is not in the list after installing or updating, reload the page in your browser.
 
 - The string of lights shows how far the song is, and the pattern of a light test.
@@ -99,6 +99,8 @@ Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is no
 - Open a controller for its processor, memory and storage use. On boards that measure it, you also see the current of each port, with a switch for its power. FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. Switching a port with a tripped fuse on resets the fuse.
 - Under **Test lights**, the arrows walk along the ports and models, which is handy outside with a phone.
 - **Run command** has all commands of a controller, also those of its plugins, with a form for each. It shows what FPP answers. The only exceptions are commands made of other commands, such as *If*.
+
+![An opened controller with its ports, a light test, and the form of a command](docs/sections.png)
 
 In the card's settings, you can also add things from elsewhere in Home Assistant: the switches of your power supplies, a camera, and the weather. With hourly forecasts, it tells the chance of rain or snow and the wind during the show. The camera shows a new picture every 10 seconds, or every 3 seconds while lights are on. Select it for the live view.
 
