@@ -10,14 +10,14 @@ from homeassistant.core import Event, HomeAssistant
 from homeassistant.util import dt as dt_util
 import pytest
 
-from custom_components.fpp import check
+from custom_components.fpp import api, check
 from custom_components.fpp.check import DATA_CHECKS, ShowChecks
 from custom_components.fpp.const import EVENT_SHOW_CHECK
 
 from .conftest import add
 from .fake_fpp import FakeFpp
 from .harness import async_fire_time_changed
-from .test_plugins import listener, phone  # noqa: F401
+from .test_plugins import connector2, listener, phone  # noqa: F401
 
 CHECK = "sensor.fpp_show_check"
 # What the check waits for
@@ -198,6 +198,23 @@ async def test_problems(
         "The playlist Jukebox does not exist",
         "Garage does not have Wizards",
     ]
+
+
+async def test_songs_not_on_phones_yet(
+    hass: HomeAssistant, fpp: FakeFpp, monkeypatch: pytest.MonkeyPatch, told
+) -> None:
+    """The show can start, but its listeners would miss a song."""
+    monkeypatch.setattr(api, "PULSEMESH_PORT", fpp.port)
+    fpp.plugins = ["fpp-PulseMesh"]
+    fpp.pulsemesh = connector2(
+        readiness=[{"media_name": "Wizards.mp3", "state": "not_ready"}]
+    )
+    await add(hass, fpp)
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.fpp_check_show_now"}, blocking=True
+    )
+    assert told[0]["problems"] == []
+    assert "PulseMesh cannot play these yet: Wizards" in told[0]["notes"]
 
 
 async def test_schedule_turned_off(

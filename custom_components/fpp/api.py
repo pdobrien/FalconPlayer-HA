@@ -717,18 +717,34 @@ class FppClient:
             data = _dict(json.loads(text)) if status == HTTPStatus.OK else {}
         except ValueError:
             data = {}
-        # The error must not hold the answer, which has the connector's token.
+        # The error must not hold the answer. Version 1 of the connector puts its
+        # token in it, and version 2 the email address of the account.
         if not data:
             raise FppResponseError(f"HTTP {status} without a usable status")
+
+        def pick(value: Any, *keys: str) -> dict[str, Any]:
+            return {key: item for key, item in _dict(value).items() if key in keys}
+
+        def pick_all(value: Any, *keys: str) -> list[dict[str, Any]]:
+            items = value if isinstance(value, list) else []
+            return [pick(item, *keys) for item in items]
+
         return {
-            key: data.get(key)
-            for key in (
-                "connected",
-                "message",
-                "fileStatus",
-                "connectorVersion",
-                "playerStatus",
-            )
+            **pick(data, "connected", "message", "fileStatus", "connectorVersion"),
+            # Version 2 has another name for this.
+            "checks": pick_all(
+                _dict(data.get("player_status") or data.get("playerStatus")).get(
+                    "checks"
+                ),
+                "key",
+                "state",
+            ),
+            "session": pick(
+                data.get("session"), "state", "disconnect_reason", "unlinked"
+            ),
+            "clock": pick(data.get("clock"), "lock_state"),
+            "readiness": pick_all(data.get("readiness"), "media_name", "state"),
+            "media_problems": pick_all(data.get("media_problems"), "file_name", "path"),
         }
 
     async def get_playlist_sizes(self) -> dict[str, int]:

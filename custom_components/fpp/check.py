@@ -508,6 +508,11 @@ class ShowChecks:
             else:
                 notes.append("The schedule is turned off in FPP")
         problems += service_problems(player)
+        mesh = player.runtime_data.plugins.data.pulsemesh
+        if mesh and mesh.songs_not_ready:
+            notes.append(
+                f"PulseMesh cannot play these yet: {_list(mesh.songs_not_ready)}"
+            )
         if not content_ok:
             missing = await self._async_check_files(player, show, there)
             problems += missing

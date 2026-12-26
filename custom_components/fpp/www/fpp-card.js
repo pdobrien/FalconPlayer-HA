@@ -66,6 +66,7 @@ function modernize({ camera, controllers, services, test, commands, ...config })
     cameras: list(config.cameras ?? camera),
   };
 }
+const PULSEMESH_STATS = "https://pulsemesh.io/dashboard";
 const DAY = 864e5;
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -399,6 +400,7 @@ const STYLE = `
   .ports .head { min-height: 26px; font-size: 13px; color: var(--secondary-text-color); }
   .ports .head span:last-child { text-align: center; }
   .more .note { margin: 0; font-size: 14px; line-height: 1.4; color: var(--secondary-text-color); }
+  .more .note a { color: var(--primary-color); }
   .ports .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ports .where span { color: var(--secondary-text-color); margin-left: 6px; }
   .ports .amps { font-variant-numeric: tabular-nums; }
@@ -1995,7 +1997,7 @@ class FppCard extends HTMLElement {
             { className: "facts" },
             ...(falcon
               ? [fact("today", "Played today"), fact("playlist", "Playlist")]
-              : [fact("files", "Song files")]),
+              : [fact("files", "Songs ready")]),
             fact("version", "Version"),
           ),
           ...(falcon
@@ -2047,7 +2049,15 @@ class FppCard extends HTMLElement {
                 ),
                 part("said", el("p", { className: "note", role: "status" })),
               ]
-            : []),
+            : [
+                part("waiting", el("p", { className: "note" })),
+                el(
+                  "p",
+                  { className: "note" },
+                  el("a", { href: PULSEMESH_STATS, target: "_blank", rel: "noreferrer" }, "See who is listening"),
+                  " on pulsemesh.io",
+                ),
+              ]),
         ),
       ),
     );
@@ -2058,7 +2068,7 @@ class FppCard extends HTMLElement {
     Object.assign(row, { controller, several });
     const falcon = row.kind === "remote_falcon";
     const state = this._state(controller, `binary_sensor.${row.kind}`);
-    const { problems = [], mode, playlist, files, version } = state.attributes;
+    const { problems = [], mode, playlist, files, songs: total, songs_not_ready: later = [], version } = state.attributes;
     const allow = falcon ? this._state(controller, "switch.viewer_control") : undefined;
     const status = {
       on: ["", "Connected"],
@@ -2089,7 +2099,15 @@ class FppCard extends HTMLElement {
     };
     show("version", version);
     if (!falcon) {
-      show("files", files && files[0].toUpperCase() + files.slice(1));
+      // Version 1 of the connector only tells about all songs together.
+      show("files", total ? `${Math.max(0, total - later.length)} of ${total}` : files && files[0].toUpperCase() + files.slice(1));
+      setHidden(row.waiting, !later.length);
+      setText(
+        row.waiting,
+        later.length > 3
+          ? `Phones cannot play ${later.length} songs yet.`
+          : `Phones cannot play these yet: ${later.join(", ")}`,
+      );
       return;
     }
 

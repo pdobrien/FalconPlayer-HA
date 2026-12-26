@@ -46,6 +46,16 @@ MULTISYNC_PROBLEMS = {
     "restart_pending": "Restart FPP to turn on MultiSync, which PulseMesh needs",
     "remote_mode": "PulseMesh has to run on the player, not on a remote",
 }
+# Why PulseMesh turns a connector away
+REFUSALS = {
+    "cloud_player_display": "The display is set to a Cloud Player on pulsemesh.io",
+    "not_designated_connector": "The display follows another player on pulsemesh.io",
+    "not_paired_to_display": "The player is no longer paired with the display",
+    "display_archived": "The display is archived on pulsemesh.io",
+    "display_not_found": "PulseMesh cannot find the display",
+    "role_mismatch": "PulseMesh wants the player to be paired again",
+    "entitlement_denied": "The PulseMesh plan or display settings do not allow this",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +85,9 @@ class PulseMesh:
     problems: tuple[str, ...] = ()
     files: str | None = None
     version: str | None = None
+    # Since version 2: how many songs it has, and which ones phones cannot play yet
+    songs: int | None = None
+    songs_not_ready: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,22 +151,49 @@ def parse_remote_falcon(data: dict[str, Any]) -> RemoteFalcon:
     )
 
 
+def _refusal(reason: str) -> str:
+    if reason.startswith(("takeover", "superseded")):
+        return "Another connector took over the display"
+    return REFUSALS.get(reason, f"PulseMesh refused the connection: {reason}")
+
+
 def parse_pulsemesh(data: dict[str, Any]) -> PulseMesh | None:
-    """Judge the Connector's report. It also holds a secret, so pick with care."""
+    """Judge the Connector's report, of version 1 or 2, like its own page does."""
     if not isinstance(data.get("connected"), bool):
         return None  # not a report that this version understands
-    problems = [
+    session = _dict(data.get("session"))
+    reason = _text(session.get("disconnect_reason"))
+    problems = []
+    if session.get("unlinked") is True:
+        problems.append("The player is not linked to a display on pulsemesh.io")
+    elif reason and (session.get("state") == "backing_off" or not data["connected"]):
+        problems.append(_refusal(reason))
+    elif not data["connected"]:
+        problems.append(_text(data.get("message")) or "Not connected to PulseMesh")
+    elif _dict(data.get("clock")).get("lock_state") == "lost":
+        problems.append("PulseMesh lost the clock that keeps phones in step")
+    problems += [
         MULTISYNC_PROBLEMS[state]
-        for check in _dict(data.get("playerStatus")).get("checks") or []
-        if _dict(check).get("key") == "fpp.multisync"
+        for check in data.get("checks") or []
+        if check.get("key") == "fpp.multisync"
         and (state := check.get("state")) in MULTISYNC_PROBLEMS
     ]
-    if not data["connected"]:
-        problems.insert(0, _text(data.get("message")) or "Not connected to PulseMesh")
+    songs = data.get("readiness") or []
+    # Songs that are being uploaded or converted, and files it could not read
+    waiting = [
+        _text(song.get("media_name")) for song in songs if song.get("state") != "ready"
+    ] + [
+        _text(file.get("file_name")) or _text(file.get("path"))
+        for file in data.get("media_problems") or []
+    ]
     return PulseMesh(
         problems=tuple(problems),
         files=_text(data.get("fileStatus")),
         version=_text(data.get("connectorVersion")),
+        songs=len(songs) + len(data.get("media_problems") or []) or None,
+        songs_not_ready=tuple(
+            dict.fromkeys(name.rpartition(".")[0] or name for name in waiting if name)
+        ),
     )
 
 

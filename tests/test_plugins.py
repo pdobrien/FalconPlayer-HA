@@ -72,6 +72,28 @@ def connector(**more: Any) -> dict[str, Any]:
     }
 
 
+def connector2(**more: Any) -> dict[str, Any]:
+    """What version 2 reports, with the account's details."""
+    song = {"media_id": "id", "media_name": "Snow - Dean.mp3", "state": "ready"}
+    return {
+        "connected": True,
+        "fileStatus": "ready",
+        "connectorVersion": "2.2.1",
+        "clock": {"lock_state": "locked"},
+        "player_status": {"checks": [{"key": "fpp.multisync", "state": "on"}]},
+        "session": {
+            "state": "active",
+            "unlinked": False,
+            "owner_email": "owner@example.com",
+            "display_id": "the-display",
+        },
+        "readiness": [song, {**song, "media_name": "Deck.mp3"}],
+        "media_problems": [],
+        "uploads": [],
+        **more,
+    }
+
+
 def request(name: str, position: int, **more: Any) -> dict[str, Any]:
     return {
         "sequence": {"name": name, "displayName": f"{name}!", "artist": "Band"},
@@ -215,6 +237,63 @@ async def test_pulsemesh_problems(
     monkeypatch.setattr(api, "PULSEMESH_PORT", 1)
     await update(hass, entry, 2)
     assert problems(hass, MESH) == ["The Connector is not running"]
+
+
+async def test_pulsemesh_2(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    """Version 2 of the connector has another report."""
+    fpp.pulsemesh = connector2()
+    entry = await add(hass, fpp)
+    found = hass.states.get(MESH)
+    assert found.state == "on"
+    assert found.attributes["version"] == "2.2.1"
+    assert (found.attributes["songs"], found.attributes["songs_not_ready"]) == (2, [])
+    # The email address and the IDs stay where they are.
+    read = str(await entry.runtime_data.client.get_pulsemesh())
+    assert "owner" not in read
+    assert "the-display" not in read
+
+    waiting = {"connected": False, "session": {"state": "backing_off"}}
+    for change, expected in (
+        (waiting, "Not connected to PulseMesh"),
+        ({"clock": {"lock_state": "lost"}}, "PulseMesh lost the clock"),
+        (
+            {"session": {"state": "active", "unlinked": True}},
+            "The player is not linked",
+        ),
+        (
+            {"player_status": {"checks": [{"key": "fpp.multisync", "state": "off"}]}},
+            "MultiSync is off in FPP",
+        ),
+        *(
+            ({"session": {"state": "backing_off", "disconnect_reason": reason}}, text)
+            for reason, text in (
+                ("display_archived", "The display is archived"),
+                ("takeover_by_other", "Another connector took over"),
+                ("new_reason", "PulseMesh refused the connection: new_reason"),
+            )
+        ),
+    ):
+        fpp.pulsemesh = connector2(**change)
+        await update(hass, entry, 2)
+        assert state(hass, MESH) == "off"
+        assert len(problems(hass, MESH)) == 1
+        assert problems(hass, MESH)[0].startswith(expected)
+
+    # Songs that are still being uploaded are no reason for an alarm.
+    fpp.pulsemesh = connector2(
+        readiness=[
+            {"media_name": "Snow - Dean.mp3", "state": "ready"},
+            {"media_name": "Deck.mp3", "state": "not_ready"},
+        ],
+        media_problems=[{"file_name": "Broken.mp3", "error": "?"}],
+        clock=None,
+        session="?",
+    )
+    await update(hass, entry, 2)
+    assert state(hass, MESH) == "on"
+    waiting = hass.states.get(MESH).attributes["songs_not_ready"]
+    assert waiting == ["Deck", "Broken"]
+    assert hass.states.get(MESH).attributes["songs"] == 3
 
 
 async def test_queued(hass: HomeAssistant, fpp: FakeFpp) -> None:

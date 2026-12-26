@@ -400,5 +400,7 @@ class FppPulseMesh(FppEntity[FppPluginCoordinator], BinarySensorEntity):
         return {
             "problems": list(report.problems) if report else [],
             "files": report.files if report else None,
+            "songs": report.songs if report else None,
+            "songs_not_ready": list(report.songs_not_ready) if report else [],
             "version": report.version if report else None,
         }

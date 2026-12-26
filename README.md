@@ -172,7 +172,7 @@ FPP's own warnings, a weak power supply and a needed restart are mentioned, but 
 If your player has the plugin of [Remote Falcon](https://remotefalcon.com) or [PulseMesh](https://pulsemesh.io), there is nothing to set up. The integration finds it within five minutes and watches:
 
 - **Remote Falcon:** whether the plugin's listener runs, reaches Remote Falcon and can ask for requests, and whether FPP accepted the last song. This needs a version of the plugin with a status page.
-- **PulseMesh:** whether the Connector runs and is connected, and whether MultiSync, which it needs, is on.
+- **PulseMesh:** whether the Connector runs and is connected, and whether MultiSync, which it needs, is on. With version 2 of the Connector, you also see why PulseMesh refuses a connection, whether phones can stay in step, and which songs they cannot play yet. How many people are listening is only on [pulsemesh.io](https://pulsemesh.io/dashboard), because PulseMesh has no way for other programs to ask.
 
 A problem is reported when it is still there at the next check, 10 seconds later during a show and 30 seconds later the rest of the time.
 
