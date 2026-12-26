@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, replace
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 import json
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
@@ -23,6 +25,7 @@ from .const import (
     PLUGIN_PULSEMESH,
     PLUGIN_REMOTE_FALCON,
     REMOTE_FALCON_URL,
+    STATE_PLAYING,
 )
 
 if TYPE_CHECKING:
@@ -40,6 +43,8 @@ LISTENER_SILENT = 90
 CONFIRM_DELAY = 5
 # A song that went wrong says something about the connection for this long.
 RECENT = 15 * 60
+# After a song change, the plugin can take a while to tell Remote Falcon.
+WRONG_SONG_AFTER = timedelta(minutes=1)
 
 MULTISYNC_PROBLEMS = {
     "off": "MultiSync is off in FPP, so PulseMesh cannot follow the show",
@@ -310,7 +315,8 @@ class RemoteFalconSong:
     sequence: str
     title: str
     artist: str | None = None
-    # Added by the owner, not by a visitor
+    image: str | None = None
+    # Added by the owner or by Remote Falcon itself, not by a visitor
     by_owner: bool = False
     votes: int | None = None
 
@@ -323,6 +329,22 @@ class RemoteFalconShow:
     voting: bool = False
     requests: tuple[RemoteFalconSong, ...] = ()
     votes: tuple[RemoteFalconSong, ...] = ()
+    # How many requests can wait, if there is a limit, and whether it is reached
+    limit: int | None = None
+    full: bool = False
+    # What visitors can choose from, and what takes a break after it played
+    offered: int = 0
+    resting: tuple[str, ...] = ()
+    # What the viewer page says is playing
+    playing: str | None = None
+    # What visitors see that is not right
+    problems: tuple[str, ...] = ()
+    # Every song by the name of its sequence, in lower case
+    songs: dict[str, RemoteFalconSong] = field(default_factory=dict)
+
+    def find(self, name: str | None) -> RemoteFalconSong | None:
+        """Return a song by the name of its sequence or media file."""
+        return self.songs.get(PurePosixPath(name).stem.casefold()) if name else None
 
 
 def _song(item: dict[str, Any], **more: Any) -> RemoteFalconSong | None:
@@ -333,7 +355,39 @@ def _song(item: dict[str, Any], **more: Any) -> RemoteFalconSong | None:
         name.removesuffix(".fseq"),
         _text(sequence.get("displayName")) or name,
         _text(sequence.get("artist")),
+        _image(sequence.get("imageUrl")),
         **more,
+    )
+
+
+def _image(value: Any) -> str | None:
+    url = _text(value)
+    return url if url and url.lower().startswith(("https://", "http://")) else None
+
+
+def _is_automatic(request: dict[str, Any]) -> bool:
+    """Return whether Remote Falcon itself added it, such as an announcement.
+
+    Where a visitor's address would be, those have a word in capitals or nothing.
+    """
+    if request.get("ownerRequested") or "viewerRequested" not in request:
+        return False
+    visitor = request["viewerRequested"]
+    return visitor is None or (
+        isinstance(visitor, str)
+        and visitor.replace("_", "").isalpha()
+        and visitor.isupper()
+    )
+
+
+def _is_offered(sequence: dict[str, Any]) -> bool:
+    """Return whether the viewer page lists a song."""
+    index = sequence.get("index")
+    return (
+        bool(sequence.get("visible"))
+        and sequence.get("active") is not False
+        and isinstance(index, int)
+        and index >= 0
     )
 
 
@@ -351,19 +405,53 @@ def parse_show(data: dict[str, Any]) -> RemoteFalconShow:
     votes = sorted(
         map(_dict, data.get("votes") or []), key=lambda item: -_time(item.get("votes"))
     )
+    resting_groups = {
+        _text(group.get("name"))
+        for group in map(_dict, data.get("sequenceGroups") or [])
+        if _time(group.get("visibilityCount")) > 0
+    }
+    songs, resting, offered = {}, [], 0
+    for sequence in map(_dict, data.get("sequences") or []):
+        if not (song := _song({"sequence": sequence})):
+            continue
+        songs[song.sequence.casefold()] = song
+        if _is_offered(sequence):
+            offered += 1
+            # The songs of a group take a break together.
+            group = _text(sequence.get("group"))
+            if (
+                group in resting_groups
+                if group
+                else _time(sequence.get("visibilityCount")) > 0
+            ):
+                resting.append(song.title)
+    limit = _time(preferences.get("jukeboxDepth")) or None
+    waiting = sum(not _is_automatic(item) for item in requests)
     return RemoteFalconShow(
         viewer_control=bool(preferences.get("viewerControlEnabled")),
         voting=preferences.get("viewerControlMode") == "VOTING",
         requests=tuple(
             song
             for item in requests
-            if (song := _song(item, by_owner=bool(item.get("ownerRequested"))))
+            if (
+                song := _song(
+                    item,
+                    by_owner=bool(item.get("ownerRequested")) or _is_automatic(item),
+                )
+            )
         ),
         votes=tuple(
             song
             for item in votes
             if (song := _song(item, votes=_time(item.get("votes"))))
         ),
+        limit=limit,
+        full=limit is not None and waiting >= limit,
+        offered=offered,
+        resting=tuple(resting),
+        # Old answers do not have it. An empty one means that nothing plays.
+        playing=str(data["playingNow"] or "").strip() if "playingNow" in data else None,
+        songs=songs,
     )
 
 
@@ -424,21 +512,69 @@ class RemoteFalconCoordinator(DataUpdateCoordinator[RemoteFalconShow]):
         self._token = token
         self._secret = secret
         self._status = status
+        self._wrong_since: datetime | None = None
+
+    @property
+    def problems(self) -> tuple[str, ...]:
+        """Return what visitors see that is not right."""
+        return self.data.problems if self.data and self.last_update_success else ()
+
+    def _compare(self, show: RemoteFalconShow) -> RemoteFalconShow:
+        """Compare the viewer page with what FPP really plays."""
+        status = self._status.data
+        # The plugin tells the same: the sequence, or else the media file.
+        name = PurePosixPath(status.sequence or status.song or "").stem
+        if (
+            not self._status.last_update_success
+            or status.state != STATE_PLAYING
+            or not name
+            or show.playing is None
+            or show.playing.casefold() == name.casefold()
+        ):
+            self._wrong_since = None
+            return show
+        now = datetime.now(UTC)
+        self._wrong_since = self._wrong_since or now
+        if now - self._wrong_since < WRONG_SONG_AFTER:
+            return show
+        # Without the names, because they change with every song.
+        return replace(
+            show,
+            problems=(
+                "The viewer page shows the wrong song"
+                if show.playing
+                else "The viewer page says that nothing is playing",
+            ),
+        )
 
     async def _async_update_data(self) -> RemoteFalconShow:
         active = self._status.data.state in ACTIVE_STATES
         self.update_interval = SHOW_INTERVALS[0 if active else 1]
         try:
-            return await async_get_show(self._session, self._token, self._secret)
+            show = await async_get_show(self._session, self._token, self._secret)
         except RemoteFalconError as err:
+            self._wrong_since = None
             raise UpdateFailed(
                 translation_domain=DOMAIN,
                 translation_key="remote_falcon_failed",
                 translation_placeholders={"error": str(err)},
             ) from err
+        return self._compare(show)
 
 
 @callback
+def describe(
+    entry: FppConfigEntry, sequence: str, names: Sequence[str | None] = (None, None)
+) -> dict[str, str | None]:
+    """Return what to call a sequence: as in Remote Falcon, or else its tags."""
+    show = entry.runtime_data.show
+    if show and show.data and (song := show.data.find(f"{sequence}.fseq")):
+        return {"title": song.title, "artist": song.artist, "image": song.image}
+    tags = entry.runtime_data.songs.get(f"{sequence}.mp3")
+    title, artist = (tags.title, tags.artist) if tags.title else names
+    return {"title": title or sequence, "artist": artist, "image": None}
+
+
 def next_request(entry: FppConfigEntry) -> RemoteFalconSong | None:
     """Return the request that plays next, which goes before the playlist."""
     data = entry.runtime_data

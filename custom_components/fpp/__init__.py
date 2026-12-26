@@ -35,6 +35,7 @@ from .coordinator import (
     FppSystemCoordinator,
 )
 from .entity import base_id, is_port_used, is_remote
+from .favorites import DATA_FAVORITES, FavoritesStore
 from .plugins import FppPluginCoordinator, RemoteFalconCoordinator
 from .push import FppPush
 from .services import async_setup_services
@@ -52,6 +53,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_websocket(hass)
     await async_register_card(hass)
     await async_setup_checks(hass)
+    favorites = hass.data[DATA_FAVORITES] = FavoritesStore(hass)
+    await favorites.async_load()
     return True
 
 
@@ -108,6 +111,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     update_checks()
     entry.async_on_unload(system.async_add_listener(update_checks))
     entry.async_on_unload(status.async_add_listener(update_checks))
+
+    @callback
+    def count_requests() -> None:
+        hass.data[DATA_FAVORITES].async_count(entry, plugins.data.remote_falcon)
+
+    count_requests()
+    entry.async_on_unload(plugins.async_add_listener(count_requests))
     if show:
         # A request changes what comes next.
         entry.async_on_unload(show.async_add_listener(status.async_update_listeners))
@@ -168,6 +178,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
     """Forget a controller."""
     if checks := hass.data.get(DATA_CHECKS):
         checks.async_forget(entry)
+    if favorites := hass.data.get(DATA_FAVORITES):
+        favorites.async_forget(entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:

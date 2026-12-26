@@ -109,6 +109,27 @@ function showLevel(input, output) {
   setText(output, `${value}%`);
 }
 
+/** A picture that stays away without an address, and when it does not load. */
+const artwork = () =>
+  el("img", {
+    className: "art",
+    alt: "",
+    hidden: true,
+    referrerPolicy: "no-referrer",
+    onload: ({ target }) => setHidden(target, false),
+    onerror: ({ target }) => setHidden(target, true),
+  });
+
+function showArtwork(image, address) {
+  // Browsers do not show pictures without encryption on a page with it.
+  const url = address && !(location.protocol === "https:" && /^http:/i.test(address)) ? address : "";
+  if ((image.dataset.url ?? "") === url) return;
+  image.dataset.url = url;
+  setHidden(image, true);
+  if (url) image.src = url;
+  else image.removeAttribute("src");
+}
+
 const setHidden = (node, hidden) => {
   if (node.hidden !== hidden) node.hidden = hidden;
 };
@@ -316,6 +337,10 @@ const STYLE = `
     letter-spacing: -0.01em; color: var(--primary-text-color); overflow-wrap: anywhere; }
   .top span:last-child { flex: none; font-weight: 500; color: var(--primary-text-color); }
   .now p { margin: 2px 0 0; white-space: pre-line; }
+  .song { display: flex; gap: 14px; align-items: center; }
+  .song > div { min-width: 0; }
+  .song .art { width: 64px; height: 64px; border-radius: 10px; margin-top: 6px; }
+  .art { flex: none; object-fit: cover; background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
   .strand { display: block; width: 100%; height: 52px; overflow: visible; }
   .wire { fill: none; stroke: var(--secondary-text-color); stroke-width: 1.5; opacity: .55; }
   .socket { fill: var(--secondary-text-color); opacity: .75; }
@@ -392,6 +417,7 @@ const STYLE = `
   .more { display: grid; gap: 12px; padding: 4px 0 14px 22px; }
   .health { font-variant-numeric: tabular-nums; }
   .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 8px 12px; margin: 0; }
+  .facts.wide-facts { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
   .facts dt { font-size: 13px; color: var(--secondary-text-color); }
   .facts dd { margin: 0; font-size: 15px; font-variant-numeric: tabular-nums; }
   .ports { list-style: none; margin: 0; padding: 0; }
@@ -437,7 +463,13 @@ const STYLE = `
   .list { list-style: none; margin: 0; padding: 2px 0 8px; display: grid; gap: 2px; font-size: 14px;
     max-height: 340px; overflow-y: auto; color: var(--primary-text-color); }
   .list li { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 5px 0; line-height: 1.35; }
-  .list li > span { color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .list li > span:last-child { color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .wait .list li { display: flex; align-items: center; min-height: 32px; }
+  .wait .list li > div { flex: 1; min-width: 0; }
+  .cover { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px;
+    border-radius: 6px; overflow: hidden; --mdc-icon-size: 18px; color: var(--secondary-text-color);
+    background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
+  .cover .art { position: absolute; inset: 0; width: 100%; height: 100%; }
   .list li.past { opacity: .5; }
   .list li.current { font-weight: 600; }
   .list small { font-size: 13px; font-weight: 400; color: var(--secondary-text-color); display: block; }
@@ -629,8 +661,12 @@ class FppCard extends HTMLElement {
       "div",
       { className: "now" },
       el("div", { className: "top" }, ref("name", el("span")), ref("state", el("span"))),
-      ref("title", el("h2")),
-      ref("detail", el("p", { className: "muted" })),
+      el(
+        "div",
+        { className: "song" },
+        ref("art", artwork()),
+        el("div", {}, ref("title", el("h2")), ref("detail", el("p", { className: "muted" }))),
+      ),
     );
     const strand = el(
       "div",
@@ -1031,6 +1067,7 @@ class FppCard extends HTMLElement {
     setText(refs.title, title);
     setText(refs.detail, detail);
     refs.detail.hidden = !detail;
+    showArtwork(refs.art, active && !testing ? player.attributes.entity_picture : undefined);
 
     const controls = usable && features & FEATURE.PLAY;
     refs.transport.hidden = !controls || !active;
@@ -1994,9 +2031,9 @@ class FppCard extends HTMLElement {
           part("problemList", el("ul", { className: "problems" })),
           el(
             "dl",
-            { className: "facts" },
+            { className: falcon ? "facts wide-facts" : "facts" },
             ...(falcon
-              ? [fact("today", "Played today"), fact("playlist", "Playlist")]
+              ? [fact("today", "Played today"), fact("offer", "Songs on offer"), fact("playlist", "Playlist")]
               : [fact("files", "Songs ready")]),
             fact("version", "Version"),
           ),
@@ -2029,6 +2066,18 @@ class FppCard extends HTMLElement {
                     { className: "wait" },
                     part("waitText", el("p")),
                     part("waitList", el("ul", { className: "list" })),
+                  ),
+                ),
+                part("rest", el("p", { className: "note" })),
+                ...["Today", "Season"].map((name) =>
+                  part(
+                    `top${name}`,
+                    el(
+                      "div",
+                      { className: "wait" },
+                      el("p", {}, `Most requested ${name === "Today" ? "today" : "this season"}`),
+                      el("ul", { className: "list" }),
+                    ),
                   ),
                 ),
                 part(
@@ -2121,27 +2170,62 @@ class FppCard extends HTMLElement {
     setHidden(row.stop, known);
     setHidden(row.hint, Boolean(allow));
     const { state: number, attributes } = this._state(controller, "sensor.requests") ?? {};
-    const { songs = [], votes = [] } = attributes ?? {};
+    const {
+      songs = [],
+      votes = [],
+      limit,
+      full,
+      songs_offered: offered,
+      songs_resting: resting = [],
+    } = attributes ?? {};
     const voting = !songs.length && votes.length > 0;
     const waiting = known && songs.length > 0;
-    setText(row.count, waiting ? `${number} waiting` : "");
+    const most = limit > 0 && !voting ? ` of ${limit}` : "";
+    setText(row.count, !known ? "" : full && !voting ? "Queue full" : waiting ? `${number}${most} waiting` : "");
+    show("offer", known && offered ? `${offered - resting.length} of ${offered}` : "");
+    setHidden(row.rest, !known || !resting.length);
+    setText(
+      row.rest,
+      resting.length > 3
+        ? `${resting.length} songs just played, and take a break.`
+        : `Just played, and on a break: ${resting.join(", ")}`,
+    );
+    const { today: tops = [], season = [] } = this._state(controller, "sensor.most_requested")?.attributes ?? {};
+    this._fillSongs(row.topToday, tops.slice(0, 3), "count");
+    // On the first day, both are the same.
+    const same = JSON.stringify(tops) === JSON.stringify(season);
+    this._fillSongs(row.topSeason, season.slice(0, 5), "count", season.length > 0 && !same);
     setHidden(row.wait, !known);
-    setText(row.waitText, waiting ? "Waiting to play" : voting ? "Votes" : "No requests are waiting.");
-    const list = JSON.stringify([songs, votes]);
-    if (list !== row.list) {
-      row.list = list;
-      row.waitList.replaceChildren(
-        ...(voting ? votes : songs).map((song) =>
-          el(
-            "li",
-            {},
-            el("div", {}, song.title, ...(song.artist ? [el("small", {}, song.artist)] : [])),
-            el("span", {}, voting ? String(song.votes) : ""),
-          ),
-        ),
-      );
-    }
+    setText(
+      row.waitText,
+      waiting ? (full ? `Waiting to play. Visitors cannot add more than ${limit}` : "Waiting to play")
+        : voting ? "Votes"
+        : "No requests are waiting.",
+    );
+    this._fillSongs(row.wait, voting ? votes : songs, voting ? "votes" : undefined, known);
     setText(row.clear, row.asked ? "Clear all of them?" : "Clear requests");
+  }
+
+  /** List songs with their artwork, and perhaps a number. */
+  _fillSongs(box, songs, number, shown = songs.length > 0) {
+    setHidden(box, !shown);
+    const key = JSON.stringify(songs);
+    if (box.dataset.songs === key) return;
+    box.dataset.songs = key;
+    const pictures = songs.some(({ image }) => image);
+    box.lastChild.replaceChildren(
+      ...songs.map((song) => {
+        const art = artwork();
+        showArtwork(art, song.image ?? undefined);
+        return el(
+          "li",
+          {},
+          ...(pictures ? [el("span", { className: "cover" }, el("ha-icon", { icon: "mdi:music-note" }), art)] : []),
+          el("div", {}, song.title, ...(song.artist ? [el("small", {}, song.artist)] : [])),
+          el("span", {}, number ? String(song[number]) : ""),
+        );
+      }),
+    );
   }
 
   /** Run one of the plugin's commands. Clearing takes something from visitors, so ask again. */

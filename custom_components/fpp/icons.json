@@ -107,6 +107,9 @@
       "mode": {
         "default": "mdi:lan"
       },
+      "most_requested": {
+        "default": "mdi:trophy"
+      },
       "next_item": {
         "default": "mdi:playlist-play"
       },

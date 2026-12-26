@@ -358,19 +358,37 @@ class FppRemoteFalcon(FppEntity[FppPluginCoordinator], BinarySensorEntity):
     def __init__(self, entry: FppConfigEntry) -> None:
         """Initialize."""
         super().__init__(entry, entry.runtime_data.plugins, "remote_falcon")
+        self._show = entry.runtime_data.show
+
+    async def async_added_to_hass(self) -> None:
+        """Also follow what visitors see."""
+        await super().async_added_to_hass()
+        if self._show:
+            self.async_on_remove(
+                self._show.async_add_listener(self.async_write_ha_state)
+            )
+
+    @property
+    def _problems(self) -> list[str]:
+        report = self.coordinator.data.remote_falcon
+        return [
+            *(report.problems if report else ()),
+            *(self._show.problems if self._show else ()),
+        ]
 
     @property
     def is_on(self) -> bool | None:
         """Return the state. Unknown with a plugin that does not report."""
-        report = self.coordinator.data.remote_falcon
-        return None if report is None else not report.problems
+        if self._problems:
+            return False
+        return None if self.coordinator.data.remote_falcon is None else True
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return what is wrong, and how it is set up."""
         report = self.coordinator.data.remote_falcon
         return {
-            "problems": list(report.problems) if report else [],
+            "problems": self._problems,
             "mode": report.mode if report else None,
             "playlist": report.playlist if report else None,
             "version": report.version if report else None,

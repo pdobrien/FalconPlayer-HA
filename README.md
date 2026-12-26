@@ -76,6 +76,7 @@ Each controller is one device.
 | Remote Falcon, PulseMesh | Whether each one is connected and works. The `problems` attribute tells what is wrong. Only with the plugin installed |
 | Song request | An event for each song that visitors choose, see below |
 | Requested songs today | How many of those songs went to FPP |
+| Most requested song | The one that played most often this season because visitors chose it. The attributes have the top ten of today and of the season |
 | Songs waiting, Viewer control | The requests or votes, and a switch to turn requests off. Needs a Remote Falcon API token |
 | A button for each other FPP command without arguments | Includes those of plugins such as Remote Falcon. Under *Configuration* on the device page |
 
@@ -106,7 +107,7 @@ The card is made of blocks. Each has a title that opens and closes it, with a sh
 - **Automations** are the ones you choose. Turn them on or off, and see when they last ran.
 - **Cameras** shows as many cameras and image entities as you like. The pictures are new every 10 seconds, or every 3 seconds while lights are on. Select one for the live view.
 - **Controllers** lists each one with its highest temperature, lowest voltage and total current. **Open FPP** opens its own page in a new tab. Open a controller for its problems, a restart button when FPP needs one, and its processor, memory and storage use. On boards that measure it, you also see the current of each port, with a switch for its power. FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. Switching a port with a tripped fuse on resets the fuse.
-- **Plugins** has Remote Falcon and PulseMesh, if they are installed. Open Remote Falcon to allow or stop requests, clear them, or restart the listener.
+- **Plugins** has Remote Falcon and PulseMesh, if they are installed. Open Remote Falcon to see what waits and what visitors choose most, allow or stop requests, clear them, or restart the listener.
 - **Test lights** has arrows that walk along the ports and models, which is handy outside with a phone.
 - **Run command** has all commands of a controller, also those of its plugins, with a form for each. It shows what FPP answers. The only exceptions are commands made of other commands, such as *If*.
 
@@ -176,13 +177,22 @@ If your player has the plugin of [Remote Falcon](https://remotefalcon.com) or [P
 
 A problem is reported when it is still there at the next check, 10 seconds later during a show and 30 seconds later the rest of the time.
 
-The plugin asks Remote Falcon for a song a few seconds before the current one ends, so that is when you hear about it. To see requests and votes as visitors make them, add an API token. That also makes **Up next** show the request that plays next, and adds the **Viewer control** switch:
+The plugin asks Remote Falcon for a song a few seconds before the current one ends, so that is when you hear about it. To see requests and votes as visitors make them, add an API token. That also:
+
+- makes **Up next** show the request that plays next, and adds the **Viewer control** switch
+- tells how many requests can wait, how many songs are on offer, and which take a break because they just played
+- shows the artwork of songs that have an image in Remote Falcon
+- warns when the viewer page shows another song than the one that plays, for a minute or longer
+
+To set it up:
 
 1. In the [Remote Falcon control panel](https://remotefalcon.com/control-panel), open **Account Settings**, then **Account**, and request API access.
 2. Copy the access token. The secret key is only shown right after you select **Refresh Secret**, and other things that use the old secret stop working then.
 3. In Home Assistant, open the options of your player's integration entry, select **Remote Falcon**, and enter both.
 
-This is the only part of the integration that uses the internet. It reads your show from Remote Falcon every 10 seconds during a show and every minute the rest of the time. What identifies visitors is not kept.
+This is the only part of the integration that uses the internet. It reads your show from Remote Falcon every 10 seconds during a show and every minute the rest of the time. What identifies visitors is not kept. Artwork comes from wherever the image is.
+
+The most requested songs count from when you install this, with or without a token. Only songs that played count. After 60 days without requests, a new season starts.
 
 ## Messages on your phone
 

@@ -17,6 +17,7 @@ from .const import (
     CONF_REMOTE_FALCON_TOKEN,
 )
 from .coordinator import FppConfigEntry
+from .favorites import DATA_FAVORITES
 
 TO_REDACT = {
     CONF_MQTT_TOPIC,
@@ -50,6 +51,7 @@ async def async_get_config_entry_diagnostics(
         | {"installed": sorted(data.plugins.data.installed)},
         "remote_falcon_api": data.show and data.show.last_update_success,
         "show_check": hass.data[DATA_CHECKS].get(entry).as_dict(),
+        "favorites": hass.data[DATA_FAVORITES].get(entry).as_dict(),
         "mqtt": {
             "subscribed": data.push.topic is not None,
             "messages": data.push.messages,

@@ -167,11 +167,12 @@ def controller_problems(
 
 def service_problems(player: FppConfigEntry) -> list[str]:
     """Return the problems of what connects a player with its visitors."""
-    plugins = player.runtime_data.plugins.data
+    plugins, show = player.runtime_data.plugins.data, player.runtime_data.show
     return [
         f"{name}: {problem}"
         for name, report in (
             ("Remote Falcon", plugins.remote_falcon),
+            ("Remote Falcon", show),
             ("PulseMesh", plugins.pulsemesh),
         )
         if report

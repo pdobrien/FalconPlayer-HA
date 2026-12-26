@@ -20,7 +20,9 @@ import pytest
 import voluptuous as vol
 
 from custom_components.fpp import api, plugins
+from custom_components.fpp.check import service_problems
 from custom_components.fpp.diagnostics import async_get_config_entry_diagnostics
+from custom_components.fpp.favorites import DATA_FAVORITES, FavoritesStore
 
 from .conftest import add
 from .fake_fpp import FakeFpp, song
@@ -348,7 +350,9 @@ async def test_api(hass: HomeAssistant, fpp: FakeFpp, hass_ws_client) -> None:
 
     waiting = hass.states.get("sensor.fpp_songs_waiting")
     assert waiting.state == "1"
-    assert waiting.attributes["songs"] == [{"title": "Snow!", "artist": "Band"}]
+    assert waiting.attributes["songs"] == [
+        {"title": "Snow!", "artist": "Band", "image": None}
+    ]
     assert state(hass, REQUEST) == "unknown"
     # A request goes before the playlist.
     upcoming = hass.states.get("sensor.fpp_next_item")
@@ -383,6 +387,177 @@ async def test_api(hass: HomeAssistant, fpp: FakeFpp, hass_ws_client) -> None:
     await update(hass, entry)
     assert state(hass, "switch.fpp_viewer_control") == "off"
     assert state(hass, "sensor.fpp_next_item") == "Bells"
+
+
+def offered(name: str, **more: Any) -> dict[str, Any]:
+    """Return a song in the list of the viewer page."""
+    return {
+        "name": name,
+        "displayName": f"{name}!",
+        "artist": "Band",
+        "imageUrl": f"https://example.com/{name}.png",
+        "visible": True,
+        "active": True,
+        "index": 1,
+        "visibilityCount": 0,
+        **more,
+    }
+
+
+async def test_songs_on_offer(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    """The limit of the queue, artwork, and what visitors can choose."""
+    fpp.items = [song("Deck"), song("Bells")]
+    fpp.play_item(1)
+    fpp.show_details = details(
+        request("Snow", 1, sequence=offered("Snow")),
+        # Announcements that Remote Falcon adds do not take a place.
+        request("Hello", 2, viewerRequested=None),
+        request("Intro", 3, viewerRequested="LEADER"),
+        jukeboxDepth=2,
+    ) | {
+        "playingNow": "Deck",
+        "sequenceGroups": [{"name": "Medley", "visibilityCount": 2}],
+        "sequences": [
+            offered("Deck", imageUrl="javascript:alert(1)"),
+            offered("Snow", visibilityCount=3),
+            offered("One", group="Medley"),
+            offered("Bells"),
+            offered("Hidden", visible=False),
+            offered("Old", active=False),
+            offered("Unsynced", index=-1),
+        ],
+    }
+    entry = await set_up_api(hass, fpp)
+    waiting = hass.states.get("sensor.fpp_songs_waiting").attributes
+    assert waiting["songs"][0]["image"] == "https://example.com/Snow.png"
+    assert (waiting["limit"], waiting["full"]) == (2, False)
+    assert (waiting["songs_offered"], waiting["songs_resting"]) == (
+        4,
+        ["Snow!", "One!"],
+    )
+    # An announcement is not something that a visitor asked for.
+    fpp.show_details["requests"].append(request("Ad", 4, viewerRequested=None))
+    await update(hass, entry)
+    assert state(hass, REQUEST) == "unknown"
+    fpp.show_details["requests"].append(request("Bells", 5))
+    await update(hass, entry)
+    assert hass.states.get("sensor.fpp_songs_waiting").attributes["full"] is True
+
+    player = "media_player.fpp"
+    assert "entity_picture" not in hass.states.get(player).attributes
+    fpp.play_item(2)
+    await entry.runtime_data.status.async_refresh()
+    await hass.async_block_till_done()
+    assert "media_player_proxy" in hass.states.get(player).attributes["entity_picture"]
+    fpp.idle()
+    await entry.runtime_data.status.async_refresh()
+    await hass.async_block_till_done()
+    assert "entity_picture" not in hass.states.get(player).attributes
+
+
+async def test_wrong_song(hass: HomeAssistant, fpp: FakeFpp, freezer) -> None:
+    """The viewer page shows something else than what plays."""
+    fpp.items = [song("Deck"), song("Bells")]
+    fpp.play_item(1)
+    fpp.show_details = details() | {"playingNow": "deck"}
+    entry = await set_up_api(hass, fpp)
+
+    async def later(seconds: int) -> None:
+        freezer.tick(seconds)
+        await update(hass, entry)
+
+    await later(70)
+    assert state(hass, FALCON) == "on"
+    # After a song change, the plugin needs a moment.
+    fpp.show_details["playingNow"] = "Bells"
+    await later(10)
+    await later(50)
+    assert state(hass, FALCON) == "on"
+    await later(15)
+    assert state(hass, FALCON) == "off"
+    assert problems(hass, FALCON) == ["The viewer page shows the wrong song"]
+    assert service_problems(entry) == [
+        "Remote Falcon: The viewer page shows the wrong song"
+    ]
+    fpp.show_details["playingNow"] = " "
+    await later(10)
+    assert problems(hass, FALCON) == ["The viewer page says that nothing is playing"]
+    # Nobody knows while Remote Falcon does not answer.
+    fpp.show_status = 503
+    await later(10)
+    assert problems(hass, FALCON) == []
+    fpp.show_status = 200
+    await later(10)
+    assert problems(hass, FALCON) == []
+    fpp.idle()
+    await entry.runtime_data.status.async_refresh()
+    await later(120)
+    await later(120)
+    assert state(hass, FALCON) == "on"
+
+
+async def test_most_requested(
+    hass: HomeAssistant, fpp: FakeFpp, freezer, hass_storage
+) -> None:
+    """Count what visitors choose, by day and by season."""
+    freezer.move_to("2026-12-26T20:00:00-05:00")
+    await hass.config.async_set_time_zone("America/New_York")
+    top = "sensor.fpp_most_requested_song"
+    at = dt_util.utcnow().timestamp()
+
+    async def insert(name: str, seconds: float) -> None:
+        nonlocal at
+        freezer.tick(seconds)
+        at += seconds
+        fpp.listener = listener(lastInsert={"at": at, "ok": True, "sequence": name})
+        await update(hass, entry)
+
+    def counts(what: str) -> list[tuple[str, int]]:
+        found = hass.states.get(top).attributes[what]
+        return [(item["title"], item["count"]) for item in found]
+
+    fpp.listener = listener(lastInsert={"at": at, "ok": True, "sequence": "Old"})
+    fpp.tags = {"Snow.mp3": {"title": "Let It Snow", "artist": "Dean"}}
+    fpp.items = [song("Snow")]
+    fpp.play_item(1)
+    entry = await add(hass, fpp)
+    # Nobody knows when that was asked for.
+    assert (state(hass, top), counts("season")) == ("unknown", [])
+
+    await insert("Deck", 60)
+    await update(hass, entry, 3)  # still the same one
+    await insert("Snow", 60)
+    await insert("Snow", 60)
+    assert state(hass, top) == "Let It Snow"
+    assert counts("today") == counts("season") == [("Let It Snow", 2), ("Deck", 1)]
+
+    # The next day, also after a restart
+    freezer.tick(86400)
+    at += 86400
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert counts("today") == []
+    await insert("Deck", 60)
+    assert counts("today") == [("Deck", 1)]
+    assert counts("season") == [("Deck", 2), ("Let It Snow", 2)]
+    assert hass.states.get(top).attributes["season_total"] == 4
+    assert hass.states.get(top).attributes["since"] == "2026-12-26"
+
+    store = hass.data[DATA_FAVORITES]
+    freezer.tick(20)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    saved = FavoritesStore(hass)
+    await saved.async_load()
+    assert saved.get(entry).as_dict() == store.get(entry).as_dict()
+    assert hass_storage["fpp.favorites"]["data"][entry.entry_id]["season"]
+
+    # A new season
+    await insert("Snow", 300 * 86400)
+    assert counts("season") == [("Let It Snow", 1)]
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    assert store.get(entry).as_dict()["season"] == {}
 
 
 async def test_api_down(hass: HomeAssistant, fpp: FakeFpp) -> None:

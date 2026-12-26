@@ -230,6 +230,9 @@
           "remote": "Remote"
         }
       },
+      "most_requested": {
+        "name": "Most requested song"
+      },
       "next_item": {
         "name": "Next item"
       },

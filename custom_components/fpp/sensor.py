@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -45,9 +46,17 @@ from .entity import (
     is_port_used,
     is_remote,
 )
-from .plugins import FppPluginCoordinator, RemoteFalconCoordinator, next_request
+from .favorites import DATA_FAVORITES, FavoritesStore
+from .plugins import (
+    FppPluginCoordinator,
+    RemoteFalconCoordinator,
+    describe,
+    next_request,
+)
 
 PARALLEL_UPDATES = 0
+
+TOP_SONGS = 10
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -206,7 +215,10 @@ async def async_setup_entry(
         data.plugins,
         async_add_entities,
         lambda: data.plugins.data.installed & {PLUGIN_REMOTE_FALCON},
-        lambda _: [FppRequestsTodaySensor(entry)],
+        lambda _: [
+            FppRequestsTodaySensor(entry),
+            FppMostRequested(entry, hass.data[DATA_FAVORITES]),
+        ],
     )
 
     # The first one also brings the total.
@@ -408,12 +420,75 @@ class FppRequestsSensor(FppEntity[RemoteFalconCoordinator], SensorEntity):
         show = self.coordinator.data
         return {
             "songs": [
-                {"title": song.title, "artist": song.artist} for song in show.requests
+                {"title": song.title, "artist": song.artist, "image": song.image}
+                for song in show.requests
             ],
             "votes": [
-                {"title": song.title, "artist": song.artist, "votes": song.votes}
+                {
+                    "title": song.title,
+                    "artist": song.artist,
+                    "image": song.image,
+                    "votes": song.votes,
+                }
                 for song in show.votes
             ],
+            "limit": show.limit,
+            "full": show.full,
+            "songs_offered": show.offered,
+            "songs_resting": list(show.resting),
+        }
+
+
+class FppMostRequested(FppEntity[FppPluginCoordinator], SensorEntity):
+    """The song that visitors chose most often this season."""
+
+    _attr_translation_key = "most_requested"
+    _unrecorded_attributes = frozenset({"season", "today"})
+
+    def __init__(self, entry: FppConfigEntry, favorites: FavoritesStore) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.plugins, "most_requested")
+        self._entry = entry
+        self._favorites = favorites
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the counts, and start a new day at midnight."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self._favorites.async_add_listener(self._entry, self.async_write_ha_state)
+        )
+
+        @callback
+        def new_day(_: datetime) -> None:
+            self.async_write_ha_state()
+
+        self.async_on_remove(
+            async_track_time_change(self.hass, new_day, hour=0, minute=0, second=0)
+        )
+
+    def _top(self, counts: Counter[str]) -> list[dict[str, Any]]:
+        names = self._favorites.get(self._entry).names
+        return [
+            describe(self._entry, sequence, names.get(sequence, (None, None)))
+            | {"count": count}
+            for sequence, count in counts.most_common(TOP_SONGS)
+        ]
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the title."""
+        top = self._top(self._favorites.get(self._entry).season)
+        return str(top[0]["title"])[:255] if top else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the most chosen songs, with how often."""
+        found = self._favorites.get(self._entry)
+        return {
+            "today": self._top(found.today),
+            "season": self._top(found.season),
+            "season_total": found.season.total(),
+            "since": found.since and found.since.isoformat(),
         }
 
 
