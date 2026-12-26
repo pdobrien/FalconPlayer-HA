@@ -1,0 +1,18 @@
+{
+  "domain": "fpp",
+  "name": "Falcon Player (FPP)",
+  "after_dependencies": ["mqtt"],
+  "categories": ["lighting.led_strips_controllers", "media_entertainment"],
+  "codeowners": ["@pdobrien"],
+  "config_flow": true,
+  "connectivity": ["network"],
+  "dependencies": ["frontend", "http", "websocket_api"],
+  "documentation": "https://github.com/pdobrien/FalconPlayer-HA",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/pdobrien/FalconPlayer-HA/issues",
+  "loggers": ["custom_components.fpp"],
+  "requirements": [],
+  "version": "0.6.0",
+  "zeroconf": ["_fppd._udp.local."]
+}

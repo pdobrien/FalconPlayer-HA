@@ -1,0 +1,1799 @@
+/**
+ * Dashboard card for the Falcon Player (FPP) integration.
+ *
+ * Plain JavaScript without a build step. Home Assistant provides <ha-card> and
+ * <ha-icon>; everything else is standard HTML, so the card follows the theme
+ * and does not depend on Home Assistant's internal elements.
+ */
+
+const PLATFORM = "fpp";
+const FEATURE = { VOLUME: 4, PREVIOUS: 16, NEXT: 32, STOP: 4096, PLAY: 16384 };
+// The colors of C9 bulbs, in the order they usually hang
+const BULBS = ["#e5383b", "#2fa84f", "#f5a623", "#2f6fed"];
+const RGB = { r: "#ff2d2d", g: "#22c55e", b: "#3b82f6", w: "#fff4d6" };
+const PATTERNS = {
+  rgb_chase: { colors: [RGB.r, RGB.g, RGB.b], move: "chase" },
+  rgb_white_chase: { colors: [RGB.r, RGB.g, RGB.b, RGB.w], move: "chase" },
+  rgb_cycle: { colors: [RGB.r, RGB.g, RGB.b], move: "cycle" },
+  rgb_white_cycle: { colors: [RGB.r, RGB.g, RGB.b, RGB.w], move: "cycle" },
+  white: { colors: [RGB.w] },
+  red: { colors: [RGB.r] },
+  green: { colors: [RGB.g] },
+  blue: { colors: [RGB.b] },
+};
+
+// FPP runs presets with these names by itself, when it happens.
+const TRIGGERS =
+  /^(FPPD|MEDIA|PLAYLIST)_(STARTED|STOPPED|STOPPING_\w+)$|^OUTPUTS_(EN|DIS)ABLED$|^EFUSE_TRIGGERED$/;
+const HOURLY_FORECAST = 2;
+const DAY = 864e5;
+
+const SVG = "http://www.w3.org/2000/svg";
+const missing = (state) =>
+  !state || state.state === "unavailable" || state.state === "unknown";
+
+/** Create an element. Text is always set as text, never as HTML. */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) {
+    if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+    else if (name in node && name !== "list") node[name] = value;
+    else node.setAttribute(name, value);
+  }
+  node.append(...children);
+  return node;
+}
+
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+/** Update a <select> without closing it or losing the focus. */
+function setOptions(select, options, value) {
+  const key = JSON.stringify(options);
+  if (select.dataset.key !== key) {
+    select.dataset.key = key;
+    select.replaceChildren(
+      ...options.map(([id, label]) => el("option", { value: id }, label)),
+    );
+  }
+  if (select.value !== value) select.value = value;
+}
+
+/** Show the value of a slider as text and as the filled part of its track. */
+function showLevel(input, output) {
+  const { value, min, max } = input;
+  const fill = ((value - (min || 0)) / ((max || 100) - (min || 0))) * 100;
+  input.style.setProperty("--fill", `${fill}%`);
+  setText(output, `${value}%`);
+}
+
+const setHidden = (node, hidden) => {
+  if (node.hidden !== hidden) node.hidden = hidden;
+};
+
+/** A switch. The caller decides when it changes. */
+function toggle(label, onclick) {
+  return el("button", {
+    className: "switch",
+    type: "button",
+    role: "switch",
+    "aria-checked": "false",
+    "aria-label": label,
+    onclick,
+  });
+}
+
+const clock = (seconds) => {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+/** Find every FPP controller, with its entities by "domain.translation_key". */
+function findControllers(hass) {
+  const found = new Map();
+  for (const entity of Object.values(hass.entities ?? {})) {
+    if (entity.platform !== PLATFORM || !entity.device_id) continue;
+    let controller = found.get(entity.device_id);
+    if (!controller) {
+      const device = hass.devices?.[entity.device_id];
+      controller = {
+        id: entity.device_id,
+        name: device?.name_by_user || device?.name || "FPP",
+        url: device?.configuration_url,
+        version: device?.sw_version,
+        ids: {},
+        sensors: [],
+        ports: [],
+        presets: [],
+      };
+      found.set(entity.device_id, controller);
+    }
+    const domain = entity.entity_id.split(".")[0];
+    if (["port", "port_current"].includes(entity.translation_key)) {
+      controller.ports.push(entity.entity_id);
+    } else if (entity.translation_key === "preset") {
+      controller.presets.push(entity.entity_id);
+    } else if (entity.translation_key) {
+      controller.ids[`${domain}.${entity.translation_key}`] = entity.entity_id;
+    } else if (domain === "sensor") {
+      controller.sensors.push(entity.entity_id);
+    }
+  }
+  return [...found.values()]
+    .filter((controller) => controller.ids["media_player.player"])
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+
+/** The controller that plays, rather than one that follows it. */
+function findPlayer(hass) {
+  const controllers = findControllers(hass);
+  const player = controllers.find(
+    ({ ids }) => hass.states[ids["sensor.mode"]]?.state === "player",
+  );
+  return (player ?? controllers[0])?.ids["media_player.player"];
+}
+
+/** A string of lights on hooks. Lit bulbs show how far the song is. */
+class Strand {
+  constructor() {
+    this.svg = document.createElementNS(SVG, "svg");
+    this.svg.setAttribute("class", "strand");
+    this.svg.setAttribute("height", "52");
+    this.svg.setAttribute("aria-hidden", "true");
+    this.bulbs = [];
+    this.width = 0;
+  }
+
+  resize(width) {
+    if (Math.abs(width - this.width) < 2 || width < 40) return;
+    this.width = width;
+    const swags = Math.max(1, Math.round(width / 170));
+    const perSwag = Math.max(5, Math.round(width / swags / 20));
+    const span = (width - 8) / swags;
+    const sag = 15;
+    const parts = [];
+    let wire = `M4 5`;
+    this.bulbs = [];
+    for (let swag = 0; swag < swags; swag += 1) {
+      const left = 4 + swag * span;
+      wire += ` Q${left + span / 2} ${5 + sag * 2} ${left + span} 5`;
+      for (let i = 0; i < perSwag; i += 1) {
+        const t = (i + 0.5) / perSwag;
+        const x = left + span * t;
+        const y = 5 + 4 * sag * t * (1 - t);
+        const bulb = this.#bulb(x, y);
+        this.bulbs.push(bulb);
+        parts.push(bulb);
+      }
+    }
+    const path = document.createElementNS(SVG, "path");
+    path.setAttribute("d", wire);
+    path.setAttribute("class", "wire");
+    this.svg.setAttribute("viewBox", `0 0 ${width} 52`);
+    this.svg.replaceChildren(path, ...parts);
+    this.shown = undefined;
+  }
+
+  #bulb(x, y) {
+    const group = document.createElementNS(SVG, "g");
+    group.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
+    group.setAttribute("class", "bulb");
+    group.innerHTML =
+      '<circle class="glow" cy="13" r="10"/>' +
+      '<rect class="socket" x="-2.6" y="-1" width="5.2" height="6" rx="1.2"/>' +
+      '<path class="glass" d="M-4.4 9C-4.4 3.6 4.4 3.6 4.4 9 4.4 14 1.6 18 0 21-1.6 18-4.4 14-4.4 9Z"/>';
+    return group;
+  }
+
+  /** Show progress from 0 to 1, or a test pattern. */
+  show({ progress = 0, active = false, pattern, step = 0 }) {
+    const count = this.bulbs.length;
+    if (!count) return;
+    const head = active ? Math.min(count - 1, Math.floor(progress * count)) : -1;
+    const key = pattern ? `${pattern}/${step}` : `${head}/${active}`;
+    if (key === this.shown) return;
+    this.shown = key;
+    const test = pattern && (PATTERNS[pattern] ?? PATTERNS.white);
+    this.bulbs.forEach((bulb, index) => {
+      let color = BULBS[index % BULBS.length];
+      let lit = index <= head;
+      if (test) {
+        const size = test.colors.length;
+        const offset =
+          test.move === "chase" ? index - step : test.move === "cycle" ? step : 0;
+        color = test.colors[((offset % size) + size) % size];
+        lit = true;
+      }
+      bulb.style.setProperty("--bulb", color);
+      bulb.classList.toggle("lit", lit);
+      bulb.classList.toggle("head", !test && active && index === head);
+    });
+  }
+}
+
+const STYLE = `
+  :host { display: block; }
+  ha-card { height: 100%; box-sizing: border-box; padding: 16px; overflow: hidden; }
+  .stack { display: grid; gap: 14px; }
+  .top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .muted, .top { color: var(--secondary-text-color); font-size: 14px; line-height: 1.4; }
+  h2 { margin: 2px 0 0; font-size: 22px; font-weight: 600; line-height: 1.25;
+    letter-spacing: -0.01em; color: var(--primary-text-color); overflow-wrap: anywhere; }
+  .now p { margin: 2px 0 0; white-space: pre-line; }
+  .strand { display: block; width: 100%; height: 52px; overflow: visible; }
+  .wire { fill: none; stroke: var(--secondary-text-color); stroke-width: 1.5; opacity: .55; }
+  .socket { fill: var(--secondary-text-color); opacity: .75; }
+  .glass { fill: color-mix(in srgb, var(--bulb) 26%, var(--card-background-color, #fff));
+    stroke: color-mix(in srgb, var(--bulb) 45%, transparent); stroke-width: .8;
+    transition: fill .4s; }
+  .glow { fill: var(--bulb); opacity: 0; transition: opacity .4s; filter: blur(4px); }
+  .lit .glass { fill: color-mix(in srgb, var(--bulb) 88%, #fff); }
+  .lit .glow { opacity: .42; }
+  .head .glow { animation: breathe 2s ease-in-out infinite alternate; }
+  @keyframes breathe { from { opacity: .35; } to { opacity: .95; } }
+  .times { display: flex; justify-content: space-between; margin-top: 2px;
+    font-variant-numeric: tabular-nums; }
+  button, select { font: inherit; color: var(--primary-text-color); }
+  button { display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; cursor: pointer;
+    background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
+    font-size: 15px; font-weight: 500; }
+  button:hover { background: color-mix(in srgb, var(--primary-text-color) 14%, transparent); }
+  button:active:not(:disabled) { transform: scale(.98); }
+  button:disabled { opacity: .4; cursor: default; }
+  button.icon { width: 48px; padding: 0; }
+  button.main { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  button.main:hover { background: color-mix(in srgb, var(--primary-color) 86%, #000); }
+  :is(button, select, input, summary):focus-visible {
+    outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > .grow { flex: 1; min-width: 0; }
+  .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; }
+  select { width: 100%; min-height: 44px; padding: 0 36px 0 12px; border-radius: 12px;
+    border: 1px solid var(--divider-color); font-size: 15px; text-overflow: ellipsis;
+    appearance: none; background-color: var(--card-background-color, #fff); }
+  .pick { position: relative; display: block; }
+  .pick::after { content: ""; position: absolute; right: 15px; top: 17px; width: 7px; height: 7px;
+    border: solid var(--secondary-text-color); border-width: 0 2px 2px 0;
+    transform: rotate(45deg); pointer-events: none; }
+  .levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 20px; }
+  .level { display: grid; grid-template-columns: 1fr auto; font-size: 14px;
+    color: var(--secondary-text-color); }
+  .level output { font-variant-numeric: tabular-nums; }
+  .level input { grid-column: 1 / -1; width: 100%; height: 32px; margin: 0; padding: 0;
+    appearance: none; background: transparent; cursor: pointer; border-radius: 8px;
+    --track: linear-gradient(to right, var(--primary-color) var(--fill, 0%),
+      color-mix(in srgb, var(--primary-text-color) 16%, transparent) var(--fill, 0%)); }
+  .level input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--track); }
+  .level input::-moz-range-track { height: 6px; border-radius: 3px; background: var(--track); }
+  .level input::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -7px;
+    border: 0; border-radius: 50%; background: var(--primary-color); }
+  .level input::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%;
+    background: var(--primary-color); }
+  .controllers { list-style: none; margin: 0; padding: 6px 0 0; border-top: 1px solid var(--divider-color); }
+  .controllers details { border: 0; padding: 0; }
+  .controllers summary { display: grid; grid-template-columns: 10px 1fr auto 12px; gap: 2px 12px;
+    align-items: center; align-content: center; min-height: 44px; padding: 6px 0;
+    font-weight: 400; box-sizing: border-box; }
+  .controllers summary::after { grid-area: 1 / 4; margin: -4px 0 0; justify-self: center; }
+  .controllers details[open] summary::after { margin-top: 4px; }
+  .lamp { width: 10px; height: 14px; border-radius: 50% 50% 50% 50% / 38% 38% 62% 62%;
+    background: var(--success-color, #2fa84f); }
+  .lamp.warn { background: var(--warning-color, #f5a623); }
+  .lamp.bad { background: var(--error-color, #e5383b); }
+  .controllers .what { font-size: 15px; color: var(--primary-text-color); }
+  .controllers .what b { font-weight: 400; }
+  .controllers .what span { color: var(--secondary-text-color); margin-left: 8px; font-size: 14px; }
+  .controllers .problem { grid-column: 2 / -1; font-size: 14px; color: var(--primary-text-color); }
+  .controllers .fix { margin: 2px 0 10px 22px; }
+  .more { display: grid; gap: 12px; padding: 4px 0 14px 22px; }
+  .health { font-variant-numeric: tabular-nums; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 8px 12px; margin: 0; }
+  .facts dt { font-size: 13px; color: var(--secondary-text-color); }
+  .facts dd { margin: 0; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .ports { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+    gap: 0 28px; list-style: none; margin: 0; padding: 0; }
+  .ports li { display: grid; grid-template-columns: 1fr auto 44px; gap: 0 12px; align-items: center;
+    min-height: 44px; font-size: 14px; }
+  .ports .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ports .where span { color: var(--secondary-text-color); margin-left: 6px; }
+  .ports .amps { font-variant-numeric: tabular-nums; }
+  .ports .bar { grid-column: 1 / 3; height: 4px; border-radius: 2px; margin-top: -8px;
+    background: color-mix(in srgb, var(--primary-text-color) 12%, transparent); overflow: hidden; }
+  .ports .bar i { display: block; height: 100%; width: var(--fill, 0%); background: var(--primary-color);
+    border-radius: 2px; }
+  .ports .switch { grid-area: 1 / 3 / 3; }
+  .ports .tripped .amps { color: var(--error-color, #e5383b); font-weight: 500; }
+  button.switch { position: relative; width: 44px; min-height: 44px; padding: 0; background: none; }
+  button.switch:hover { background: none; }
+  button.switch::before { content: ""; position: absolute; inset: 11px 2px; border-radius: 11px;
+    background: color-mix(in srgb, var(--primary-text-color) 26%, transparent); transition: background .15s; }
+  button.switch::after { content: ""; position: absolute; left: 5px; top: 14px; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; transition: transform .15s; }
+  button.switch[aria-checked="true"]::before { background: var(--primary-color); }
+  button.switch[aria-checked="true"]::after { transform: translateX(18px); }
+  .links { display: flex; flex-wrap: wrap; gap: 0 20px; }
+  .links a { display: inline-flex; align-items: center; min-height: 36px; font-size: 14px;
+    color: var(--primary-color); }
+  .links a:focus-visible { outline: 2px solid var(--primary-color); border-radius: 6px; }
+  .next { display: flex; gap: 12px; align-items: start; }
+  .next .plain { flex: 1; }
+  .plain { border: 0; padding: 0; min-width: 0; }
+  .plain summary { min-height: 44px; gap: 10px; font-size: 14px; font-weight: 400; line-height: 1.35;
+    color: var(--secondary-text-color); }
+  .plain summary b { font-weight: 500; color: var(--primary-text-color); overflow-wrap: anywhere; }
+  .plain summary::after { flex: none; }
+  .plain.bare summary { cursor: default; }
+  .plain.bare summary::after { display: none; }
+  .list { list-style: none; margin: 0; padding: 2px 0 8px; display: grid; gap: 2px; font-size: 14px;
+    max-height: 340px; overflow-y: auto; color: var(--primary-text-color); }
+  .list li { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 5px 0; line-height: 1.35; }
+  .list li > span { color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .list li.past { opacity: .5; }
+  .list li.current { font-weight: 600; }
+  .list small { font-size: 13px; font-weight: 400; color: var(--secondary-text-color); display: block; }
+  .sky { margin: 0; font-size: 14px; line-height: 1.45; color: var(--secondary-text-color); white-space: pre-line; }
+  .switches { list-style: none; margin: 0; padding: 0; }
+  .switches li { display: grid; grid-template-columns: 1fr auto; align-items: center; min-height: 44px; font-size: 15px; }
+  button.camera { display: block; width: 100%; padding: 0; overflow: hidden; background: none; }
+  button.camera img { display: block; width: 100%; }
+  details { border-top: 1px solid var(--divider-color); padding-top: 4px; }
+  summary { min-height: 40px; display: flex; align-items: center; cursor: pointer;
+    font-size: 15px; font-weight: 500; list-style: none; color: var(--primary-text-color); }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: ""; margin: -4px 6px 0 auto; width: 7px; height: 7px;
+    border: solid var(--secondary-text-color); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  details[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
+  .test { display: grid; gap: 10px; padding: 4px 0 2px; }
+  .test p { margin: 0; }
+  .test details, .stack > details { min-width: 0; }
+  .fields { display: grid; gap: 10px; }
+  .fields:empty { display: none; }
+  .field { display: grid; gap: 4px; min-width: 0; font-size: 14px; color: var(--secondary-text-color); }
+  .field.inline { grid-template-columns: 1fr auto; align-items: center; }
+  .field small { font-size: 13px; grid-column: 1 / -1; }
+  .field input:not([type="checkbox"]) { box-sizing: border-box; width: 100%; min-height: 44px;
+    padding: 0 12px; border: 1px solid var(--divider-color); border-radius: 12px; font: inherit;
+    font-size: 16px; color: var(--primary-text-color); background: var(--card-background-color, #fff); }
+  .field input[type="color"] { width: 72px; padding: 5px; }
+  .many { max-height: 220px; overflow-y: auto; border: 1px solid var(--divider-color);
+    border-radius: 12px; padding: 4px 12px; }
+  .many label { display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: 15px;
+    color: var(--primary-text-color); }
+  .many input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary-color); }
+  .result { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px;
+    overflow-y: auto; color: var(--primary-text-color); }
+  .result:empty { display: none; }
+  .result.failed { color: var(--error-color, #e5383b); }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    .head .glow { animation: none; opacity: .8; }
+    .glass, .glow, button.switch::before, button.switch::after { transition: none; }
+  }
+`;
+
+class FppCard extends HTMLElement {
+  static getStubConfig(hass) {
+    const entity = findPlayer(hass);
+    return entity ? { entity } : {};
+  }
+
+  static getConfigForm() {
+    const labels = {
+      entity: "Controller",
+      name: "Name",
+      queue: "Up next",
+      schedule: "Scheduled shows",
+      presets: "Command presets",
+      power: "Power switches",
+      weather: "Weather",
+      camera: "Camera",
+      playlists: "Start playlists",
+      levels: "Volume and brightness",
+      controllers: "All controllers",
+      test: "Light testing",
+      commands: "Run commands",
+    };
+    return {
+      schema: [
+        {
+          name: "entity",
+          selector: { entity: { filter: { integration: PLATFORM, domain: "media_player" } } },
+        },
+        { name: "name", selector: { text: {} } },
+        {
+          type: "grid",
+          name: "",
+          schema: [
+            "queue",
+            "schedule",
+            "playlists",
+            "presets",
+            "levels",
+            "controllers",
+            "test",
+            "commands",
+          ].map((name) => ({
+            name,
+            default: true,
+            selector: { boolean: {} },
+          })),
+        },
+        {
+          name: "power",
+          selector: {
+            entity: { multiple: true, filter: { domain: ["switch", "light", "input_boolean"] } },
+          },
+        },
+        { name: "weather", selector: { entity: { filter: { domain: "weather" } } } },
+        { name: "camera", selector: { entity: { filter: { domain: "camera" } } } },
+      ],
+      computeLabel: (item) => labels[item.name],
+      computeHelper: (item) =>
+        ({
+          entity: "Pick the player. Leave empty to have it found for you",
+          power: "For example the smart plugs of your power supplies",
+          weather: "Shows the weather now and during the show",
+          camera: "A picture of your lights",
+        })[item.name],
+    };
+  }
+
+  setConfig(config) {
+    if (config.entity && !String(config.entity).startsWith("media_player.")) {
+      throw new Error("Choose the media player of an FPP controller");
+    }
+    this._config = {
+      queue: true,
+      schedule: true,
+      presets: true,
+      playlists: true,
+      levels: true,
+      controllers: true,
+      test: true,
+      commands: true,
+      ...config,
+    };
+    const { power } = this._config;
+    this._power = Array.isArray(power) ? power : power ? [power] : [];
+    this._extras = [...this._power, this._config.weather, this._config.camera].filter(Boolean);
+    if (!this._refs) this._build();
+    if (this._hass) this._update();
+  }
+
+  getCardSize() {
+    return 8;
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6, rows: "auto" };
+  }
+
+  set hass(hass) {
+    const old = this._hass;
+    this._hass = hass;
+    if (!this._config) return;
+    if (!old || old.entities !== hass.entities || old.devices !== hass.devices) {
+      this._controllers = findControllers(hass);
+      this._watched = this._controllers.flatMap(({ ids, sensors, ports, presets }) => [
+        ...Object.values(ids),
+        ...sensors,
+        ...ports,
+        ...presets,
+      ]);
+    } else if (
+      old.locale === hass.locale &&
+      [...this._watched, ...this._extras].every((id) => old.states[id] === hass.states[id])
+    ) {
+      return;
+    }
+    this._update();
+  }
+
+  connectedCallback() {
+    this._observer ??= new ResizeObserver(([entry]) => {
+      this._strand.resize(entry.contentRect.width);
+      this._tick();
+    });
+    if (this._refs) this._observer.observe(this._refs.strandBox);
+    this._timer = setInterval(() => this._tick(), 1000);
+    if (this._hass && this._config) this._update();
+  }
+
+  disconnectedCallback() {
+    this._observer?.disconnect();
+    clearInterval(this._timer);
+    clearTimeout(this._queueTimer);
+    this._followForecast(undefined);
+  }
+
+  // Building the page, once
+
+  _build() {
+    const root = this.attachShadow({ mode: "open" });
+    this._strand = new Strand();
+    const refs = {};
+    const ref = (name, node) => (refs[name] = node);
+    const pick = (name, label, onchange) =>
+      el("label", { className: "pick" }, ref(name, el("select", { "aria-label": label, onchange })));
+    const icon = (name, label, mdi, onclick, extra = "") =>
+      ref(
+        name,
+        el(
+          "button",
+          { className: `icon ${extra}`, title: label, "aria-label": label, onclick },
+          el("ha-icon", { icon: mdi }),
+        ),
+      );
+    const level = (name, label, apply) => {
+      const output = ref(`${name}Value`, el("output"));
+      const input = el("input", {
+        type: "range",
+        "aria-label": label,
+        oninput: () => showLevel(input, output),
+        onchange: () => {
+          this._held = undefined;
+          apply(Number(input.value));
+        },
+        // A state update must not move the handle from under the finger.
+        onpointerdown: () => (this._held = input),
+        onpointerup: () => (this._held = undefined),
+      });
+      ref(name, input);
+      return ref(`${name}Row`, el("div", { className: "level" }, el("span", {}, label), output, input));
+    };
+
+    const now = el(
+      "div",
+      { className: "now" },
+      el("div", { className: "top" }, ref("name", el("span")), ref("state", el("span"))),
+      ref("title", el("h2")),
+      ref("detail", el("p", { className: "muted" })),
+    );
+    const strand = el(
+      "div",
+      {},
+      ref("strandBox", el("div", { role: "progressbar" }, this._strand.svg)),
+      ref(
+        "times",
+        el("div", { className: "times muted" }, ref("elapsed", el("span")), ref("length", el("span"))),
+      ),
+    );
+    const transport = ref(
+      "transport",
+      el(
+        "div",
+        { className: "row" },
+        icon("previous", "Previous item", "mdi:skip-previous", () => this._player("media_previous_track")),
+        icon("play", "Play", "mdi:play", () => this._playPause(), "main"),
+        icon("next", "Next item", "mdi:skip-next", () => this._player("media_next_track")),
+        ref(
+          "stop",
+          el(
+            "button",
+            {
+              className: "grow",
+              "aria-expanded": "false",
+              onclick: () => this._toggleStop(refs.stopChoices.hidden),
+            },
+            "Stop",
+          ),
+        ),
+      ),
+    );
+    const stopChoice = (when, label) =>
+      el("button", { onclick: () => this._stop(when) }, label);
+    const stopChoices = ref(
+      "stopChoices",
+      el(
+        "div",
+        { className: "choices", hidden: true },
+        stopChoice("after_item", "After this item"),
+        stopChoice("after_loop", "After this loop"),
+        stopChoice("now", "Right now"),
+      ),
+    );
+    // Something to read, with more below it
+    const fold = (name) =>
+      ref(
+        name,
+        el(
+          "details",
+          { className: "plain" },
+          el("summary", {}, ref(`${name}Text`, el("span"))),
+          ref(`${name}List`, el("ul", { className: "list" })),
+        ),
+      );
+    const queue = fold("queue");
+    const next = ref(
+      "next",
+      el(
+        "div",
+        { className: "next" },
+        fold("shows"),
+        ref(
+          "early",
+          el(
+            "button",
+            {
+              onclick: () =>
+                this._call("button", "press", this._main?.ids["button.next_scheduled"]),
+            },
+            "Start early",
+          ),
+        ),
+      ),
+    );
+    const presets = ref("presets", el("div", { className: "choices" }));
+    const sky = ref("sky", el("p", { className: "sky" }));
+    const power = ref("power", el("ul", { className: "switches" }));
+    const camera = ref(
+      "camera",
+      el(
+        "button",
+        {
+          className: "camera",
+          "aria-label": "Open the camera",
+          onclick: () =>
+            this.dispatchEvent(
+              new CustomEvent("hass-more-info", {
+                bubbles: true,
+                composed: true,
+                detail: { entityId: this._config.camera },
+              }),
+            ),
+        },
+        ref("picture", el("img", { alt: "" })),
+      ),
+    );
+    const start = ref(
+      "start",
+      el(
+        "div",
+        { className: "row" },
+        el("div", { className: "grow" }, pick("playlist", "Playlist", () => {
+          this._playlist = refs.playlist.value;
+        })),
+        ref("startButton", el("button", { onclick: () => this._start() }, "Start")),
+      ),
+    );
+    const levels = ref(
+      "levels",
+      el(
+        "div",
+        { className: "levels" },
+        level("volume", "Volume", (value) =>
+          this._call("media_player", "volume_set", this._entity, { volume_level: value / 100 }),
+        ),
+        level("brightness", "Brightness", (value) =>
+          this._call("number", "set_value", this._main?.ids["number.brightness"], { value }),
+        ),
+      ),
+    );
+    refs.brightness.max = 200;
+    const test = ref(
+      "test",
+      el(
+        "details",
+        {},
+        el("summary", {}, "Test lights"),
+        el(
+          "div",
+          { className: "test" },
+          ref("testControllerBox", pick("testController", "Controller to test", () => {
+            this._testId = refs.testController.value;
+            this._update();
+          })),
+          el(
+            "div",
+            { className: "row" },
+            icon("testPrevious", "Previous lights", "mdi:chevron-left", () => this._stepTest(-1)),
+            el("div", { className: "grow" }, pick("testLights", "Lights to test", () =>
+              this._setTest("test_lights", refs.testLights.value),
+            )),
+            icon("testNext", "Next lights", "mdi:chevron-right", () => this._stepTest(1)),
+          ),
+          pick("testPattern", "Pattern", () => this._setTest("test_pattern", refs.testPattern.value)),
+          level("testBrightness", "Test brightness", (value) =>
+            this._call("number", "set_value", this._tested?.ids["number.test_brightness"], { value }),
+          ),
+          ref("testToggle", el("button", { onclick: () => this._toggleTest() }, "Start test")),
+        ),
+      ),
+    );
+    refs.testBrightness.min = 1;
+    const run = ref(
+      "run",
+      el(
+        "details",
+        { ontoggle: () => refs.run.open && this._loadCommands() },
+        el("summary", {}, "Run command"),
+        el(
+          "div",
+          { className: "test" },
+          ref("runControllerBox", pick("runController", "Controller to run it on", () => {
+            this._runId = refs.runController.value;
+            this._update();
+          })),
+          pick("command", "Command", () => this._chooseCommand(refs.command.value)),
+          ref("commandInfo", el("p", { className: "muted", hidden: true })),
+          ref("fields", el("div", { className: "fields" })),
+          ref("extraFields", el("div", { className: "fields" })),
+          ref("runButton", el("button", { disabled: true, onclick: () => this._runCommand() }, "Run")),
+          ref("result", el("p", { className: "result", role: "status" })),
+        ),
+      ),
+    );
+    this._rows = new Map();
+    this._forms = {};
+    this._refs = refs;
+    root.append(
+      el("style", {}, STYLE),
+      el(
+        "ha-card",
+        {},
+        el(
+          "div",
+          { className: "stack" },
+          now,
+          strand,
+          transport,
+          stopChoices,
+          queue,
+          next,
+          sky,
+          start,
+          presets,
+          levels,
+          power,
+          camera,
+          ref("controllers", el("ul", { className: "controllers" })),
+          test,
+          run,
+        ),
+      ),
+    );
+    if (this.isConnected) this._observer?.observe(refs.strandBox);
+  }
+
+  // Showing the state
+
+  _state(controller, key) {
+    const id = controller?.ids[key];
+    return id ? this._hass.states[id] : undefined;
+  }
+
+  _is(controller, key) {
+    return this._state(controller, key)?.state === "on";
+  }
+
+  _update() {
+    const { _hass: hass, _config: config, _refs: refs } = this;
+    this._entity = config.entity || findPlayer(hass);
+    this._main = this._controllers.find(
+      ({ ids }) => ids["media_player.player"] === this._entity,
+    );
+    const player = hass.states[this._entity];
+    const testing = this._is(this._main, "switch.test");
+    const features = player?.attributes.supported_features ?? 0;
+    const active = player?.state === "playing" || player?.state === "paused";
+    const usable = !missing(player) && player.state !== "off";
+
+    setText(refs.name, config.name || this._main?.name || "Falcon Player");
+    const status = this._state(this._main, "sensor.status");
+    setText(
+      refs.state,
+      usable && status ? hass.formatEntityState(status) : "",
+    );
+    const [title, detail] = this._describe(player, testing);
+    setText(refs.title, title);
+    setText(refs.detail, detail);
+    refs.detail.hidden = !detail;
+
+    const controls = usable && features & FEATURE.PLAY;
+    refs.transport.hidden = !controls || !active;
+    const playing = player?.state === "playing";
+    const label = playing ? "Pause" : "Resume";
+    refs.play.title = label;
+    refs.play.setAttribute("aria-label", label);
+    refs.play.firstChild.setAttribute("icon", playing ? "mdi:pause" : "mdi:play");
+    // With nothing playing, starting something is the main thing to do.
+    refs.startButton.classList.toggle("main", !active && !testing);
+    if (!active || !controls) this._toggleStop(false);
+
+    this._updateNext(usable, active, testing);
+    const playlists = player?.attributes.source_list ?? [];
+    refs.start.hidden = !config.playlists || !controls || !playlists.length;
+    if (!playlists.includes(this._playlist)) {
+      const next = this._state(this._main, "sensor.next_playlist")?.state;
+      this._playlist = playlists.includes(next) ? next : playlists[0];
+    }
+    setOptions(refs.playlist, playlists.map((name) => [name, name]), this._playlist ?? "");
+
+    const volume = player?.attributes.volume_level;
+    const brightness = this._state(this._main, "number.brightness");
+    refs.volumeRow.hidden = !usable || volume === undefined || volume === null;
+    refs.brightnessRow.hidden = missing(brightness);
+    refs.levels.hidden = !config.levels || (refs.volumeRow.hidden && refs.brightnessRow.hidden);
+    this._setLevel("volume", Math.round((volume ?? 0) * 100));
+    this._setLevel("brightness", Number(brightness?.state));
+
+    this._updateQueue(usable && active && !testing);
+    this._updatePresets(usable);
+    this._updateExtras();
+    this._updateControllers();
+    this._updateTest();
+    this._updateRun();
+    this._tick();
+  }
+
+  /** What the schedule starts next, and a way not to wait for it. */
+  _updateNext(usable, active, testing) {
+    const { _refs: refs, _config: config } = this;
+    const name = this._state(this._main, "sensor.next_playlist");
+    const start = this._state(this._main, "sensor.next_start");
+    const at = missing(start) ? undefined : new Date(start.state);
+    const known = config.schedule && usable && !testing && !missing(name) && at > Date.now();
+    setHidden(refs.next, !known);
+    if (known) this._say(refs.showsText, "Next show: ", name.state, `, ${this._when(at)}`);
+    // During a show, FPP would cut it off to start the next one.
+    const button = this._state(this._main, "button.next_scheduled");
+    setHidden(refs.early, active || !button || button.state === "unavailable");
+
+    const calendar = this._state(this._main, "calendar.shows");
+    const key = `${calendar?.entity_id} ${start?.state} ${Math.floor(Date.now() / 36e5)}`;
+    if (!missing(calendar) && key !== this._showsKey) {
+      this._showsKey = key;
+      this._loadShows(calendar.entity_id);
+    }
+  }
+
+  /** Text with the part that matters in the middle. */
+  _say(node, before, main = "", after = "") {
+    const key = JSON.stringify([before, main, after]);
+    if (node.dataset.key === key) return;
+    node.dataset.key = key;
+    node.replaceChildren(before, el("b", {}, main), after);
+  }
+
+  /** The shows of the next seven days. */
+  async _loadShows(calendar) {
+    const now = Date.now();
+    const period = new URLSearchParams({
+      start: new Date(now).toISOString(),
+      end: new Date(now + 7 * DAY).toISOString(),
+    });
+    try {
+      const events = await this._hass.callApi("GET", `calendars/${calendar}?${period}`);
+      this._shows = events.map(({ summary, start, end }) => ({
+        name: summary,
+        start: new Date(start.dateTime),
+        end: new Date(end.dateTime),
+      }));
+    } catch {
+      this._showsKey = undefined; // The next update tries again.
+      return;
+    }
+    const coming = this._shows.filter(({ start }) => start > now);
+    const several = new Set(coming.map(({ name }) => name)).size > 1;
+    this._refs.showsList.replaceChildren(
+      ...coming.map(({ name, start, end }) => {
+        const day = this._day(start);
+        return el(
+          "li",
+          {},
+          el("div", {}, day[0].toUpperCase() + day.slice(1), ...(several ? [el("small", {}, name)] : [])),
+          el("span", {}, `${this._time(start)} to ${this._time(end)}`),
+        );
+      }),
+    );
+    this._refs.shows.classList.toggle("bare", coming.length < 2);
+    this._updateSky();
+  }
+
+  /** What comes after the current item, and the whole playlist below it. */
+  _updateQueue(active) {
+    const { _refs: refs, _config: config } = this;
+    const show = config.queue && active && this._main?.ids["sensor.next_item"];
+    if (!show) {
+      setHidden(refs.queue, true);
+      this._queueKey = undefined;
+      return;
+    }
+    const { attributes, state } = this._hass.states[this._entity];
+    const next = this._state(this._main, "sensor.next_item");
+    const status = this._state(this._main, "sensor.status")?.state;
+    const key = JSON.stringify([
+      this._entity,
+      state,
+      status,
+      attributes.source,
+      attributes.playlist_item,
+      attributes.media_title,
+      attributes.repeat,
+      next?.state,
+      next?.attributes.artist,
+    ]);
+    if (key === this._queueKey) return;
+    this._queueKey = key;
+    this._loadQueue(status);
+  }
+
+  async _loadQueue(status) {
+    const { _refs: refs, _queueKey: key } = this;
+    clearTimeout(this._queueTimer);
+    let queue;
+    try {
+      queue = await this._hass.callWS({ type: `${PLATFORM}/queue`, entity_id: this._entity });
+    } catch {
+      queue = null;
+    }
+    if (key !== this._queueKey) return;
+    setHidden(refs.queue, !queue);
+    if (!queue) return;
+    const { items } = queue;
+    const artist = queue.next_artist ? ` by ${queue.next_artist}` : "";
+    if (status === "stopping_gracefully") this._say(refs.queueText, "Stops after this one");
+    else if (queue.next) this._say(refs.queueText, "Up next: ", queue.next, artist);
+    else if (queue.ending) this._say(refs.queueText, "The show ends with this one");
+    else if (queue.resumes) this._say(refs.queueText, "Up next: back to ", queue.resumes);
+    else if (queue.shuffles && status !== "stopping_after_loop") {
+      this._say(refs.queueText, "Up next: FPP shuffles the playlist again");
+    } else this._say(refs.queueText, "This is the last one");
+    refs.queue.classList.toggle("bare", items.length < 2);
+    refs.queueList.replaceChildren(
+      ...items.map((item) =>
+        el(
+          "li",
+          { className: item.current ? "current" : item.coming ? "" : "past" },
+          el("div", {}, item.title, ...(item.artist ? [el("small", {}, item.artist)] : [])),
+          el("span", {}, item.duration ? clock(item.duration) : ""),
+        ),
+      ),
+    );
+    // Titles come in one by one the first time.
+    if (queue.pending && this.isConnected) {
+      this._queueTimer = setTimeout(() => this._loadQueue(status), 5000);
+    }
+  }
+
+  _updatePresets(usable) {
+    const { _refs: refs, _config: config, _hass: hass } = this;
+    const presets = (this._main?.presets ?? [])
+      .map((id) => hass.states[id])
+      .filter(
+        (state) =>
+          state && state.state !== "unavailable" && !TRIGGERS.test(state.attributes.preset ?? ""),
+      );
+    setHidden(refs.presets, !config.presets || !usable || !presets.length);
+    const key = JSON.stringify(presets.map((state) => [state.entity_id, state.attributes.preset]));
+    if (key === refs.presets.dataset.key) return;
+    refs.presets.dataset.key = key;
+    refs.presets.replaceChildren(
+      ...presets.map(({ entity_id, attributes }) =>
+        el(
+          "button",
+          { onclick: () => this._call("button", "press", entity_id) },
+          attributes.preset ?? attributes.friendly_name,
+        ),
+      ),
+    );
+  }
+
+  // Things from elsewhere in Home Assistant
+
+  _updateExtras() {
+    const { _refs: refs, _config: config, _hass: hass } = this;
+    const key = JSON.stringify(this._power);
+    if (key !== refs.power.dataset.key) {
+      refs.power.dataset.key = key;
+      this._powerRows = this._power.map((id) => {
+        const name = el("span");
+        const control = toggle(id, () =>
+          this._call(
+            "homeassistant",
+            control.getAttribute("aria-checked") === "true" ? "turn_off" : "turn_on",
+            id,
+          ),
+        );
+        return { id, name, control, item: el("li", {}, name, control) };
+      });
+      refs.power.replaceChildren(...this._powerRows.map(({ item }) => item));
+    }
+    setHidden(refs.power, !this._power.length);
+    for (const { id, name, control } of this._powerRows) {
+      const state = hass.states[id];
+      const label = state?.attributes.friendly_name ?? id;
+      setText(name, missing(state) ? `${label}: not available` : label);
+      control.setAttribute("aria-label", label);
+      control.setAttribute("aria-checked", String(state?.state === "on"));
+      control.disabled = missing(state);
+    }
+    setHidden(refs.camera, !config.camera || missing(hass.states[config.camera]));
+    const weather = hass.states[config.weather];
+    const hourly = (weather?.attributes.supported_features ?? 0) & HOURLY_FORECAST;
+    this._followForecast(hourly && this.isConnected ? config.weather : undefined);
+    this._updateSky();
+  }
+
+  _followForecast(entity) {
+    if (entity === this._forecastOf) return;
+    this._forecastOf = entity;
+    this._forecast = undefined;
+    this._stopForecast?.then((stop) => stop?.()).catch(() => {});
+    this._stopForecast =
+      entity &&
+      this._hass.connection
+        .subscribeMessage(
+          ({ forecast }) => {
+            if (entity !== this._forecastOf) return;
+            this._forecast = forecast;
+            this._updateSky();
+          },
+          { type: "weather/subscribe_forecast", forecast_type: "hourly", entity_id: entity },
+        )
+        .catch(() => undefined);
+  }
+
+  /** The weather now, and the worst of it during the show. */
+  _updateSky() {
+    const { _refs: refs, _hass: hass } = this;
+    const weather = hass.states[this._config.weather];
+    setHidden(refs.sky, missing(weather));
+    if (refs.sky.hidden) return;
+    const { temperature, temperature_unit, wind_speed, wind_speed_unit } = weather.attributes;
+    const speed = (value) => `${Math.round(value)} ${wind_speed_unit ?? ""}`.trim();
+    const lines = [
+      [
+        hass.formatEntityState(weather),
+        temperature === undefined || temperature === null
+          ? ""
+          : `${Math.round(temperature)} ${temperature_unit ?? "°"}`,
+        wind_speed ? `wind ${speed(wind_speed)}` : "",
+      ]
+        .filter(Boolean)
+        .join(", "),
+    ];
+    const show = (this._shows ?? []).find(({ end }) => end > Date.now());
+    const hours = (this._forecast ?? []).filter(({ datetime }) => {
+      const at = new Date(datetime);
+      return show && at < show.end && +at + 36e5 > Math.max(show.start, Date.now());
+    });
+    const most = (name) =>
+      Math.max(...hours.map((hour) => hour[name]).filter((value) => Number.isFinite(value)));
+    const wet = most("precipitation_probability");
+    const gusts = most("wind_gust_speed");
+    const wind = most("wind_speed");
+    const during = [
+      wet > 0 ? `up to ${wet}% chance of rain or snow` : wet === 0 ? "dry" : "",
+      gusts > 0 ? `gusts to ${speed(gusts)}` : wind > 0 ? `wind to ${speed(wind)}` : "",
+    ].filter(Boolean);
+    if (during.length) {
+      const now = show.start <= Date.now();
+      lines.push(`${now ? "Rest of the show" : "During the next show"}: ${during.join(", ")}`);
+    }
+    setText(refs.sky, lines.join("\n"));
+  }
+
+  /** A new picture now and then, more often while there is something to see. */
+  _updateCamera(busy) {
+    const { _refs: refs, _hass: hass } = this;
+    const path = hass.states[this._config.camera]?.attributes.entity_picture;
+    if (refs.camera.hidden || !path || this._loading) return;
+    if (Date.now() - (this._pictureAt ?? 0) < (busy ? 3000 : 10000)) return;
+    // Load it out of sight first, so that the old one stays until then.
+    const url = `${hass.hassUrl?.(path) ?? path}&_=${Date.now()}`;
+    const image = new Image();
+    this._loading = true;
+    const done = () => {
+      this._loading = false;
+      this._pictureAt = Date.now();
+    };
+    image.onload = () => {
+      refs.picture.src = url;
+      done();
+    };
+    image.onerror = done;
+    image.src = url;
+  }
+
+  /** The heading and the line below it. */
+  _describe(player, testing) {
+    if (!player) {
+      return this._controllers.length
+        ? ["Controller not found", "Choose one in the settings of this card."]
+        : ["No controllers yet", "Add one under Settings > Devices & services."];
+    }
+    if (missing(player)) {
+      return ["Not reachable", "Check that the controller has power and is on the network."];
+    }
+    if (player.state === "off") {
+      return ["FPP is not running", "Restart the FPP service on the controller's device page."];
+    }
+    const { attributes } = player;
+    if (testing) {
+      const lights = this._state(this._main, "select.test_lights");
+      const pattern = this._state(this._main, "select.test_pattern");
+      return [
+        "Testing lights",
+        [lights?.state, pattern && this._hass.formatEntityState(pattern)].filter(Boolean).join("\n"),
+      ];
+    }
+    if (player.state === "playing" || player.state === "paused") {
+      const end = this._state(this._main, "sensor.show_end");
+      const until = missing(end) ? "" : `, until ${this._time(new Date(end.state))}`;
+      const place =
+        attributes.playlist_items > 1
+          ? `${attributes.source}, ${attributes.playlist_item} of ${attributes.playlist_items}`
+          : attributes.source;
+      const title = attributes.media_title || attributes.source || "Playing";
+      const lines = [
+        attributes.media_artist,
+        place && place !== title ? `${place}${until}` : until.replace(", u", "U"),
+      ];
+      return [title, lines.filter(Boolean).join("\n")];
+    }
+    if (this._state(this._main, "sensor.mode")?.state === "remote") {
+      return ["Waiting for the player", "This controller lights up when its player starts."];
+    }
+    const at = this._state(this._main, "sensor.next_start");
+    return ["Nothing playing", missing(at) ? "Nothing is scheduled." : ""];
+  }
+
+  /** "5:30 PM", in the person's own format and time zone. */
+  _time(date) {
+    const { locale } = this._hass;
+    return new Intl.DateTimeFormat(locale.language, {
+      timeZone: this._timeZone,
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: { 12: true, 24: false }[locale.time_format],
+    }).format(date);
+  }
+
+  get _timeZone() {
+    const { locale, config } = this._hass;
+    return locale.time_zone === "server" ? config.time_zone : undefined;
+  }
+
+  /** "today", "Monday" or "January 5" */
+  _day(date) {
+    const { _timeZone: timeZone } = this;
+    const day = (value) =>
+      new Intl.DateTimeFormat("en-CA", { timeZone, dateStyle: "short" }).format(value);
+    if (day(date) === day(Date.now())) return "today";
+    if (day(date) === day(Date.now() + DAY)) return "tomorrow";
+    const soon = date - Date.now() < 6 * DAY;
+    return new Intl.DateTimeFormat(
+      this._hass.locale.language,
+      soon ? { timeZone, weekday: "long" } : { timeZone, month: "long", day: "numeric" },
+    ).format(date);
+  }
+
+  /** "today at 5:30 PM" */
+  _when(date) {
+    return `${this._day(date)} at ${this._time(date)}`;
+  }
+
+  _setLevel(name, value) {
+    const input = this._refs[name];
+    if (this._held === input || Number.isNaN(value)) return;
+    input.value = value;
+    showLevel(input, this._refs[`${name}Value`]);
+  }
+
+  _updateControllers() {
+    const { _refs: refs, _config: config } = this;
+    refs.controllers.hidden = !config.controllers || !this._controllers.length;
+    if (refs.controllers.hidden) return;
+    const first = this._controllers.filter((controller) => controller === this._main);
+    const others = this._controllers.filter((controller) => controller !== this._main);
+    const items = [...first, ...others].map((controller) => {
+      let row = this._rows.get(controller.id);
+      if (!row) this._rows.set(controller.id, (row = this._buildRow(controller.id)));
+      this._updateRow(row, controller);
+      return row.item;
+    });
+    // Moving an element closes menus and drops the focus, so only when needed.
+    if (items.some((item, index) => refs.controllers.children[index] !== item) ||
+        refs.controllers.children.length !== items.length) {
+      refs.controllers.replaceChildren(...items);
+    }
+  }
+
+  /** One controller: a line that opens to its details and ports. */
+  _buildRow(id) {
+    const href = `/config/devices/device/${id}`;
+    const row = { ports: new Map() };
+    const part = (name, node) => (row[name] = node);
+    const fact = (name, label) =>
+      part(name, el("div", {}, el("dt", {}, label), el("dd")));
+    row.item = el(
+      "li",
+      {},
+      el(
+        "details",
+        {},
+        part(
+          "summary",
+          el(
+            "summary",
+            {},
+            part("lamp", el("span", { className: "lamp" })),
+            el("span", { className: "what" }, part("name", el("b")), part("status", el("span"))),
+            part("health", el("span", { className: "health muted" })),
+          ),
+        ),
+        el(
+          "div",
+          { className: "more" },
+          el(
+            "dl",
+            { className: "facts" },
+            fact("cpu", "CPU"),
+            fact("memory", "Memory"),
+            fact("disk_used", "Storage"),
+            fact("version", "Version"),
+          ),
+          part("portList", el("ul", { className: "ports" })),
+          el(
+            "div",
+            { className: "links" },
+            el(
+              "a",
+              {
+                href,
+                onclick: (event) => {
+                  if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+                  event.preventDefault();
+                  history.pushState(null, "", href);
+                  window.dispatchEvent(
+                    new CustomEvent("location-changed", { detail: { replace: false } }),
+                  );
+                },
+              },
+              "Device page",
+            ),
+            part("page", el("a", { target: "_blank", rel: "noreferrer" })),
+          ),
+        ),
+      ),
+      part("fix", el("button", { className: "fix", hidden: true, onclick: () => this._restart(row) })),
+    );
+    return row;
+  }
+
+  _updateRow(row, controller) {
+    row.controller = controller;
+    const { level, problems, restart } = this._problems(controller);
+    const status = this._state(controller, "sensor.status");
+    const update = this._is(controller, "binary_sensor.update_available");
+    row.lamp.className = `lamp ${level}`;
+    setText(row.name, controller.name);
+    setText(
+      row.status,
+      [
+        missing(status) ? "" : this._hass.formatEntityState(status),
+        update ? "update available" : "",
+      ].filter(Boolean).join(", "),
+    );
+    setText(row.health, this._health(controller));
+    const key = JSON.stringify(problems);
+    if (key !== row.problems) {
+      row.problems = key;
+      row.summary.querySelectorAll(".problem").forEach((node) => node.remove());
+      row.summary.append(...problems.map((text) => el("span", { className: "problem" }, text)));
+    }
+    for (const name of ["cpu", "memory", "disk_used"]) {
+      const state = this._state(controller, `sensor.${name}`);
+      setHidden(row[name], missing(state));
+      if (!missing(state)) setText(row[name].lastChild, this._hass.formatEntityState(state));
+    }
+    setHidden(row.version, !controller.version);
+    setText(row.version.lastChild, controller.version ?? "");
+    setHidden(row.page, !/^https?:/.test(controller.url ?? ""));
+    if (!row.page.hidden) row.page.href = controller.url;
+    setText(row.page, update ? "Update FPP on its own page" : "Open FPP");
+
+    row.restart = restart;
+    setHidden(row.fix, !restart);
+    if (!restart) row.asked = false;
+    const word = restart === "reboot" ? "Reboot" : "Restart FPP";
+    setText(row.fix, row.asked ? `Lights are running. ${word} anyway?` : word);
+    this._updatePorts(row);
+  }
+
+  /** The current of each port next to its switch. */
+  _updatePorts(row) {
+    const { controller } = row;
+    const ports = new Map();
+    for (const id of controller.ports) {
+      const state = this._hass.states[id];
+      const name = state?.attributes.port;
+      if (!name || state.state === "unavailable") continue;
+      if (!ports.has(name)) ports.set(name, {});
+      ports.get(name)[id.split(".")[0]] = state;
+    }
+    const names = [...ports.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    setHidden(row.portList, !names.length);
+    const key = JSON.stringify(names);
+    if (key !== row.portNames) {
+      row.portNames = key;
+      row.ports = new Map(names.map((name) => [name, this._buildPort(row, name)]));
+      row.portList.replaceChildren(...[...row.ports.values()].map(({ item }) => item));
+    }
+    const amps = (state) =>
+      Number(state?.state) / (state?.attributes.unit_of_measurement === "mA" ? 1000 : 1) || 0;
+    // Bars compare ports with each other. Below 1 A in all, they stay short.
+    const most = Math.max(1, ...names.map((name) => amps(ports.get(name).sensor)));
+    const tripped =
+      this._state(controller, "binary_sensor.port_fuses")?.attributes.tripped_ports ?? [];
+    const lights = this._state(controller, "select.test_lights")?.attributes.options ?? [];
+    for (const name of names) {
+      const { sensor, switch: power } = ports.get(name);
+      const port = row.ports.get(name);
+      // With one smart receiver, FPP names its lights without the letter.
+      const starts = [`${name}: `, `${name.replace(/A$/, "")}: `];
+      const found = lights.find((option) => starts.some((start) => option.startsWith(start)));
+      const props = found?.slice(found.indexOf(": ") + 2) ?? "";
+      setText(port.props, props);
+      port.where.title = props ? `${name}: ${props}` : name;
+      const fuse = tripped.includes(name);
+      port.item.classList.toggle("tripped", fuse);
+      setText(
+        port.amps,
+        fuse ? "Fuse tripped" : missing(sensor) ? "" : this._hass.formatEntityState(sensor),
+      );
+      port.bar.style.setProperty("--fill", `${fuse ? 0 : Math.round((amps(sensor) / most) * 100)}%`);
+      setHidden(port.bar, !sensor);
+      setHidden(port.power, !power);
+      port.power.setAttribute("aria-checked", String(power?.state === "on"));
+      port.entity = power?.entity_id;
+    }
+  }
+
+  _buildPort(row, name) {
+    const port = {};
+    port.props = el("span");
+    port.where = el("div", { className: "where" }, name, port.props);
+    port.amps = el("div", { className: "amps" });
+    port.bar = el("div", { className: "bar" }, el("i"));
+    port.power = toggle(`Power of ${name}`, () => {
+      const on = port.power.getAttribute("aria-checked") === "true";
+      this._call("switch", on ? "turn_off" : "turn_on", port.entity);
+    });
+    port.item = el("li", {}, port.where, port.amps, port.power, port.bar);
+    return port;
+  }
+
+  /** Restarting stops the show, so ask again while there is one. */
+  _restart(row) {
+    const { controller, restart } = row;
+    const player = this._state(controller, "media_player.player");
+    if (["playing", "paused"].includes(player?.state) && !row.asked) {
+      row.asked = true;
+      setTimeout(() => {
+        row.asked = false;
+        this._updateRow(row, row.controller);
+      }, 6000);
+    } else {
+      row.asked = false;
+      this._call("button", "press", controller.ids[`button.${restart}`]);
+    }
+    this._updateRow(row, controller);
+  }
+
+  /** The numbers that show trouble first: the hottest and the lowest voltage. */
+  _health(controller) {
+    const states = controller.sensors.map((id) => this._hass.states[id]).filter((s) => !missing(s));
+    const extreme = (kind, better) =>
+      states
+        .filter((s) => s.attributes.device_class === kind && Number.isFinite(Number(s.state)))
+        .reduce((a, b) => (a && better(Number(a.state), Number(b.state)) ? a : b), undefined);
+    const current = this._state(controller, "sensor.total_current");
+    return [
+      extreme("temperature", (a, b) => a >= b),
+      extreme("voltage", (a, b) => a <= b),
+      missing(current) || Number(current.state) === 0 ? undefined : current,
+    ]
+      .filter(Boolean)
+      .map((state) => this._hass.formatEntityState(state))
+      .join(", ");
+  }
+
+  _problems(controller) {
+    const player = this._state(controller, "media_player.player");
+    if (missing(player)) return { level: "bad", problems: ["Not reachable"] };
+    if (player.state === "off") return { level: "bad", problems: ["FPP is not running"] };
+    const problems = [];
+    let level = "";
+    const fuses = this._state(controller, "binary_sensor.port_fuses");
+    if (fuses?.state === "on") {
+      level = "bad";
+      problems.push(`Fuse tripped: ${fuses.attributes.tripped_ports?.join(", ")}`);
+    }
+    const step = this._state(controller, "binary_sensor.out_of_step");
+    if (step?.state === "on") {
+      const { expected, actual } = step.attributes;
+      level = "bad";
+      problems.push(
+        actual ? `Playing ${actual} instead of ${expected}` : `Not playing along with ${expected}`,
+      );
+    }
+    if (this._is(controller, "binary_sensor.power")) problems.push("Power supply is too weak");
+    const warnings = this._state(controller, "binary_sensor.warnings");
+    if (warnings?.state === "on") problems.push(...(warnings.attributes.warnings ?? []));
+    let restart;
+    const needed = this._state(controller, "binary_sensor.restart_needed");
+    if (needed?.state === "on") {
+      restart = needed.attributes.reboot ? "reboot" : "restart_fppd";
+      problems.push(
+        needed.attributes.reboot
+          ? "Reboot to apply changed settings"
+          : "Restart FPP to apply changed settings",
+      );
+      // A button that nobody has pressed yet is "unknown", and works.
+      const button = this._state(controller, `button.${restart}`);
+      if (!button || button.state === "unavailable") restart = undefined;
+    }
+    return { level: level || (problems.length ? "warn" : ""), problems, restart };
+  }
+
+  _updateTest() {
+    const { _refs: refs, _config: config, _hass: hass } = this;
+    const testable = this._controllers.filter(({ ids }) => !missing(hass.states[ids["switch.test"]]));
+    refs.test.hidden = !config.test || !testable.length;
+    if (refs.test.hidden) return;
+    this._tested =
+      testable.find(({ id }) => id === this._testId) ??
+      testable.find((controller) => this._is(controller, "switch.test")) ??
+      testable.find((controller) => controller === this._main) ??
+      testable[0];
+    refs.testControllerBox.hidden = testable.length < 2;
+    setOptions(refs.testController, testable.map(({ id, name }) => [id, name]), this._tested.id);
+
+    const lights = this._state(this._tested, "select.test_lights");
+    const options = lights?.attributes.options ?? [];
+    setOptions(refs.testLights, options.map((name) => [name, name]), lights?.state ?? "");
+    refs.testPrevious.disabled = refs.testNext.disabled = options.length < 2;
+    const pattern = this._state(this._tested, "select.test_pattern");
+    setOptions(
+      refs.testPattern,
+      (pattern?.attributes.options ?? []).map((name) => [name, hass.formatEntityState(pattern, name)]),
+      pattern?.state ?? "",
+    );
+    const brightness = this._state(this._tested, "number.test_brightness");
+    refs.testBrightnessRow.hidden = missing(brightness);
+    this._setLevel("testBrightness", Number(brightness?.state));
+    const on = this._is(this._tested, "switch.test");
+    setText(refs.testToggle, on ? "Stop test" : "Start test");
+    refs.testToggle.classList.toggle("main", on);
+    // Someone has to find the way to turn it off.
+    if (on && !this._wasTesting) refs.test.open = true;
+    this._wasTesting = on;
+  }
+
+  // Running commands
+
+  _updateRun() {
+    const { _refs: refs, _config: config, _hass: hass } = this;
+    const usable = this._controllers.filter(({ ids }) => {
+      const player = hass.states[ids["media_player.player"]];
+      return !missing(player) && player.state !== "off";
+    });
+    setHidden(refs.run, !config.commands || !usable.length);
+    if (refs.run.hidden) return;
+    const target =
+      usable.find(({ id }) => id === this._runId) ??
+      usable.find((controller) => controller === this._main) ??
+      usable[0];
+    setHidden(refs.runControllerBox, usable.length < 2);
+    setOptions(refs.runController, usable.map(({ id, name }) => [id, name]), target.id);
+    if (target.id === this._runTarget?.id) return;
+    this._runTarget = target;
+    this._commands = undefined;
+    if (refs.run.open) this._loadCommands();
+  }
+
+  _ask(type, data = {}) {
+    return this._hass.callWS({
+      type: `${PLATFORM}/${type}`,
+      entity_id: this._runTarget.ids["media_player.player"],
+      ...data,
+    });
+  }
+
+  _showResult(text, failed = false) {
+    setText(this._refs.result, text);
+    this._refs.result.classList.toggle("failed", failed);
+  }
+
+  /** Each controller has its own commands, also those of its plugins. */
+  async _loadCommands() {
+    const { _refs: refs, _runTarget: target } = this;
+    if (!target || this._commands) return;
+    try {
+      const commands = await this._ask("commands");
+      if (target !== this._runTarget) return;
+      this._commands = commands;
+    } catch (error) {
+      if (target === this._runTarget) this._showResult(error.message, true);
+      return;
+    }
+    const names = this._commands.map(({ name }) => name);
+    const chosen = names.includes(refs.command.value) ? refs.command.value : "";
+    setOptions(
+      refs.command,
+      [["", "Choose a command"], ...names.map((name) => [name, name])],
+      chosen,
+    );
+    this._chooseCommand(chosen);
+  }
+
+  _chooseCommand(command) {
+    const { _refs: refs } = this;
+    this._clearFields("extraFields");
+    this._clearFields("fields");
+    const info = this._commands?.find(({ name }) => name === command)?.description ?? "";
+    setText(refs.commandInfo, info);
+    setHidden(refs.commandInfo, !info);
+    if (command) this._loadFields("fields", { command });
+  }
+
+  /** Some choices, such as an effect, bring fields of their own. */
+  _chooseExtra(command, choice) {
+    this._clearFields("extraFields");
+    if (choice) this._loadFields("extraFields", { command, choice });
+  }
+
+  _clearFields(place) {
+    this._forms[place] = undefined;
+    this._refs[place].replaceChildren();
+    this._showResult("");
+    this._checkFields();
+  }
+
+  async _loadFields(place, request) {
+    // Something else may be chosen before the answer is there.
+    const form = (this._forms[place] = {});
+    try {
+      const fields = await this._ask("command_fields", request);
+      if (this._forms[place] !== form) return;
+      form.fields = fields.map((field) => this._buildField(field, request.command));
+      this._refs[place].replaceChildren(...form.fields.map(({ node }) => node));
+      this._checkFields();
+    } catch (error) {
+      if (this._forms[place] === form) this._showResult(error.message, true);
+    }
+  }
+
+  /** A field, with a way to read it. No value means that it is still needed. */
+  _buildField(field, command) {
+    const { label, type, options = [], blank } = field;
+    const initial = field.default === undefined ? "" : String(field.default);
+    const changed = () => this._checkFields();
+    const help = field.help ? [el("small", {}, field.help)] : [];
+    const built = { field };
+    const wrap = (tag, control, inline = false) =>
+      el(tag, { className: inline ? "field inline" : "field" }, el("span", {}, label), control, ...help);
+
+    if (type === "bool") {
+      const control = toggle(label, () => {
+        const on = control.getAttribute("aria-checked") !== "true";
+        control.setAttribute("aria-checked", String(on));
+        changed();
+      });
+      control.setAttribute("aria-checked", String(["true", "1"].includes(initial)));
+      built.read = () => control.getAttribute("aria-checked");
+      built.node = wrap("div", control, true);
+    } else if (type === "multiple") {
+      const boxes = options.map(([value, text]) => {
+        const box = el("input", { type: "checkbox", value, checked: value === initial, onchange: changed });
+        return [box, el("label", {}, box, text)];
+      });
+      const list = el(
+        "div",
+        { className: "many", role: "group", "aria-label": label },
+        ...(boxes.length ? boxes.map(([, node]) => node) : ["This controller has none"]),
+      );
+      built.read = () => {
+        const values = boxes.filter(([box]) => box.checked).map(([box]) => box.value);
+        return values.length || blank ? values.join(",") : undefined;
+      };
+      built.node = wrap("div", list);
+    } else if (type === "select" || type === "choice") {
+      const known = options.some(([value]) => value === initial);
+      const none = options.length ? "Choose" : "This controller has none";
+      const select = el("select", {
+        "aria-label": label,
+        onchange: () => (type === "choice" ? this._chooseExtra(command, select.value) : changed()),
+      });
+      setOptions(select, known ? options : [["", blank ? "None" : none], ...options], known ? initial : "");
+      built.read = () => (select.value || blank ? select.value : undefined);
+      built.node = wrap("label", el("span", { className: "pick" }, select));
+      if (type === "choice" && known) this._chooseExtra(command, initial);
+    } else {
+      const input = el("input", {
+        type: { number: "number", color: "color", date: "date", time: "time" }[type] ?? "text",
+        value: initial,
+        oninput: changed,
+      });
+      for (const name of ["min", "max", "step"]) {
+        if (field[name] !== undefined) input.setAttribute(name, field[name]);
+      }
+      if (type === "time") input.step = 1;
+      const suggestions = [];
+      if (options.length) {
+        const id = `fpp-${(FppCard.lists = (FppCard.lists ?? 0) + 1)}`;
+        input.setAttribute("list", id);
+        suggestions.push(el("datalist", { id }, ...options.map(([value, text]) => el("option", { value }, text))));
+      }
+      built.read = () =>
+        input.validity.valid && (type !== "number" || input.value || blank) ? input.value : undefined;
+      built.node = wrap("label", el("span", {}, input, ...suggestions), type === "color");
+    }
+    return built;
+  }
+
+  /** Show the fields that count, and allow running once they are filled in. */
+  _checkFields() {
+    const { _refs: refs } = this;
+    const { fields } = this._forms.fields ?? {};
+    const extra = this._forms.extraFields?.fields;
+    const all = [...(fields ?? []), ...(extra ?? [])];
+    for (const { field, read } of all) {
+      if (!field.children) continue;
+      const shown = field.children[read()] ?? [];
+      const names = new Set(Object.values(field.children).flat());
+      for (const other of all) {
+        if (names.has(other.field.name)) setHidden(other.node, !shown.includes(other.field.name));
+      }
+    }
+    const complete =
+      fields &&
+      (extra || !fields.some(({ field }) => field.type === "choice")) &&
+      all.every(({ node, read }) => node.hidden || read() !== undefined);
+    refs.runButton.disabled = !complete || this._running;
+    refs.runButton.classList.toggle("main", Boolean(complete));
+  }
+
+  async _runCommand() {
+    const { _refs: refs, _runTarget: target } = this;
+    const command = refs.command.value;
+    const entity_id = target.ids["media_player.player"];
+    // By position, so a field that does not count still takes its place
+    const fields = [
+      ...this._forms.fields.fields,
+      ...(this._forms.extraFields?.fields ?? []),
+    ];
+    this._running = true;
+    this._checkFields();
+    this._showResult("");
+    try {
+      const { response } = await this._hass.callService(
+        PLATFORM,
+        "run_command",
+        { command, arguments: fields.map(({ read }) => read() ?? "") },
+        { entity_id },
+        false,
+        true,
+      );
+      const result = response?.[entity_id]?.result;
+      const text = typeof result === "string" ? result : JSON.stringify(result, null, 2);
+      this._showResult(text && text !== '""' ? `${command}: ${text}` : `${command}: done`);
+    } catch (error) {
+      this._showResult(error.message || `${command} did not work`, true);
+    }
+    this._running = false;
+    this._checkFields();
+  }
+
+  /** What moves by itself: the time, and the bulbs. */
+  _tick() {
+    const { _refs: refs, _hass: hass } = this;
+    if (!refs || !hass || !this._config || document.hidden) return;
+    const player = hass.states[this._entity];
+    const { media_position: position, media_duration: duration } = player?.attributes ?? {};
+    const active = player?.state === "playing" || player?.state === "paused";
+    const testing = this._is(this._main, "switch.test");
+    this._updateCamera(active || this._controllers.some((item) => this._is(item, "switch.test")));
+    const timed = active && !testing && duration > 0 && position !== undefined;
+    refs.times.hidden = !timed;
+    let progress = 0;
+    if (timed) {
+      let elapsed = position;
+      if (player.state === "playing") {
+        elapsed += (Date.now() - new Date(player.attributes.media_position_updated_at)) / 1000;
+      }
+      elapsed = Math.min(Math.max(elapsed, 0), duration);
+      progress = elapsed / duration;
+      setText(refs.elapsed, clock(elapsed));
+      setText(refs.length, clock(duration));
+    }
+    const box = refs.strandBox;
+    box.setAttribute("aria-label", "Progress of the current item");
+    box.setAttribute("aria-valuenow", String(Math.round(progress * 100)));
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this._strand.show({
+      // Without a length, a playing show still lights the whole string.
+      progress: timed ? progress : 1,
+      active: active && !testing,
+      pattern: testing ? this._state(this._main, "select.test_pattern")?.state || "white" : undefined,
+      step: still ? 0 : Math.floor(Date.now() / 1000) % 12,
+    });
+  }
+
+  // Doing things
+
+  _call(domain, service, entity_id, data = {}) {
+    if (!entity_id) return Promise.resolve();
+    // Home Assistant shows the error itself.
+    return this._hass.callService(domain, service, data, { entity_id }).catch(() => {});
+  }
+
+  _player(service) {
+    this._call("media_player", service, this._entity);
+  }
+
+  _playPause() {
+    const { state } = this._hass.states[this._entity] ?? {};
+    this._player(state === "playing" ? "media_pause" : "media_play");
+  }
+
+  _toggleStop(open) {
+    this._refs.stopChoices.hidden = !open;
+    this._refs.stop.setAttribute("aria-expanded", String(open));
+  }
+
+  _stop(when) {
+    this._toggleStop(false);
+    this._call(PLATFORM, "stop_playlist", this._entity, { when });
+  }
+
+  _start() {
+    this._call(PLATFORM, "start_playlist", this._entity, { playlist: this._refs.playlist.value });
+  }
+
+  _setTest(key, option) {
+    return this._call("select", "select_option", this._tested?.ids[`select.${key}`], { option });
+  }
+
+  /** Walk along the ports and models, for testing outside with a phone. */
+  _stepTest(step) {
+    const lights = this._state(this._tested, "select.test_lights");
+    const options = lights?.attributes.options ?? [];
+    if (!options.length) return;
+    const index = options.indexOf(lights.state) + step;
+    this._setTest("test_lights", options[(index + options.length) % options.length]);
+  }
+
+  _toggleTest() {
+    const on = this._is(this._tested, "switch.test");
+    this._call("switch", on ? "turn_off" : "turn_on", this._tested?.ids["switch.test"]);
+  }
+}
+
+window.customCards = window.customCards || [];
+if (!window.customCards.some((card) => card.type === "fpp-card")) {
+  window.customCards.push({
+    type: "fpp-card",
+    name: "Falcon Player",
+    description: "Your light show: what plays, controls, controller health and light testing",
+    preview: true,
+    documentationURL: "https://github.com/pdobrien/FalconPlayer-HA#dashboard-card",
+    getEntitySuggestion: (hass, entityId) =>
+      hass.entities?.[entityId]?.platform === PLATFORM && entityId.startsWith("media_player.")
+        ? { config: { type: "custom:fpp-card", entity: entityId } }
+        : null,
+  });
+}
+
+// While it starts, Home Assistant replaces window.customElements. This file can
+// load before that, and an element defined then would be lost. So wait for Home
+// Assistant's own element, and look the registry up again afterwards.
+customElements.whenDefined("home-assistant").then(() => {
+  if (!window.customElements.get("fpp-card")) {
+    window.customElements.define("fpp-card", FppCard);
+  }
+});

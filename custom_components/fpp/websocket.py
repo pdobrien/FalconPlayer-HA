@@ -1,0 +1,227 @@
+"""What the dashboard card asks for: the commands, and a form for each."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from homeassistant.auth.permissions.const import POLICY_CONTROL
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import Unauthorized
+from homeassistant.helpers import config_validation as cv, entity_registry as er
+import voluptuous as vol
+
+from .api import FppClient, FppError, default_argument
+from .const import DOMAIN, LOGGER
+from .coordinator import FppConfigEntry
+
+# Lists of other commands or conditions. FPP's own page is the place for those.
+NESTED_TYPES = frozenset({"commandlist", "conditionlist"})
+NUMBER_TYPES = frozenset({"int", "float", "range"})
+PLAIN_TYPES = frozenset({"bool", "color", "date", "time"})
+
+
+@callback
+def async_setup_websocket(hass: HomeAssistant) -> None:
+    """Register the commands."""
+    websocket_api.async_register_command(hass, ws_commands)
+    websocket_api.async_register_command(hass, ws_command_fields)
+    websocket_api.async_register_command(hass, ws_queue)
+
+
+@callback
+def _async_get_entry(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> FppConfigEntry | None:
+    """Return the controller of an entity, or answer that there is none."""
+    entity_id = msg["entity_id"]
+    if not connection.user.permissions.check_entity(entity_id, POLICY_CONTROL):
+        raise Unauthorized(entity_id=entity_id)
+    entity = er.async_get(hass).async_get(entity_id)
+    if (
+        entity
+        and entity.platform == DOMAIN
+        and entity.config_entry_id
+        and (entry := hass.config_entries.async_get_entry(entity.config_entry_id))
+        and entry.state is ConfigEntryState.LOADED
+    ):
+        return entry
+    connection.send_error(
+        msg["id"], websocket_api.ERR_NOT_FOUND, "This controller is not loaded"
+    )
+    return None
+
+
+def _arguments(description: dict[str, Any]) -> list[dict[str, Any]]:
+    return [arg for arg in description.get("args") or [] if isinstance(arg, dict)]
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "fpp/commands", vol.Required("entity_id"): cv.entity_id}
+)
+@callback
+def ws_commands(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """List the commands that a form can cover."""
+    if entry := _async_get_entry(hass, connection, msg):
+        connection.send_result(
+            msg["id"],
+            [
+                {"name": name, "description": command.get("description") or None}
+                for name, command in sorted(
+                    entry.runtime_data.system.data.commands.items(),
+                    key=lambda item: item[0].casefold(),
+                )
+                if not any(
+                    arg.get("type") in NESTED_TYPES for arg in _arguments(command)
+                )
+            ],
+        )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/command_fields",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("command"): str,
+        # What was chosen in a field that brings fields of its own
+        vol.Optional("choice"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_command_fields(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Describe the fields of a command, or those that a choice adds to it."""
+    if not (entry := _async_get_entry(hass, connection, msg)):
+        return
+    data = entry.runtime_data
+    if (command := data.system.data.commands.get(msg["command"])) is None:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "There is no such command"
+        )
+        return
+    arguments = _arguments(command)
+    if (choice := msg.get("choice")) is not None:
+        parent = next((a for a in arguments if a.get("type") == "subcommand"), {})
+        try:
+            arguments = await data.client.get_choice_arguments(
+                str(parent.get("contentListUrl") or ""), choice
+            )
+        except FppError as err:
+            connection.send_error(
+                msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, str(err)
+            )
+            return
+        # These are mostly looks, so take the first option like FPP's own page.
+        # On or off for a GPIO pin, on the other hand, is for a person to say.
+        for arg in arguments:
+            if isinstance(arg.get("contents"), list) and "default" not in arg:
+                arg["default"] = default_argument(arg)
+    connection.send_result(msg["id"], await _async_fields(data.client, arguments))
+
+
+async def _async_fields(
+    client: FppClient, arguments: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Turn FPP's description of arguments into fields, in the same order."""
+    urls = {url for arg in arguments if (url := arg.get("contentListUrl"))}
+
+    async def choices(url: str) -> list[tuple[str, str]] | None:
+        try:
+            return await client.get_choices(url)
+        except FppError as err:
+            LOGGER.debug("Could not read the choices from %s: %s", url, err)
+            return None
+
+    found = dict(
+        zip(urls, await asyncio.gather(*(choices(url) for url in urls)), strict=True)
+    )
+    return [_field(arg, found.get(arg.get("contentListUrl"))) for arg in arguments]
+
+
+def _field(arg: dict[str, Any], listed: list[tuple[str, str]] | None) -> dict[str, Any]:
+    kind = str(arg.get("type"))
+    contents = arg.get("contents")
+    options: list[tuple[str, str]] | None = None
+    if isinstance(contents, dict):
+        options = [(str(value), str(label)) for label, value in contents.items()]
+    elif isinstance(contents, list):
+        options = [(str(value), str(value)) for value in contents]
+    if listed is not None:
+        options = [*(options or []), *listed]
+
+    if kind == "subcommand":
+        shown = "choice"
+    elif kind == "datalist" or (options is None and kind not in PLAIN_TYPES):
+        shown = "number" if kind in NUMBER_TYPES else "text"
+    elif options is not None:
+        shown = "multiple" if kind == "multistring" else "select"
+    else:
+        shown = kind
+
+    default = arg.get("default")
+    if default is None and shown not in ("select", "multiple", "choice"):
+        default = default_argument(arg)
+    field = {
+        "name": arg.get("name"),
+        "label": arg.get("description") or arg.get("name"),
+        "help": arg.get("help"),
+        "type": shown,
+        "default": default,
+        "options": options,
+        # FPP marks nearly everything as needed, so only this is reliable.
+        "blank": bool(arg.get("optional") or arg.get("allowBlanks")),
+        "min": arg.get("min"),
+        "max": arg.get("max"),
+        "step": "any" if kind == "float" else None,
+        # Other fields that only count for some of the options
+        "children": arg.get("children"),
+    }
+    return {key: value for key, value in field.items() if value is not None}
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "fpp/queue", vol.Required("entity_id"): cv.entity_id}
+)
+@callback
+def ws_queue(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return the running playlist, in the order it plays."""
+    if not (entry := _async_get_entry(hass, connection, msg)):
+        return
+    songs = entry.runtime_data.songs
+    status = entry.runtime_data.status.data
+    if (queue := status.queue) is None:
+        connection.send_result(msg["id"], None)
+        return
+    coming = set(queue.upcoming(status.repeat))
+    following = status.next_item
+    connection.send_result(
+        msg["id"],
+        {
+            "items": [
+                {
+                    "title": songs.title(item),
+                    "artist": songs.get(item.song).artist,
+                    "duration": item.duration,
+                    "current": index == queue.position,
+                    "coming": index in coming,
+                }
+                for index, item in enumerate(queue.items)
+                if item.is_show and (not item.skipped or index == queue.position)
+            ],
+            "next": songs.title(following) if following else None,
+            "next_artist": songs.get(following.song).artist if following else None,
+            # Why there may be no next item
+            "ending": status.ending,
+            "shuffles": queue.shuffles and status.repeat and not queue.last_loop,
+            "resumes": status.resumes,
+            # Whether titles are still being looked up
+            "pending": not all(songs.is_known(item.song) for item in queue.items),
+        },
+    )

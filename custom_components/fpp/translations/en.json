@@ -1,0 +1,415 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This controller is already set up",
+      "already_in_progress": "This controller is already being set up",
+      "cannot_connect": "Could not connect to the controller",
+      "no_identity": "The controller did not report a usable ID. Add it by its address instead",
+      "not_fpp": "This device is not a Falcon Player",
+      "reauth_successful": "The password was updated",
+      "reconfigure_successful": "The address was updated",
+      "unknown": "Unexpected error",
+      "wrong_device": "There is a different controller at this address"
+    },
+    "error": {
+      "cannot_connect": "Could not connect. Check the address, and that the controller is on",
+      "invalid_auth": "The username or password is wrong",
+      "invalid_host": "Enter an IP address, host name or URL",
+      "not_fpp": "Something answered, but it is not a Falcon Player",
+      "unknown": "Unexpected error"
+    },
+    "flow_title": "{name}",
+    "step": {
+      "auth": {
+        "data": {
+          "password": "Password",
+          "username": "Username"
+        },
+        "data_description": {
+          "password": "The password of the controller's web page",
+          "username": "FPP uses admin unless you changed it"
+        },
+        "description": "The web page at {url} is protected by a password.",
+        "title": "Sign in"
+      },
+      "confirm": {
+        "description": "Do you want to add {name} ({url})?",
+        "title": "Falcon Player found"
+      },
+      "reauth_confirm": {
+        "data": {
+          "password": "Password",
+          "username": "Username"
+        },
+        "data_description": {
+          "password": "The password of the controller's web page",
+          "username": "FPP uses admin unless you changed it"
+        },
+        "description": "{name} no longer accepts the saved password.",
+        "title": "Sign in again"
+      },
+      "reconfigure": {
+        "data": {
+          "host": "Address"
+        },
+        "data_description": {
+          "host": "The IP address or host name of the controller"
+        },
+        "description": "Change the address of {name}.",
+        "title": "Change address"
+      },
+      "user": {
+        "data": {
+          "host": "Address"
+        },
+        "data_description": {
+          "host": "The IP address or host name of the controller, such as 192.168.1.50 or fpp.local"
+        },
+        "description": "Add one controller. Repeat this for each of your other controllers, or wait for them to be discovered.",
+        "title": "Add a Falcon Player"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "fppd": {
+        "name": "FPP service"
+      },
+      "mqtt": {
+        "name": "MQTT"
+      },
+      "out_of_step": {
+        "name": "Out of step",
+        "state_attributes": {
+          "actual": {
+            "name": "Plays"
+          },
+          "expected": {
+            "name": "Should play"
+          }
+        }
+      },
+      "playing": {
+        "name": "Playing"
+      },
+      "port_fuses": {
+        "name": "Port fuses"
+      },
+      "power": {
+        "name": "Power supply"
+      },
+      "restart_needed": {
+        "name": "Restart needed"
+      },
+      "scheduler": {
+        "name": "Scheduler"
+      },
+      "update_available": {
+        "name": "FPP update"
+      },
+      "warnings": {
+        "name": "Warnings"
+      }
+    },
+    "button": {
+      "next_scheduled": {
+        "name": "Start next scheduled item"
+      },
+      "preset": {
+        "name": "Preset {preset}"
+      },
+      "reboot": {
+        "name": "Reboot"
+      },
+      "restart_fppd": {
+        "name": "Restart FPP service"
+      },
+      "shutdown": {
+        "name": "Shut down"
+      },
+      "stop_after_loop": {
+        "name": "Stop after loop"
+      },
+      "stop_gracefully": {
+        "name": "Stop after current item"
+      }
+    },
+    "calendar": {
+      "shows": {
+        "name": "Shows"
+      }
+    },
+    "number": {
+      "brightness": {
+        "name": "Brightness"
+      },
+      "test_brightness": {
+        "name": "Test brightness"
+      }
+    },
+    "select": {
+      "test_lights": {
+        "name": "Test which lights"
+      },
+      "test_pattern": {
+        "name": "Test pattern",
+        "state": {
+          "blue": "Blue",
+          "green": "Green",
+          "red": "Red",
+          "rgb_chase": "Red, green, blue chase",
+          "rgb_cycle": "Red, green, blue cycle",
+          "rgb_white_chase": "Red, green, blue, white chase",
+          "rgb_white_cycle": "Red, green, blue, white cycle",
+          "white": "White"
+        }
+      }
+    },
+    "sensor": {
+      "cpu": {
+        "name": "CPU usage"
+      },
+      "disk_used": {
+        "name": "Storage used"
+      },
+      "memory": {
+        "name": "Memory usage"
+      },
+      "mode": {
+        "name": "Mode",
+        "state": {
+          "bridge": "Bridge",
+          "player": "Player",
+          "remote": "Remote"
+        }
+      },
+      "next_item": {
+        "name": "Next item"
+      },
+      "next_playlist": {
+        "name": "Next scheduled playlist"
+      },
+      "next_start": {
+        "name": "Next scheduled start"
+      },
+      "playlist": {
+        "name": "Playlist"
+      },
+      "port_current": {
+        "name": "{port} current"
+      },
+      "sequence": {
+        "name": "Sequence"
+      },
+      "show_end": {
+        "name": "Scheduled end"
+      },
+      "song": {
+        "name": "Media file"
+      },
+      "status": {
+        "name": "Status",
+        "state": {
+          "idle": "Idle",
+          "not_running": "Not running",
+          "paused": "Paused",
+          "playing": "Playing",
+          "playing_background": "Playing background media",
+          "playing_media": "Playing media",
+          "stopping_after_loop": "Stopping after loop",
+          "stopping_gracefully": "Stopping after item",
+          "stopping_now": "Stopping",
+          "testing": "Testing"
+        }
+      },
+      "total_current": {
+        "name": "Total current"
+      }
+    },
+    "switch": {
+      "port": {
+        "name": "{port} power"
+      },
+      "test": {
+        "name": "Test lights"
+      }
+    }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "FPP could not run \"{command}\": {error}"
+    },
+    "command_not_sent": {
+      "message": "Could not send \"{command}\" to FPP: {error}"
+    },
+    "invalid_auth": {
+      "message": "The controller did not accept the password"
+    },
+    "missing_argument": {
+      "message": "\"{command}\" needs the argument {argument}"
+    },
+    "not_running": {
+      "message": "The FPP service is not running on this controller"
+    },
+    "nothing_to_play": {
+      "message": "Nothing has played yet. Choose a playlist to start"
+    },
+    "remote_mode": {
+      "message": "This controller is in remote mode and follows its player. Start the playlist on the player instead"
+    },
+    "unknown_argument": {
+      "message": "\"{command}\" has no argument named {argument}. For effects and tests, give the arguments as a list instead"
+    },
+    "unknown_command": {
+      "message": "This controller has no command named \"{command}\". The Get commands action lists them"
+    },
+    "unknown_model": {
+      "message": "This controller has no model named \"{name}\""
+    },
+    "unknown_playlist": {
+      "message": "There is no playlist or sequence named \"{name}\" on this controller"
+    },
+    "unknown_port": {
+      "message": "No pixels are set up on port {name} of this controller"
+    },
+    "update_failed": {
+      "message": "Could not read from the controller: {error}"
+    }
+  },
+  "options": {
+    "error": {
+      "invalid_topic": "Enter a topic without # or +"
+    },
+    "step": {
+      "init": {
+        "data": {
+          "model_lights": "Add a light for each model",
+          "mqtt_topic": "MQTT topic",
+          "scan_interval": "Update interval",
+          "use_mqtt": "Use MQTT for instant updates"
+        },
+        "data_description": {
+          "model_lights": "Control each model by itself, with colors and effects. This can add many lights",
+          "mqtt_topic": "Leave empty to detect it. It looks like falcon/player/FPP",
+          "scan_interval": "How often to ask the controller for its status",
+          "use_mqtt": "Needs the MQTT integration, and FPP connected to the same broker"
+        }
+      }
+    }
+  },
+  "selector": {
+    "stop_when": {
+      "options": {
+        "after_item": "After the current item",
+        "after_loop": "After the current loop",
+        "now": "Now"
+      }
+    },
+    "test_pattern": {
+      "options": {
+        "blue": "Blue",
+        "green": "Green",
+        "red": "Red",
+        "rgb_chase": "Red, green, blue chase",
+        "rgb_cycle": "Red, green, blue cycle",
+        "rgb_white_chase": "Red, green, blue, white chase",
+        "rgb_white_cycle": "Red, green, blue, white cycle",
+        "white": "White"
+      }
+    }
+  },
+  "services": {
+    "get_commands": {
+      "description": "Lists the commands a controller supports, with their arguments.",
+      "name": "Get commands"
+    },
+    "run_command": {
+      "description": "Runs any FPP command, including those added by FPP plugins.",
+      "fields": {
+        "arguments": {
+          "description": "By name, or as a list in the order that FPP uses. Get commands shows both.",
+          "name": "Arguments"
+        },
+        "command": {
+          "description": "Pick a common command, or type the name of any other.",
+          "name": "Command"
+        }
+      },
+      "name": "Run command"
+    },
+    "start_playlist": {
+      "description": "Starts a playlist or sequence.",
+      "fields": {
+        "if_not_running": {
+          "description": "Do nothing when this playlist is already playing.",
+          "name": "Only if not running"
+        },
+        "playlist": {
+          "description": "The name of a playlist, or of a sequence.",
+          "name": "Playlist"
+        },
+        "repeat": {
+          "description": "Repeat until stopped.",
+          "name": "Repeat"
+        },
+        "schedule_protected": {
+          "description": "Keep FPP's scheduler from replacing it. Needs FPP 9.5 or later.",
+          "name": "Protect from schedule"
+        },
+        "start_item": {
+          "description": "The item to start with. The first is 1.",
+          "name": "Start at item"
+        }
+      },
+      "name": "Start playlist"
+    },
+    "stop_playlist": {
+      "description": "Stops what is playing.",
+      "fields": {
+        "when": {
+          "description": "When to stop.",
+          "name": "When"
+        }
+      },
+      "name": "Stop playlist"
+    },
+    "stop_test": {
+      "description": "Stops testing lights.",
+      "name": "Stop test"
+    },
+    "test_lights": {
+      "description": "Shows a test pattern on all lights, or on the ports and models you name.",
+      "fields": {
+        "brightness": {
+          "description": "On top of the brightness set for each string in FPP.",
+          "name": "Brightness"
+        },
+        "color": {
+          "description": "A solid color of your own, instead of the pattern.",
+          "name": "Color"
+        },
+        "duration": {
+          "description": "Stop after this time. A restart of Home Assistant cancels this, and the test goes on.",
+          "name": "Duration"
+        },
+        "models": {
+          "description": "Names of models, exactly as in FPP.",
+          "name": "Models"
+        },
+        "pattern": {
+          "description": "What to show.",
+          "name": "Pattern"
+        },
+        "ports": {
+          "description": "Port numbers with commas in between, such as 1, 2, 45B. Leave ports and models empty to test everything.",
+          "name": "Ports"
+        },
+        "speed": {
+          "description": "The time between steps of a chase or cycle.",
+          "name": "Speed"
+        }
+      },
+      "name": "Test lights"
+    }
+  }
+}

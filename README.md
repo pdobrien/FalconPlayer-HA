@@ -1,0 +1,242 @@
+# FalconPlayer-HA: Falcon Player (FPP) for Home Assistant
+
+Monitor and control your [Falcon Player](https://github.com/FalconChristmas/fpp) light show from Home Assistant. Add as many controllers as you have, whether they are players or remotes.
+
+- **Set up from the UI.** Controllers are discovered on your network, and each one also finds the others it knows through MultiSync.
+- **Always current.** Status is polled locally. If FPP and Home Assistant share an MQTT broker, changes also show up almost at once.
+- **Full control.** Start, stop, pause and skip playlists, set the volume, press your command presets, or run any FPP command from an automation.
+- **Light testing.** Test all lights, one port or one model, from the device page or an automation.
+- **A dashboard card.** It comes with the integration, with nothing else to install.
+- **Health at a glance.** Warnings, temperatures, voltages, port fuses and current, storage, and whether FPP needs a restart or an update.
+
+This is an unofficial community project. It is not made or endorsed by the Falcon Player team.
+
+## Requirements
+
+- Home Assistant 2026.5.2 or later
+- FPP 8.5 or later. Used with FPP 10.5.1 on PocketBeagle 2 and BeagleBone Black, and checked against the source of 8.5 and 9.5.3.
+
+Falcon, Kulp and other pixel controllers work when they run FPP themselves. Controllers with their own firmware, such as a Falcon F16V4, are not supported.
+
+## Installation
+
+[![Open this repository in your Home Assistant Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=pdobrien&repository=FalconPlayer-HA&category=integration)
+
+1. Select the button above, or add `https://github.com/pdobrien/FalconPlayer-HA` by hand: under **Settings > Marketplace** with **Add from link**, or before Home Assistant 2026.11 as a custom repository in HACS.
+2. Download the integration and restart Home Assistant.
+3. Go to **Settings > Devices & services**. Your controllers appear as discovered. If one does not, select **Add integration**, search for **Falcon Player**, and enter its address.
+
+To install without either store, copy `custom_components/fpp` to the `custom_components` folder of your configuration and restart.
+
+If the controller's web page has a password, you are asked for it.
+
+## Instant updates with MQTT (optional)
+
+Without MQTT, changes show up within 10 seconds. You can change that interval in the integration's options.
+
+For instant updates, connect FPP to the broker that Home Assistant uses:
+
+1. In FPP, open **Status/Control > FPP Settings > MQTT**.
+2. Enter the broker's host, port, username and password. A topic prefix is optional.
+3. Leave the publish frequencies at 0. They are not needed.
+4. Restart FPPD when FPP asks for it.
+
+The integration reads the topic from FPP, so there is nothing to set in Home Assistant. No FPP plugin is needed.
+
+## What you get
+
+Each controller is one device.
+
+| Entity | What it is for |
+| --- | --- |
+| Media player | Play, pause, stop, skip, volume, pick a playlist, browse playlists and sequences |
+| Status, Playlist, Sequence, Media file | What is playing |
+| Next scheduled playlist, Next scheduled start | What FPP's scheduler does next |
+| Next item | The next song of the running playlist, after shuffling. Unknown when FPP still has to shuffle, or when the show ends first |
+| Scheduled end | When the schedule ends the running show |
+| Shows | A calendar with the shows of the next weeks, which can also trigger automations |
+| Out of step | On a remote: turns on when it does not play what its player plays, for 30 seconds or longer |
+| Playing | A simple on/off for automations |
+| Stop after current item, Stop after loop | Buttons for a graceful end |
+| Preset … | A button for each command preset |
+| Test lights, Test which lights, Test pattern, Test brightness | Light testing, see below |
+| All Lights Off | Blanks all lights once |
+| Brightness | The level of the `fpp-brightness` plugin, if it is installed |
+| Port fuses, Total current | On boards that measure this. Port fuses lists the ports that tripped |
+| Warnings, Power supply, Restart needed, FPP update, FPP service, Scheduler | Problems and health |
+| Storage used, CPU temperature, and what your cape measures | Diagnostics, with long-term statistics |
+| Restart FPP service | Restarts the player. This stops a running show |
+| Reboot, Start next scheduled item, CPU usage, Memory usage, MQTT | MQTT shows whether FPP reaches its broker, and is unknown when FPP does not use one |
+| Power and current of each port | Turning a port on also resets its fuse |
+| A button for each other FPP command without arguments | Includes those of plugins such as Remote Falcon. Under *Configuration* on the device page |
+
+Everything is enabled, except for a few that you can enable yourself:
+
+- **Shut down**, because only someone at the controller can turn it on again
+- **Switch To Player Mode** and **Switch To Remote Mode**, because they take a show apart
+- Power and current of ports that have no pixels set up in FPP
+
+Current sensors change often during a show. If your database grows too fast, disable some or raise the update interval.
+
+Titles and artists come from the tags of your media files. A file without tags shows its name.
+
+A controller in remote mode follows its player. Its media player only offers the volume, and it has no playlist, schedule or stop entities. Out of step needs both to be in Home Assistant, with an update interval of 30 seconds or less. Start playlists on the player.
+
+## Dashboard card
+
+![The card on a dashboard and on a phone, in a light and a dark theme](docs/card.png)
+
+Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is not in the list after installing or updating, reload the page in your browser.
+
+- The string of lights shows how far the song is, and the pattern of a light test.
+- **Stop** asks whether to stop now, after this item, or after this loop.
+- **Up next** opens to the running playlist, in the order FPP shuffled it. Songs that visitors request, for example through Remote Falcon, only show once FPP plays them.
+- **Next show** opens to the shows of the next seven days. While nothing plays, **Start early** starts the next one now, and it still ends when it was scheduled to.
+- Your command presets are buttons, except those that FPP runs by itself, such as *FPPD_STARTED*.
+- Each controller is listed with its highest temperature, lowest voltage and total current. Tripped fuses, warnings and remotes that do not play along are spelled out below it, and there is a restart button when FPP needs one.
+- Open a controller for its processor, memory and storage use, and for the current and power switch of each port. Switching a port off and on resets its fuse.
+- Under **Test lights**, the arrows walk along the ports and models, which is handy outside with a phone.
+- **Run command** has all commands of a controller, also those of its plugins, with a form for each. It shows what FPP answers. The only exceptions are commands made of other commands, such as *If*.
+
+In the card's settings, you can also add things from elsewhere in Home Assistant: the switches of your power supplies, a camera, and the weather. With hourly forecasts, it tells the chance of rain or snow and the wind during the show. The camera shows a new picture every 10 seconds, or every 3 seconds while lights are on. Select it for the live view.
+
+You can hide the parts you do not need there too. In YAML, everything is optional:
+
+```yaml
+type: custom:fpp-card
+entity: media_player.fpp  # the player; found by itself when left out
+name: Christmas lights
+queue: true  # up next
+schedule: true  # next show
+playlists: true
+presets: true
+levels: true  # volume and brightness
+controllers: true
+test: true
+commands: true
+power:
+  - switch.porch_lights
+weather: weather.home
+camera: camera.front_yard
+```
+
+## Testing lights
+
+On the device page, choose **Test which lights** (all, a port or a model) and a **Test pattern**, then turn on **Test lights**. While the test runs, change either one to move on to the next port or model.
+
+Ports are listed with the props that FPP has on them, such as *Port 45B: Tree 5*, and smart receivers have their letter. The brightness that is set for each string in FPP still applies.
+
+A test is drawn over the show and runs until you stop it. In automations, use `fpp.test_lights`, which can stop by itself:
+
+```yaml
+action: fpp.test_lights
+target:
+  entity_id: media_player.fpp
+data:
+  ports: 1, 2, 45B
+  pattern: white
+  duration: "00:05:00"
+```
+
+Leave out `ports` and `models` to test everything. `fpp.stop_test` ends a test.
+
+## Models as lights
+
+Turn on **Add a light for each model** in the integration's options to get an RGB light for every model, with FPP's and WLED's effects. Use it for a porch light color or for lighting outside the season. The light is drawn over the show until you turn it off.
+
+FPP does not report the color of a model, so Home Assistant shows the last one it set. Models with a comma in their name are left out.
+
+## Actions
+
+All actions target the media player, so you can address several controllers, an area or a label at once.
+
+```yaml
+# Start a playlist unless it is already playing
+action: fpp.start_playlist
+target:
+  entity_id: media_player.fpp
+data:
+  playlist: Christmas Show
+  repeat: true
+  if_not_running: true
+```
+
+```yaml
+# End the show nicely: now, after_item or after_loop
+action: fpp.stop_playlist
+target:
+  entity_id: media_player.fpp
+data:
+  when: after_item
+```
+
+```yaml
+# Run any FPP command, including those from FPP plugins
+action: fpp.run_command
+target:
+  entity_id: media_player.fpp
+data:
+  command: Brightness Fade
+  arguments:
+    brightness: 50
+    duration: 30
+```
+
+Give arguments by name, as above, and FPP's defaults fill in the rest. A list in FPP's order works too, and is needed for commands whose arguments depend on an earlier one, such as `Overlay Model Effect`. `fpp.get_commands` returns every command a controller supports, with its arguments. Try it under **Developer tools > Actions**.
+
+### Example: tell me when a fuse trips
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.fpp_port_fuses
+    to: "on"
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        Fuse tripped:
+        {{ state_attr('binary_sensor.fpp_port_fuses', 'tripped_ports') | join(', ') }}
+```
+
+### Example: stop the show when it gets windy
+
+```yaml
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.wind_speed
+    above: 30
+conditions:
+  - condition: state
+    entity_id: binary_sensor.fpp_playing
+    state: "on"
+actions:
+  - action: fpp.stop_playlist
+    target:
+      entity_id: media_player.fpp
+    data:
+      when: after_item
+```
+
+## Good to know
+
+- FPP's scheduler keeps running. If it is in a scheduled period, it can start a playlist again after you stop one.
+- Song titles and artists come from the media file's tags, and need MQTT. Without it, you see the file name.
+
+## Problems?
+
+Download the diagnostics from the device page and attach them to an [issue](https://github.com/pdobrien/FalconPlayer-HA/issues). The controller's address, password and ID are removed. Playlist names and warnings are not, so look them over first.
+
+## Development
+
+```sh
+uv venv --python 3.14
+uv pip install -r requirements_test.txt
+uv run --no-project pytest
+```
+
+The tests run against a small server that answers like FPP does, in `tests/fake_fpp.py`.
+
+## License
+
+[MIT](LICENSE)

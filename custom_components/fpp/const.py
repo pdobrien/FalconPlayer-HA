@@ -1,0 +1,109 @@
+"""Constants for the Falcon Player (FPP) integration."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+import logging
+from typing import Final
+
+from homeassistant.const import Platform
+
+DOMAIN: Final = "fpp"
+LOGGER = logging.getLogger(__package__)
+
+PLATFORMS: Final = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.CALENDAR,
+    Platform.LIGHT,
+    Platform.MEDIA_PLAYER,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
+
+DEFAULT_USERNAME: Final = "admin"
+
+CONF_MODEL_LIGHTS: Final = "model_lights"
+CONF_MQTT_TOPIC: Final = "mqtt_topic"
+CONF_USE_MQTT: Final = "use_mqtt"
+
+DEFAULT_SCAN_INTERVAL: Final = 10
+MIN_SCAN_INTERVAL: Final = 2
+MAX_SCAN_INTERVAL: Final = 300
+
+SYSTEM_SCAN_INTERVAL: Final = timedelta(seconds=60)
+
+# FPP publishes under <prefix>/falcon/player/<HostName>/...
+MQTT_BASE: Final = "falcon/player"
+
+# MultiSync type ids 0x01-0x7F are real FPP instances. Everything above is
+# third-party hardware (Falcon, WLED, ESPixelStick, ...) without FPP's API.
+FPP_TYPE_IDS: Final = range(0x01, 0x80)
+
+MODE_REMOTE: Final = "remote"
+MODES: Final = ["player", "remote", "bridge"]
+
+STATE_IDLE: Final = "idle"
+STATE_PLAYING: Final = "playing"
+STATE_PAUSED: Final = "paused"
+STATE_STOPPING: Final = "stopping_gracefully"
+STATE_STOPPING_LOOP: Final = "stopping_after_loop"
+STATE_STOPPING_NOW: Final = "stopping_now"
+STATE_TESTING: Final = "testing"
+STATE_PLAYING_MEDIA: Final = "playing_media"
+STATE_PLAYING_BACKGROUND: Final = "playing_background"
+STATE_NOT_RUNNING: Final = "not_running"
+
+STATES: Final = [
+    STATE_IDLE,
+    STATE_PLAYING,
+    STATE_PAUSED,
+    STATE_STOPPING,
+    STATE_STOPPING_LOOP,
+    STATE_STOPPING_NOW,
+    STATE_TESTING,
+    STATE_PLAYING_MEDIA,
+    STATE_PLAYING_BACKGROUND,
+    STATE_NOT_RUNNING,
+]
+
+ACTIVE_STATES: Final = frozenset(
+    {
+        STATE_PLAYING,
+        STATE_STOPPING,
+        STATE_STOPPING_LOOP,
+        STATE_STOPPING_NOW,
+        STATE_PLAYING_MEDIA,
+        STATE_PLAYING_BACKGROUND,
+    }
+)
+
+CMD_START: Final = "Start Playlist"
+CMD_START_AT: Final = "Start Playlist At Item"
+CMD_INSERT_NEXT: Final = "Insert Playlist After Current"
+CMD_INSERT_NOW: Final = "Insert Playlist Immediate"
+CMD_STOP: Final = "Stop Now"
+CMD_STOP_GRACEFULLY: Final = "Stop Gracefully"
+CMD_PAUSE: Final = "Pause Playlist"
+CMD_RESUME: Final = "Resume Playlist"
+CMD_NEXT: Final = "Next Playlist Item"
+CMD_PREV: Final = "Prev Playlist Item"
+CMD_VOLUME: Final = "Volume Set"
+CMD_REPEAT: Final = "Set Playlist Repeat"
+CMD_PRESET: Final = "Trigger Command Preset"
+CMD_NEXT_SCHEDULED: Final = "Start Next Scheduled Item"
+CMD_TEST_START: Final = "Test Start"
+CMD_TEST_STOP: Final = "Test Stop"
+CMD_ALL_OFF: Final = "All Lights Off"
+CMD_PORT: Final = "Set Port Status"
+CMD_BRIGHTNESS: Final = "Brightness"  # from the fpp-brightness plugin
+CMD_MODEL_FILL: Final = "Overlay Model Fill"
+CMD_MODEL_CLEAR: Final = "Overlay Model Clear"
+CMD_MODEL_STATE: Final = "Overlay Model State"
+CMD_MODEL_EFFECT: Final = "Overlay Model Effect"
+EFFECT_STOP: Final = "Stop Effects"
+
+# These turn a player into a remote and back, which takes a show apart.
+MODE_COMMANDS: Final = frozenset({"Switch To Player Mode", "Switch To Remote Mode"})

@@ -1,0 +1,6 @@
+# Tests against the current Home Assistant. See the Tests workflow for older ones.
+pytest-homeassistant
+aiohasupervisor
+habluetooth
+paho-mqtt
+home-assistant-frontend

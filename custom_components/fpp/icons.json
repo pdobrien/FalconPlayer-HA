@@ -1,0 +1,141 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "out_of_step": {
+        "default": "mdi:sync",
+        "state": {
+          "on": "mdi:sync-alert"
+        }
+      },
+      "playing": {
+        "default": "mdi:string-lights-off",
+        "state": {
+          "on": "mdi:string-lights"
+        }
+      },
+      "port_fuses": {
+        "default": "mdi:fuse"
+      },
+      "restart_needed": {
+        "default": "mdi:restart-alert"
+      },
+      "scheduler": {
+        "default": "mdi:calendar-remove",
+        "state": {
+          "on": "mdi:calendar-check"
+        }
+      }
+    },
+    "button": {
+      "next_scheduled": {
+        "default": "mdi:calendar-start"
+      },
+      "preset": {
+        "default": "mdi:gesture-tap-button"
+      },
+      "shutdown": {
+        "default": "mdi:power"
+      },
+      "stop_after_loop": {
+        "default": "mdi:repeat-off"
+      },
+      "stop_gracefully": {
+        "default": "mdi:stop-circle-outline"
+      }
+    },
+    "calendar": {
+      "shows": {
+        "default": "mdi:string-lights"
+      }
+    },
+    "light": {
+      "model": {
+        "default": "mdi:string-lights"
+      }
+    },
+    "media_player": {
+      "player": {
+        "default": "mdi:string-lights"
+      }
+    },
+    "number": {
+      "brightness": {
+        "default": "mdi:brightness-6"
+      },
+      "test_brightness": {
+        "default": "mdi:brightness-6"
+      }
+    },
+    "select": {
+      "test_lights": {
+        "default": "mdi:string-lights"
+      },
+      "test_pattern": {
+        "default": "mdi:palette"
+      }
+    },
+    "sensor": {
+      "cpu": {
+        "default": "mdi:chip"
+      },
+      "disk_used": {
+        "default": "mdi:sd"
+      },
+      "memory": {
+        "default": "mdi:memory"
+      },
+      "mode": {
+        "default": "mdi:lan"
+      },
+      "next_item": {
+        "default": "mdi:playlist-play"
+      },
+      "next_playlist": {
+        "default": "mdi:playlist-star"
+      },
+      "playlist": {
+        "default": "mdi:playlist-play"
+      },
+      "sequence": {
+        "default": "mdi:led-strip-variant"
+      },
+      "show_end": {
+        "default": "mdi:clock-end"
+      },
+      "song": {
+        "default": "mdi:music"
+      },
+      "status": {
+        "default": "mdi:play-pause"
+      }
+    },
+    "switch": {
+      "test": {
+        "default": "mdi:lightbulb-question-outline",
+        "state": {
+          "on": "mdi:lightbulb-on"
+        }
+      }
+    }
+  },
+  "services": {
+    "get_commands": {
+      "service": "mdi:format-list-bulleted"
+    },
+    "run_command": {
+      "service": "mdi:console-line"
+    },
+    "start_playlist": {
+      "service": "mdi:playlist-play"
+    },
+    "stop_playlist": {
+      "service": "mdi:stop"
+    },
+    "stop_test": {
+      "service": "mdi:lightbulb-off-outline"
+    },
+    "test_lights": {
+      "service": "mdi:lightbulb-question-outline"
+    }
+  }
+}

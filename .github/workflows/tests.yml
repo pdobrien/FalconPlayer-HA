@@ -1,0 +1,38 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Oldest supported (2026.5.2)
+            harness: pytest-homeassistant-custom-component==0.13.331
+          - name: Latest
+            harness: pytest-homeassistant
+    name: ${{ matrix.name }}
+    env:
+      UV_PYTHON: "3.14"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv venv
+      - run: uv pip install "${{ matrix.harness }}"
+      - name: Install the rest at the versions Home Assistant pins
+        run: |
+          constraints=$(find .venv -path "*homeassistant/package_constraints.txt")
+          uv pip install -c "$constraints" \
+            aiohasupervisor habluetooth home-assistant-frontend paho-mqtt
+      - run: uv run --no-project pytest
+      - run: uvx ruff check .
+      - run: uvx ruff format --check .
+      - run: node --check custom_components/fpp/www/fpp-card.js

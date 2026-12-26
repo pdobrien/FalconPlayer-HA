@@ -1,0 +1,154 @@
+start_playlist:
+  target:
+    entity:
+      integration: fpp
+      domain: media_player
+  fields:
+    playlist:
+      required: true
+      example: "Christmas Show"
+      selector:
+        text:
+    repeat:
+      default: false
+      selector:
+        boolean:
+    start_item:
+      selector:
+        number:
+          min: 1
+          max: 1000
+          mode: box
+    if_not_running:
+      default: false
+      selector:
+        boolean:
+    schedule_protected:
+      default: false
+      selector:
+        boolean:
+
+stop_playlist:
+  target:
+    entity:
+      integration: fpp
+      domain: media_player
+  fields:
+    when:
+      default: now
+      selector:
+        select:
+          translation_key: stop_when
+          options:
+            - now
+            - after_item
+            - after_loop
+
+run_command:
+  target:
+    entity:
+      integration: fpp
+      domain: media_player
+  fields:
+    command:
+      required: true
+      example: "Effect Start"
+      selector:
+        select:
+          custom_value: true
+          options:
+            - All Lights Off
+            - Brightness
+            - Brightness Fade
+            - Check Pixel Count
+            - Effect Start
+            - Effect Stop
+            - Effects Stop
+            - Extend Schedule
+            - FSEQ Effect Start
+            - FSEQ Effect Stop
+            - GPIO
+            - Outputs Off
+            - Outputs On
+            - Overlay Model Clear
+            - Overlay Model Effect
+            - Overlay Model Fill
+            - Overlay Model State
+            - Play Media
+            - Restart Playlist Item
+            - Run Script
+            - Set Port Status
+            - Set Variable
+            - Stop All Media
+            - Stop Media
+            - Toggle Playlist
+            - Trigger Command Preset
+            - URL
+    arguments:
+      example: '{"brightness": 50, "duration": 30}'
+      selector:
+        object:
+
+get_commands:
+  target:
+    entity:
+      integration: fpp
+      domain: media_player
+
+test_lights:
+  target:
+    entity:
+      integration: fpp
+      domain: media_player
+  fields:
+    ports:
+      example: "1, 2, 45B"
+      selector:
+        text:
+    models:
+      example: '["Mega Tree"]'
+      selector:
+        text:
+          multiple: true
+    pattern:
+      default: rgb_chase
+      selector:
+        select:
+          translation_key: test_pattern
+          options:
+            - rgb_chase
+            - rgb_white_chase
+            - rgb_cycle
+            - rgb_white_cycle
+            - white
+            - red
+            - green
+            - blue
+    color:
+      selector:
+        color_rgb:
+    brightness:
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    speed:
+      default: 1000
+      selector:
+        number:
+          min: 100
+          max: 10000
+          step: 100
+          unit_of_measurement: ms
+          mode: box
+    duration:
+      selector:
+        duration:
+
+stop_test:
+  target:
+    entity:
+      integration: fpp
+      domain: media_player

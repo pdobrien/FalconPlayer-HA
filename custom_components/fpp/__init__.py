@@ -1,0 +1,173 @@
+"""The Falcon Player (FPP) integration."""
+
+from __future__ import annotations
+
+from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY
+from homeassistant.const import CONF_NAME, CONF_PASSWORD, CONF_URL, CONF_USERNAME
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import (
+    config_validation as cv,
+    discovery_flow,
+    entity_registry as er,
+)
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import slugify
+
+from .api import FppAuthError, FppClient, FppError
+from .card import async_load_card, async_register_card, async_unload_card
+from .const import DOMAIN, LOGGER, MODE_COMMANDS, PLATFORMS
+from .coordinator import (
+    FppConfigEntry,
+    FppHardwareCoordinator,
+    FppRuntimeData,
+    FppStatusCoordinator,
+    FppSystemCoordinator,
+)
+from .entity import base_id, is_port_used, is_remote
+from .push import FppPush
+from .services import async_setup_services
+from .songs import FppSongs
+from .testing import FppTester
+from .websocket import async_setup_websocket
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register what does not depend on a controller."""
+    async_setup_services(hass)
+    async_setup_websocket(hass)
+    await async_register_card(hass)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
+    """Set up one controller."""
+    client = FppClient(
+        async_get_clientsession(hass),
+        entry.data[CONF_URL],
+        entry.data.get(CONF_USERNAME),
+        entry.data.get(CONF_PASSWORD),
+    )
+    status = FppStatusCoordinator(hass, entry, client)
+    system = FppSystemCoordinator(hass, entry, client)
+    await status.async_config_entry_first_refresh()
+    await system.async_config_entry_first_refresh()
+
+    hardware = FppHardwareCoordinator(hass, entry, client)
+    await hardware.async_refresh()  # not every controller has any of it
+
+    push = FppPush(hass, entry, status, system)
+    tester = FppTester(hass, status, system)
+    entry.async_on_unload(tester.async_cancel_timer)
+    songs = FppSongs(hass, entry, client, status.async_update_listeners)
+    entry.runtime_data = FppRuntimeData(
+        client, status, system, hardware, push, tester, songs
+    )
+    if entry.minor_version < 2:
+        _async_enable_entities(hass, entry)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    @callback
+    def look_up_songs() -> None:
+        """Get the tags of what plays, then of the rest of the playlist."""
+        if is_remote(entry):
+            return
+        data = status.data
+        queue = data.queue
+        following = data.next_item
+        songs.async_request(
+            [song for song in (data.song, following and following.song) if song],
+            [item.song for item in queue.items if item.song] if queue else [],
+        )
+
+    look_up_songs()
+    entry.async_on_unload(status.async_add_listener(look_up_songs))
+
+    @callback
+    def reload_on_new_role() -> None:
+        """Set up again when the controller becomes a player or a remote."""
+        if status.data.mode and is_remote(entry) is not remote:
+            hass.config_entries.async_schedule_reload(entry.entry_id)
+
+    remote = is_remote(entry)
+    entry.async_on_unload(status.async_add_listener(reload_on_new_role))
+
+    entry.async_on_unload(push.async_stop)
+    # Try now, and again with each status update: the MQTT integration or
+    # FPP's own MQTT settings may only be ready later.
+    entry.async_on_unload(status.async_add_listener(push.async_start))
+    push.async_start()
+
+    await async_load_card(hass)
+    entry.async_create_background_task(
+        hass, _async_offer_peers(hass, client), f"fpp peers {entry.title}"
+    )
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
+    """Unload a controller."""
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    if not any(
+        other.entry_id != entry.entry_id
+        for other in hass.config_entries.async_loaded_entries(DOMAIN)
+    ):
+        async_unload_card(hass)
+    return True
+
+
+@callback
+def _async_enable_entities(hass: HomeAssistant, entry: FppConfigEntry) -> None:
+    """Enable what versions before 0.3.0 left disabled.
+
+    Home Assistant only looks at the default when it first sees an entity.
+    Anything a person disabled stays that way.
+    """
+    registry = er.async_get(hass)
+    prefix = f"{base_id(entry)}_"
+    ports = {
+        f"port_{slugify(name)}_{kind}": name
+        for name in entry.runtime_data.hardware.data.ports
+        for kind in ("power", "current")
+    }
+    off = {"shutdown", *(f"command_{name}" for name in MODE_COMMANDS)}
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        key = entity.unique_id.removeprefix(prefix)
+        if (
+            entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+            and key not in off
+            and (key not in ports or is_port_used(entry, ports[key]))
+        ):
+            registry.async_update_entity(entity.entity_id, disabled_by=None)
+    hass.config_entries.async_update_entry(entry, minor_version=2)
+
+
+async def _async_offer_peers(hass: HomeAssistant, client: FppClient) -> None:
+    """Offer the other FPP systems this one knows, for networks without mDNS."""
+    try:
+        peers = await client.get_peers()
+    except FppError as err:
+        LOGGER.debug("Could not list MultiSync systems: %s", err)
+        return
+    session = async_get_clientsession(hass)
+    for peer in peers:
+        if hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, peer.uuid):
+            continue
+        for url in peer.urls:
+            try:
+                if (await FppClient(session, url).get_info()).uuid != peer.uuid:
+                    continue
+            except FppAuthError:
+                pass  # It is there, and the flow asks for the password.
+            except FppError:
+                continue
+            discovery_flow.async_create_flow(
+                hass,
+                DOMAIN,
+                context={"source": SOURCE_INTEGRATION_DISCOVERY},
+                data={CONF_URL: url, CONF_NAME: peer.host_name},
+            )
+            break

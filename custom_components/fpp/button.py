@@ -1,0 +1,232 @@
+"""Buttons."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+from homeassistant.components.button import (
+    ButtonDeviceClass,
+    ButtonEntity,
+    ButtonEntityDescription,
+)
+from homeassistant.const import EntityCategory, Platform
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .const import (
+    CMD_ALL_OFF,
+    CMD_NEXT,
+    CMD_NEXT_SCHEDULED,
+    CMD_PAUSE,
+    CMD_PRESET,
+    CMD_PREV,
+    CMD_RESUME,
+    CMD_STOP,
+    CMD_STOP_GRACEFULLY,
+    CMD_TEST_STOP,
+    MODE_COMMANDS,
+)
+from .coordinator import FppConfigEntry, FppStatusCoordinator, FppSystemCoordinator
+from .entity import FppEntity, async_add_as_found, async_remove_entities, is_remote
+
+PARALLEL_UPDATES = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class FppButtonDescription(ButtonEntityDescription):
+    """Describes a button."""
+
+    press_fn: Callable[[FppStatusCoordinator], Awaitable[object]]
+    # Survives a stopped fppd, because the web server handles it.
+    system: bool = False
+    # Means nothing on a remote, which has no playlists or schedule.
+    player_only: bool = False
+
+
+BUTTONS = (
+    FppButtonDescription(
+        key="stop_gracefully",
+        translation_key="stop_gracefully",
+        player_only=True,
+        press_fn=lambda status: status.async_command(CMD_STOP_GRACEFULLY, False),
+    ),
+    FppButtonDescription(
+        key="stop_after_loop",
+        translation_key="stop_after_loop",
+        player_only=True,
+        press_fn=lambda status: status.async_command(CMD_STOP_GRACEFULLY, True),
+    ),
+    FppButtonDescription(
+        key="next_scheduled",
+        translation_key="next_scheduled",
+        player_only=True,
+        press_fn=lambda status: status.async_command(CMD_NEXT_SCHEDULED),
+    ),
+    FppButtonDescription(
+        key="restart_fppd",
+        translation_key="restart_fppd",
+        device_class=ButtonDeviceClass.RESTART,
+        entity_category=EntityCategory.CONFIG,
+        system=True,
+        press_fn=lambda status: status.async_system_action("system/fppd/restart"),
+    ),
+    FppButtonDescription(
+        key="reboot",
+        translation_key="reboot",
+        device_class=ButtonDeviceClass.RESTART,
+        entity_category=EntityCategory.CONFIG,
+        system=True,
+        press_fn=lambda status: status.async_system_action("system/reboot"),
+    ),
+    FppButtonDescription(
+        key="shutdown",
+        translation_key="shutdown",
+        entity_category=EntityCategory.CONFIG,
+        # Only someone at the controller can turn it on again.
+        entity_registry_enabled_default=False,
+        system=True,
+        press_fn=lambda status: status.async_system_action("system/shutdown"),
+    ),
+)
+
+# Commands without arguments that something else here already does better.
+COVERED_COMMANDS = frozenset(
+    {
+        CMD_NEXT,
+        CMD_NEXT_SCHEDULED,
+        CMD_PAUSE,
+        CMD_PREV,
+        CMD_RESUME,
+        CMD_STOP,
+        CMD_STOP_GRACEFULLY,
+        CMD_TEST_STOP,
+        "Media Slot Status",
+        "Restart FPPD",
+    }
+)
+# Commands that mean nothing on a remote
+PLAYER_COMMANDS = frozenset({"Restart Playlist Item"})
+# Plumbing that FPP runs by itself after its settings change.
+INTERNAL_COMMANDS = ("AES67 ", "Opus RTP ", "Pipewire ")
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: FppConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Set up the buttons."""
+    system = entry.runtime_data.system
+    remote = is_remote(entry)
+    if remote:
+        async_remove_entities(
+            hass,
+            entry,
+            Platform.BUTTON,
+            [
+                *(item.key for item in BUTTONS if item.player_only),
+                *(f"command_{name}" for name in PLAYER_COMMANDS),
+            ],
+        )
+    async_add_entities(
+        [
+            FppButton(entry, description)
+            for description in BUTTONS
+            if not (remote and description.player_only)
+        ]
+    )
+
+    async_add_as_found(
+        entry,
+        system,
+        async_add_entities,
+        lambda: system.data.presets,
+        lambda name: [FppPresetButton(entry, name)],
+    )
+    async_add_as_found(
+        entry,
+        system,
+        async_add_entities,
+        lambda: [
+            name
+            for name, command in system.data.commands.items()
+            if not command.get("args")
+            and name not in COVERED_COMMANDS
+            and not (remote and name in PLAYER_COMMANDS)
+            and not name.startswith(INTERNAL_COMMANDS)
+        ],
+        lambda name: [FppCommandButton(entry, name)],
+    )
+
+
+class FppButton(FppEntity[FppStatusCoordinator], ButtonEntity):
+    """A fixed button."""
+
+    entity_description: FppButtonDescription
+
+    def __init__(
+        self, entry: FppConfigEntry, description: FppButtonDescription
+    ) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.status, description.key)
+        self.entity_description = description
+
+    @property
+    def available(self) -> bool:
+        """Return whether pressing can work."""
+        return super().available and (
+            self.entity_description.system or self.coordinator.data.running
+        )
+
+    async def async_press(self) -> None:
+        """Press the button."""
+        await self.entity_description.press_fn(self.coordinator)
+
+
+class FppPresetButton(FppEntity[FppSystemCoordinator], ButtonEntity):
+    """Triggers one of the controller's command presets."""
+
+    _attr_translation_key = "preset"
+
+    def __init__(self, entry: FppConfigEntry, preset: str) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.system, f"preset_{preset}")
+        self._status = entry.runtime_data.status
+        self._preset = preset
+        self._attr_translation_placeholders = {"preset": preset}
+        self._attr_extra_state_attributes = {"preset": preset}
+
+    @property
+    def available(self) -> bool:
+        """Return whether the preset still exists."""
+        return super().available and self._preset in self.coordinator.data.presets
+
+    async def async_press(self) -> None:
+        """Trigger the preset."""
+        await self._status.async_command(CMD_PRESET, self._preset)
+
+
+class FppCommandButton(FppEntity[FppSystemCoordinator], ButtonEntity):
+    """Runs a command that needs no arguments, also those of FPP plugins."""
+
+    def __init__(self, entry: FppConfigEntry, command: str) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.system, f"command_{command}")
+        self._status = entry.runtime_data.status
+        self._command = command
+        self._attr_name = command
+        self._attr_entity_registry_enabled_default = command not in MODE_COMMANDS
+        if command != CMD_ALL_OFF:
+            # There can be dozens. This keeps them off generated dashboards
+            # and away from voice assistants.
+            self._attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def available(self) -> bool:
+        """Return whether the controller still has this command."""
+        return super().available and self._command in self.coordinator.data.commands
+
+    async def async_press(self) -> None:
+        """Run the command."""
+        await self._status.async_command(self._command)
