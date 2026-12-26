@@ -213,10 +213,42 @@ class Strand {
   }
 }
 
+// The card gets another column when each can be this wide, and four only on
+// very wide screens.
+const COLUMN = 340;
+const GAP = 32;
+const FOUR_COLUMNS = 1600;
+
+/** Divide areas of these heights over columns, in order, with the tallest as low as it can be. */
+function divide(heights, columns) {
+  if (columns <= 1) return [heights.length];
+  let best;
+  let lowest = Infinity;
+  for (let first = 1; first <= heights.length - columns + 1; first++) {
+    const rest = divide(heights.slice(first), columns - 1);
+    let at = 0;
+    const tallest = Math.max(
+      ...[first, ...rest].map((count) =>
+        heights.slice(at, (at += count)).reduce((sum, height) => sum + height, 0),
+      ),
+    );
+    if (tallest < lowest) {
+      lowest = tallest;
+      best = [first, ...rest];
+    }
+  }
+  return best;
+}
+
 const STYLE = `
   :host { display: block; }
   ha-card { height: 100%; box-sizing: border-box; padding: 16px; overflow: hidden; }
-  .stack { display: grid; gap: 14px; }
+  .page { display: grid; grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
+    gap: 14px ${GAP}px; align-items: start; }
+  .column, .area { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  /* The line above an area divides it from the one before, so not at the top of a column. */
+  .column + .column > .area:nth-child(1 of :not([hidden])) > :nth-child(1 of :not([hidden])) {
+    border-top: 0; padding-top: 0; }
   .top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
   .muted, .top { color: var(--secondary-text-color); font-size: 14px; line-height: 1.4; }
   h2 { margin: 2px 0 0; font-size: 22px; font-weight: 600; line-height: 1.25;
@@ -366,7 +398,7 @@ const STYLE = `
   details[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
   .test { display: grid; gap: 10px; padding: 4px 0 2px; }
   .test p { margin: 0; }
-  .test details, .stack > details { min-width: 0; }
+  .test details, .area > details { min-width: 0; }
   .fields { display: grid; gap: 10px; }
   .fields:empty { display: none; }
   .field { display: grid; gap: 4px; min-width: 0; font-size: 14px; color: var(--secondary-text-color); }
@@ -492,7 +524,8 @@ class FppCard extends HTMLElement {
   }
 
   getGridOptions() {
-    return { columns: 12, min_columns: 6, rows: "auto" };
+    // In a wide section, use all of it.
+    return { columns: "full", min_columns: 6, rows: "auto" };
   }
 
   set hass(hass) {
@@ -517,11 +550,18 @@ class FppCard extends HTMLElement {
   }
 
   connectedCallback() {
-    this._observer ??= new ResizeObserver(([entry]) => {
-      this._strand.resize(entry.contentRect.width);
-      this._tick();
+    this._observer ??= new ResizeObserver((entries) => {
+      for (const { target, contentRect } of entries) {
+        if (target === this._refs.page) {
+          this._width = contentRect.width;
+          this._arrange();
+        } else {
+          this._strand.resize(contentRect.width);
+          this._tick();
+        }
+      }
     });
-    if (this._refs) this._observer.observe(this._refs.strandBox);
+    this._observe();
     this._timer = setInterval(() => this._tick(), 1000);
     if (this._hass && this._config) this._update();
   }
@@ -785,35 +825,66 @@ class FppCard extends HTMLElement {
     this._services = new Map();
     this._forms = {};
     this._refs = refs;
+    const area = (...parts) => el("div", { className: "area" }, ...parts);
+    this._areas = {
+      show: area(now, strand, transport, stopChoices, queue, next, check, sky),
+      start: area(start, presets, levels),
+      extras: area(power, camera),
+      controllers: area(
+        ref("controllers", el("ul", { className: "controllers" })),
+        ref("services", el("ul", { className: "controllers" })),
+      ),
+      tools: area(test, run),
+    };
+    this._arrangement = undefined;
     root.append(
       el("style", {}, STYLE),
       el(
         "ha-card",
         {},
-        el(
-          "div",
-          { className: "stack" },
-          now,
-          strand,
-          transport,
-          stopChoices,
-          queue,
-          next,
-          check,
-          sky,
-          start,
-          presets,
-          levels,
-          power,
-          camera,
-          ref("controllers", el("ul", { className: "controllers" })),
-          ref("services", el("ul", { className: "controllers" })),
-          test,
-          run,
-        ),
+        ref("page", el("div", { className: "page" })),
       ),
     );
-    if (this.isConnected) this._observer?.observe(refs.strandBox);
+    if (this.isConnected) this._observe();
+  }
+
+  _observe() {
+    if (!this._refs || !this._observer) return;
+    this._observer.observe(this._refs.strandBox);
+    this._observer.observe(this._refs.page);
+  }
+
+  /** Divide the areas over as many columns as fit. */
+  _arrange() {
+    const { _refs: refs, _config: config } = this;
+    // Usual heights, not the real ones: opening something must not move the rest.
+    const heights = {
+      show: 380,
+      start: (config.playlists ? 120 : 0) + (config.presets ? 58 : 0) + (config.levels ? 64 : 0),
+      extras: this._power.length * 44 + (config.camera ? 240 : 0),
+      controllers: (refs.controllers.children.length + refs.services.children.length) * 50,
+      tools: 100,
+    };
+    const areas = Object.entries(this._areas);
+    for (const [, area] of areas) setHidden(area, [...area.children].every((node) => node.hidden));
+    const shown = areas.filter(([, area]) => !area.hidden);
+    const width = this._width ?? 0;
+    const fit = Math.floor((width + GAP) / (COLUMN + GAP));
+    const columns = Math.max(1, Math.min(fit, width < FOUR_COLUMNS ? 3 : 4, shown.length));
+    const counts = divide(shown.map(([name]) => heights[name]), columns);
+    const key = JSON.stringify([counts, shown.map(([name]) => name)]);
+    if (key === this._arrangement) return;
+    this._arrangement = key;
+
+    const focused = this.shadowRoot.activeElement;
+    let at = 0;
+    const filled = counts.map((count) =>
+      el("div", { className: "column" }, ...shown.slice(at, (at += count)).map(([, area]) => area)),
+    );
+    filled.at(-1).append(...areas.filter(([, area]) => area.hidden).map(([, area]) => area));
+    refs.page.style.setProperty("--columns", columns);
+    refs.page.replaceChildren(...filled);
+    focused?.focus({ preventScroll: true });
   }
 
   // Showing the state
@@ -881,6 +952,7 @@ class FppCard extends HTMLElement {
     this._updateServices();
     this._updateTest();
     this._updateRun();
+    this._arrange();
     this._tick();
   }
 

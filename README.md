@@ -111,6 +111,8 @@ Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is no
 
 ![An opened controller with its ports, a light test, and the form of a command](docs/sections.png)
 
+The card uses up to four columns when it has the room. In a dashboard with sections, edit the section and make it wider: a card in a section of two columns gets two columns itself. On a phone, everything stays below each other.
+
 In the card's settings, you can also add things from elsewhere in Home Assistant: the switches of your power supplies, a camera, and the weather. With hourly forecasts, it tells the chance of rain or snow and the wind during the show. The camera shows a new picture every 10 seconds, or every 3 seconds while lights are on. Select it for the live view.
 
 You can hide the parts you do not need there too. In YAML, everything is optional:
