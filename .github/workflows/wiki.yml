@@ -34,9 +34,10 @@ jobs:
           cd published
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          branch=$(git branch --show-current)
-          # Only this first time: start over
-          git checkout --orphan fresh
           git add --all
-          git commit --message "Documentation"
-          git push --force origin "fresh:$branch"
+          if git diff --cached --quiet; then
+            echo "Nothing changed"
+            exit
+          fi
+          git commit --message "Documentation of ${GITHUB_SHA::7}"
+          git push
