@@ -86,6 +86,17 @@ data:
 
 Give arguments by name, as above, and FPP's defaults fill in the rest. A list in FPP's order works too, and is needed for commands whose arguments depend on an earlier one, such as `Overlay Model Effect`. `fpp.get_commands` returns every command a controller supports, with its arguments. Try it under **Developer tools > Actions**.
 
+This is `POST /api/command` of FPP. When FPP refuses the command, the action fails with FPP's own answer, so your automation stops there. A command runs on the controllers you target, and not on the remotes that follow them. Add those to the target when they need it too.
+
+`fpp.get_commands` answers like this, which is also handy to find the names of arguments:
+
+```yaml
+action: fpp.get_commands
+target:
+  entity_id: media_player.fpp
+response_variable: commands
+```
+
 ## Events
 
 `fpp_show_check` comes with each result of the [check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show) that is worth a message:

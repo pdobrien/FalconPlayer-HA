@@ -51,3 +51,16 @@ target:
 data:
   minutes: 30
 ```
+
+## How it works
+
+FPP has a command for this, *Extend Schedule*, with two numbers: how many seconds to add, and how far ahead to look for other entries that have to move as well. The integration reads the schedule, works out how far that has to be, and sends the command once. It then reads the schedule again to see whether everything moved, and tells you if something did not.
+
+FPP does not change the schedule file. It keeps the shift in memory, for entries up to a certain time. Two of the limits above follow from that:
+
+- Each time you extend, FPP works out all times again from the usual ones, and it leaves out what is already past. An entry that moved from 21:55 to 22:25 would be gone if you extend again at 22:00.
+- When fppd restarts, or you save the schedule, everything is back at its usual time.
+
+For your automations, Home Assistant turns the automation off from 30 seconds before its usual time to 30 seconds after it, and triggers it later with its conditions. An automation that is off when you extend, or that someone turns off before its time, is left alone and does not run. This is kept on disk, so a restart in between does not leave it turned off.
+
+To watch it happen, look in the [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs): there is a line when a show is extended.

@@ -30,4 +30,8 @@ FalconPlayer-HA runs your [Falcon Player](https://github.com/FalconChristmas/fpp
 - [Actions and events](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events): start, stop, extend, test, and run any FPP command
 - [Models as lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Models-as-lights): control one model with a color or an effect
 
+## Under the hood
+
+- [How it works](https://github.com/pdobrien/FalconPlayer-HA/wiki/How-it-works): what is asked from your controllers and how often, what is changed on them, and in which order FPP builds a frame
+
 This is an unofficial community project. It is not made or endorsed by the teams of Falcon Player, Remote Falcon, PulseMesh or Tailscale.

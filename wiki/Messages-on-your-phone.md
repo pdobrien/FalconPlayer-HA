@@ -18,3 +18,19 @@ To change the wording, or to do something else than send a message, start from a
 - [Tell me whether the show is ready](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fshow_check.yaml): the result of the check before the show, also when everything is fine, unless you turn that off.
 - [Tell me about problems](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fproblem_alert.yaml): what goes wrong during a show, and when it is solved, unless you turn that off. It uses the event `fpp_show_problem`, with the `problems`, whether they are `solved`, and the `device_id` and `name` of the player. If you imported it before version 0.11.0, import it again: the old one sends a message for each sensor.
 - [Tell me about song requests](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fsong_request.yaml): when a visitor asks, or when the song is about to play, with a least time between messages. If you imported it before version 0.11.0, import it again: the old one misses requests while the player cannot be reached.
+
+## How it decides what is worth a message
+
+During a show, all problems are compared every 15 seconds.
+
+| What happens | What you get |
+| --- | --- |
+| A problem lasts less than a minute | Nothing |
+| It lasts a minute | A message |
+| It is gone for a minute | A message that it is solved |
+| The same problem comes back | A message, which says that it keeps coming back |
+| It comes back again | A message only when it lasts 10 minutes, and that it is solved only when it stays away for 10 minutes |
+
+Problems that come at the same time are in one message, with at most eight lines. While the player cannot be reached, nothing is called solved, because then nobody knows. The show counts as over when FPP has been idle for a minute, and then everything is forgotten.
+
+Messages go through the action `notify.send_message`, so anything with a notify entity can get them.

@@ -20,3 +20,18 @@ actions:
     target:
       entity_id: button.fpp_check_pixels
 ```
+
+## How it counts
+
+This is FPP's own *Check Pixel Count* command. A pixel that lights up draws a little more current, and one behind a break does not:
+
+1. FPP measures the current of the port in the dark.
+2. It lights a window of 16 pixels at a time. First near the start, then twice as far each time, until a window draws no extra current.
+3. It halves the distance between the last window that did and the first that did not, until it knows in which 16 pixels the string ends.
+4. There it lights one pixel at a time to find the last one that draws current.
+
+It repeats measurements that are not clear, up to ten times. That is why a noisy or slow sensor takes longer. A board has a few ports on each current sensor, so ports are done in groups.
+
+The integration starts it with an allowed difference of 2 pixels, waits until it is done, and reads how many pixels were found on each port. It then goes through the props of that port in order to tell in which one that pixel is. The result is kept until the next count, or until the number of pixels on that port changes in FPP.
+
+This also explains what it cannot see. It finds the *end* of what responds, so a dead pixel in the middle goes unnoticed. And a pixel that gets its power from somewhere else draws nothing from the port, even though it shines.

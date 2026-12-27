@@ -5,9 +5,10 @@ Each controller is one device. The examples in this wiki use a controller named 
 | Entity | What it is for |
 | --- | --- |
 | Media player | Play, pause, stop, skip, volume, pick a playlist, browse playlists and sequences |
-| Status, Playlist, Sequence, Media file | What is playing |
+| Status, Playlist, Sequence, Media file | What is playing. Status is one of FPP's own states, such as idle, playing, paused, stopping gracefully or testing |
+| Mode | Player, remote or bridge |
 | Next item | The next song of the running playlist, after shuffling. Unknown when FPP still has to shuffle, or when the show ends first |
-| Out of step | On a remote: turns on when it does not play what its player plays, for 30 seconds or longer |
+| Out of step | On a remote: turns on when it does not play what its player plays, for 30 seconds or longer. See [below](https://github.com/pdobrien/FalconPlayer-HA/wiki/Entities#how-out-of-step-is-decided) |
 | Playing | A simple on/off for automations |
 | Stop after current item, Stop after loop | Buttons for a graceful end |
 | Preset … | A button for each command preset |
@@ -40,12 +41,12 @@ Titles and artists come from the tags of your media files. A file without tags s
 | --- | --- |
 | Port fuses, Total current | On boards that measure this. Port fuses lists the ports that tripped |
 | Warnings, Power supply, Restart needed, FPP update, FPP service, Scheduler | Problems and health |
-| Wi-Fi signal | On controllers with Wi-Fi, in dBm. The `quality` attribute has FPP's word for it: excellent, good, fair or weak. Short dips are left out, so a real change takes a few minutes to show |
+| Wi-Fi signal | On controllers with Wi-Fi, in dBm. The `quality` attribute has FPP's word for it: excellent, good, fair or weak. Short dips are left out: it is the second best of the last five readings, a minute apart. So a real change takes a few minutes to show |
 | Storage used, CPU temperature, and what your cape measures | Diagnostics, with long-term statistics |
 | Power and current of each port | Turning a port on also resets its fuse |
 | Remote Falcon, PulseMesh, Tailscale | Whether each one is connected and works. The `problems` attribute tells what is wrong. Only with the plugin installed |
 
-Turning a port on also resets its fuse. FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. To keep a port or prop dark, turn it off on the [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card).
+FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. To keep a port or prop dark, turn it off on the [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card).
 
 ## Requests
 
@@ -79,3 +80,29 @@ Current sensors change often during a show. If your database grows too fast, dis
 ## Controllers in remote mode
 
 A controller in remote mode follows its player. Its media player only offers the volume, and it has no playlist, schedule or stop entities. Out of step needs both to be in Home Assistant, with an update interval of 30 seconds or less. Start playlists on the player.
+
+### How out of step is decided
+
+Every 10 seconds, the integration compares the file names of the sequences that the remote and its player report. Each controller is asked at its own moment, so around the change of a song they always differ for a while. Only a difference counts that lasts 30 seconds, or twice the update interval if that is longer.
+
+This tells you that a remote plays the wrong sequence or none at all. It does not measure how many milliseconds a remote is behind.
+
+## Useful attributes
+
+For templates and automations:
+
+| Entity | Attributes |
+| --- | --- |
+| Media player | `sequence`, `playlist_item`, `playlist_items` |
+| Next item | `artist`, and `requested` when a visitor asked for it |
+| Out of step | `expected`, `actual` |
+| Port fuses | `tripped_ports` |
+| Pixels | `problems`, `counted` |
+| Restart needed | `fppd_restart`, `reboot` |
+| Show check | See [the result](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show#the-result) |
+| Brightness by daylight | `source`, `paused`, `goal` |
+| Remote Falcon | `problems`, `mode`, `playlist`, `version` |
+| PulseMesh | `problems`, `files`, `songs`, `songs_not_ready`, `version` |
+| Tailscale | `problems`, `status`, `ip`, `dns_name` |
+| Songs waiting | `songs`, `votes` |
+| Most requested song | `today`, `season`, `season_total`, `since` |

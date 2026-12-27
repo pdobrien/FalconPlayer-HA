@@ -19,6 +19,8 @@ To install without either store, copy `custom_components/fpp` to the `custom_com
 
 Controllers on the same network appear by themselves, and each one also finds the others it knows through MultiSync. Add all of them, players and remotes, so that Home Assistant can tell when one is missing or does not play along.
 
+FPP announces itself on the network with mDNS, as `_fppd._udp`. That does not cross to another VLAN or subnet by itself. When Home Assistant is on another one, enter the address of one controller, and it still finds the others through MultiSync, as long as it can reach them. It only needs HTTP to your controllers, on port 80, and port 8089 on the player for PulseMesh.
+
 If the controller's web page has a password, you are asked for it.
 
 An IP address that your router reserves for the controller is the most reliable. A name that ends in *.local* works too: when it cannot be looked up for a moment, the last address is used. To change the address later, open the menu of the controller's entry under **Settings > Devices & services > Falcon Player** and select **Reconfigure**.
@@ -36,7 +38,7 @@ For instant updates, connect FPP to the broker that Home Assistant uses:
 3. Leave the publish frequencies at 0. They are not needed.
 4. Restart FPPD when FPP asks for it.
 
-The integration reads the topic from FPP, so there is nothing to set in Home Assistant. No FPP plugin is needed.
+The integration reads the topic from FPP, so there is nothing to set in Home Assistant. No FPP plugin is needed. Messages only tell it that something changed, and it then asks FPP over HTTP. See [What MQTT adds](https://github.com/pdobrien/FalconPlayer-HA/wiki/How-it-works#what-mqtt-adds).
 
 ## Update
 

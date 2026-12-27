@@ -30,3 +30,17 @@ This is the only part of the integration that uses the internet. It reads your s
 ## Most requested songs
 
 The most requested songs count from when you install this, with or without a token. Only songs that played count. After 60 days without requests, a new season starts.
+
+## How it works
+
+| | Where it asks | How often |
+| --- | --- | --- |
+| Remote Falcon's plugin | Its status page on the player, which tells when the listener last reported | Every 10 seconds during a show, otherwise every 30 |
+| Remote Falcon itself, with a token | `showDetails` of its External API | Every 10 seconds during a show, otherwise every minute |
+| PulseMesh Connector | Its status page on the player, on port 8089 | Every 10 seconds during a show, otherwise every 30 |
+| Tailscale's plugin | Its status page on each controller | Every 5 minutes during a show, otherwise every minute |
+
+- **The listener** reports every 10 seconds. When it has been silent for 90 seconds, that is a problem.
+- **The token** goes to Remote Falcon inside a signed ticket (a JWT), over HTTPS. **The secret** is only used to sign that ticket, and never leaves Home Assistant.
+- **Viewer control and clearing requests** do not use the API. They are commands of the plugin on your player, the same as in FPP's schedule.
+- **What a visitor's request says about the visitor,** such as an address or a location, is dropped as soon as the answer is read.

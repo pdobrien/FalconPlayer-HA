@@ -83,9 +83,10 @@ In YAML, everything is optional:
 type: custom:fpp-card
 entity: media_player.fpp  # the player; found by itself when left out
 name: Christmas lights
-blocks:  # in this order; all of them when left out
+blocks:  # in this order; all of them when left out. New blocks do not appear by themselves in a list of your own
   - show
   - play
+  - daylight
   - switches
   - automations
   - cameras

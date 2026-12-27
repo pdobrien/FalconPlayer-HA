@@ -23,7 +23,7 @@
 
 ## The show
 
-**A playlist starts again after I stop it.** FPP's scheduler keeps running. If it is in a scheduled period, it can start a playlist again after you stop one. 
+**A playlist starts again after I stop it.** FPP's scheduler keeps running. If it is in a scheduled period, it can start a playlist again after you stop one. To keep it from doing that, turn the entry off in FPP's schedule.
 
 **A remote is called out of step, but it plays.** It compares the sequence that both report. Look whether the remote has the same sequence file as the player.
 
@@ -40,6 +40,8 @@
 **The brightness does not follow the daylight.** Open **Brightness by daylight** on the card, which tells why. When someone chose a brightness, it stays until the show is over. That someone can also be an automation, or a command in a playlist. Without a show, nothing changes. If the block is not there, the `fpp-brightness` plugin is missing on the player, or your card has its own list of blocks. Add it in the settings of the card.
 
 **I cannot extend the show, or not again.** The card tells why. See the [limits](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show#limits).
+
+**A moving head moves when the brightness changes.** The `fpp-brightness` plugin changes every channel. [Exclude its channels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#what-you-need).
 
 ## Remote Falcon
 

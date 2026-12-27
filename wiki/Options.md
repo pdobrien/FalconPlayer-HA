@@ -43,7 +43,7 @@ Only when the plugin is on the player.
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| Update interval | 10 seconds | How often to ask the controller for its status, from 2 to 300 seconds. [Out of step](https://github.com/pdobrien/FalconPlayer-HA/wiki/Entities#playing) needs 30 seconds or less |
+| Update interval | 10 seconds | How often to ask the controller for its status, from 2 to 300 seconds. See [what it asks](https://github.com/pdobrien/FalconPlayer-HA/wiki/How-it-works#what-it-asks-and-how-often). [Out of step](https://github.com/pdobrien/FalconPlayer-HA/wiki/Entities#playing) needs 30 seconds or less |
 | Use MQTT for instant updates | on | Does nothing until FPP [uses the same broker](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation#instant-updates-with-mqtt-optional) |
 | MQTT topic | found by itself | Only needed when it is not found. It looks like `falcon/player/FPP` |
 | Add a light for each model | off | See [Models as lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Models-as-lights). This can add many lights |

@@ -22,6 +22,16 @@ The card uses all the width it gets, with one column on a phone and more on a wi
 - A dark prop still has power. On boards with electronic fuses, turning off a whole port also cuts its power, but FPP turns that on again when the lights start. The port then stays dark. So unplug the power supply before you work on the wiring.
 - While something is off, FPP keeps sending data, also when nothing plays.
 
+## How it works
+
+**Where the names come from.** FPP keeps a list of strings for each port, with a name, a first channel and a number of pixels for each. That is what this card reads. Null pixels are not counted as pixels of a prop.
+
+**Turning off** does not change that setup. FPP can hold a range of channels at a fixed value with its pixel overlays, and the integration tells it to hold the channels of the prop at 0. That goes over the sequence and models, but a light test goes over it again, so you can still test the prop. See [What happens to a frame](https://github.com/pdobrien/FalconPlayer-HA/wiki/How-it-works#what-happens-to-a-frame). The first channels are remembered with the name of the prop, so when you upload a new setup from xLights, the prop stays off at its new place, as long as it has the same name on the same port.
+
+**Props that share channels** go dark together, because they get the same data.
+
+**Fuses.** On boards with electronic fuses, FPP switches the power of a port with `Set Port Status`. A tripped fuse is reset in the same way.
+
 ## Settings
 
 In YAML, everything is optional:

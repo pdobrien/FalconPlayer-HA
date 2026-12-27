@@ -363,6 +363,26 @@ async def test_only_what_is_new(hass: HomeAssistant, fpp: FakeFpp, freezer) -> N
     assert [item.text for item in journals.get(entry).happenings] == ["New"]
 
 
+async def test_dimming_is_no_news(hass: HomeAssistant, fpp: FakeFpp, freezer) -> None:
+    """Brightness by daylight takes many small steps. Only show the large ones."""
+    await hass.config.async_set_time_zone("America/New_York")
+    freezer.move_to(datetime(2026, 12, 26, 18, 0, tzinfo=ZONE))
+    line = (
+        "2026-12-26 17:{:02}:00.100 fppd(812) [Command] commands/Commands.cpp:743: "
+        'Running command "Brightness({})"'
+    )
+    levels = [100, 97, 94, 93, 60, 58, 100]
+    fpp.logs["fppd.log"] = [line.format(n, level) for n, level in enumerate(levels)]
+    entry = await add(hass, fpp)
+    journals = hass.data[DATA_JOURNALS]
+    await journals._async_collect(journals._following[entry.entry_id])
+    assert [item.text for item in journals.get(entry).happenings] == [
+        "Command: Brightness (100)",
+        "Command: Brightness (60)",
+        "Command: Brightness (100)",
+    ]
+
+
 async def test_continues_after_restart(
     hass: HomeAssistant, fpp: FakeFpp, freezer
 ) -> None:

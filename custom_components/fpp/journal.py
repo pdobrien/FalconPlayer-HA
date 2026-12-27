@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import PurePosixPath
+import re
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
@@ -29,9 +30,12 @@ from .check import (
 )
 from .const import ACTIVE_STATES, DOMAIN, LOGGER, STATE_PAUSED, STATE_PLAYING
 from .coordinator import FppConfigEntry
+from .daylight import STEP
 from .logs import FILES, FPP, REMOTE_FALCON, parse_log
 from .plugins import describe
 from .watch import out_of_step
+
+_BRIGHTNESS = re.compile(r"Command: Brightness \((\d+)\)")
 
 KEEP = timedelta(days=3)
 MAX_EVENTS = 1500
@@ -143,6 +147,17 @@ class Following:
     collecting: bool = False
     # The size and the last line of each log, by controller and name
     places: dict[tuple[str, str], tuple[int, str]] = field(default_factory=dict)
+    # The last brightness that each controller was told
+    levels: dict[str, int] = field(default_factory=dict)
+
+    def is_small_step(self, controller: str, text: str) -> bool:
+        """Return whether this only dims a bit further, as every half a minute."""
+        if not (match := _BRIGHTNESS.fullmatch(text)):
+            return False
+        level = int(match[1])
+        last = self.levels.get(controller)
+        self.levels[controller] = level
+        return last is not None and abs(level - last) <= STEP
 
 
 type Listener = Callable[[Journal, list[Happening]], None]
@@ -386,6 +401,8 @@ class Journals:
                 for event in events:
                     # A controller without a clock starts with an old time.
                     if not now - KEEP.total_seconds() < event.at < now + 60:
+                        continue
+                    if following.is_small_step(controller.entry_id, event.text):
                         continue
                     if item := journal.add(
                         Happening(

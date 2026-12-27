@@ -22,4 +22,5 @@
 **Reference**
 - [Entities](https://github.com/pdobrien/FalconPlayer-HA/wiki/Entities)
 - [Actions and events](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events)
+- [How it works](https://github.com/pdobrien/FalconPlayer-HA/wiki/How-it-works)
 - [Troubleshooting](https://github.com/pdobrien/FalconPlayer-HA/wiki/Troubleshooting)

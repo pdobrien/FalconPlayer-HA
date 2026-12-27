@@ -32,3 +32,13 @@ The attributes of **Show check**:
 | `next_check` | When it checks by itself |
 
 The event is described under [events](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events#events).
+
+## How it works
+
+Home Assistant keeps a copy of FPP's schedule, and sets a timer for the time of the check. So nothing depends on the player being on.
+
+- **It asks, and does not go by what it already knows.** Each controller gets up to three tries, five seconds apart. Then everything about it is read again: warnings, fuses, files and plugins.
+- **Files:** it reads the playlist, including the playlists inside it, and compares the names of the sequences with the files on every controller. It only looks at names. An old version of a sequence on a remote is not noticed, and neither is a missing music file.
+- **Remotes** are all controllers in Home Assistant that are in remote mode, if MultiSync is on in the player. A controller that was never reached counts too, because it may be a remote.
+- **How often it looks:** every 30 seconds until there is a first result, and then every minute.
+- **Messages:** after the first one, a new problem has to last three minutes, and there are at least five minutes between two messages. The last look is an exception to both.

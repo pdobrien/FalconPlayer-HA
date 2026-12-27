@@ -1,0 +1,109 @@
+For people who want to know what happens under the hood. You do not need any of this to use the integration.
+
+## The parts
+
+- **On your controllers:** nothing extra. FPP already has an HTTP API and commands, and the integration uses those, plus the status pages of plugins.
+- **In Home Assistant:** a Python integration that asks each controller for its state, and sends commands. It has no dependencies of its own.
+- **In your browser:** two cards in one plain JavaScript file, which the integration serves itself. They get everything from Home Assistant, over its websocket, and not from your controllers. So the cards also work away from home, wherever Home Assistant does. Only **Open FPP** and **All logs in FPP** lead straight to a controller.
+
+Each controller is asked separately. Your lights never wait for Home Assistant: FPP plays the show from its own storage, and MultiSync keeps the remotes in step. When Home Assistant restarts or stops, the show goes on.
+
+## What it asks, and how often
+
+| What | How often | Where it comes from |
+| --- | --- | --- |
+| What plays, warnings, sensors | Every update interval, 10 seconds unless you change it | `fppd/status` |
+| Current, fuses, brightness | The same on controllers that have either, otherwise once a minute. Every 2 seconds during a light test | `fppd/ports`, `plugin-apis/Brightness` |
+| Versions, load, playlists, sequences, string setup, models, Wi-Fi, schedule | Every minute | `system/status`, `playlists`, `sequence`, `channel/output/…`, `overlays/models`, `network/wifi/strength`, `fppd/schedule` |
+| The list of commands | Every 15 minutes, and after an update of FPP | `commands` |
+| The running playlist | Once per item | `fppd/playlist/config` |
+| Titles and artists | Once per media file, one at a time | `media/…/meta` |
+| Which plugins are installed | Every 5 minutes | `plugin` |
+| Remote Falcon and PulseMesh | Every 10 seconds during a show, otherwise every 30 | Their own status pages on the player. That of PulseMesh is on port 8089 |
+| Tailscale | Every 5 minutes during a show, otherwise every minute | The same |
+| Logs | Every minute during a show, otherwise every 5. Every 15 seconds while you look at them. Only files that grew | `file/Logs/…` |
+
+This is about 20 small requests a minute for a controller without plugins, and about 30 when it measures current or has the brightness plugin. You can lower this with the [update interval](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#updates-mqtt-and-lights).
+
+### What MQTT adds
+
+With [MQTT](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation#instant-updates-with-mqtt-optional), FPP announces changes itself. The integration does not go by the state in those messages, and only takes the title and artist of a song from them. Each one is a reason to ask right away, and messages that come together count as one. So HTTP remains the single source, and nothing breaks when the broker is down.
+
+## When a controller does not answer
+
+One lost request says little, above all on Wi-Fi. So the integration keeps the last known state, asks again within 10 seconds, and calls a controller unavailable after 30 seconds without an answer. The check before a show asks three times, five seconds apart, so it knows sooner.
+
+A name that ends in *.local* is looked up with multicast DNS and is only valid for two minutes. Weak Wi-Fi often loses multicast, while everything else still gets through. So the integration remembers the last address and uses it until the name is back, after checking that the same controller still answers there.
+
+Controllers are recognized by the ID that FPP gives them, not by their address. That is why a controller can move to another address without becoming a new device.
+
+## What happens to a frame
+
+It helps to know in which order FPP builds each frame, because it explains what is drawn over what. In FPP 10:
+
+1. **The sequence** gives the colors of the frame.
+2. **Effects** that you started are added.
+3. **Pixel overlays** go over that. First the models, such as those you control [as lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Models-as-lights). Then the ranges of channels that are held at one value: that is how props are [turned off](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card#turning-things-off), so they stay dark whatever the models do.
+4. **A light test** goes over everything before it. That is why a test also lights a prop that you turned off.
+5. **The `fpp-brightness` plugin** multiplies the channels by its [level](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness). That is why the level also changes tests and models.
+6. **The outputs** use the brightness, gamma and color order of each string, and send the data to the pixels.
+
+The integration only sets what steps 3, 4 and 5 do. It never touches your sequences or your string setup.
+
+## What it changes on your controllers
+
+Nothing, until you or an automation asks for it. Then it uses these:
+
+| What you do | What the controller gets |
+| --- | --- |
+| Play, stop, volume, presets, plugin commands | The FPP command with that name |
+| Test lights | `Test Start` and `Test Stop` |
+| Check pixels | `Check Pixel Count` |
+| Brightness | `Brightness`, for each controller by itself |
+| Turn off a port or prop | `overlays/range/…`, and `Set Port Status` for a whole port with an electronic fuse |
+| Models as lights | `Overlay Model Fill`, `Overlay Model Effect`, `Overlay Model Clear` and `Overlay Model State` |
+| Extend | `Extend Schedule`. If FPP still remembers an earlier evening, `schedule/reload` first |
+| Restart, reboot, shut down | FPP's own addresses for these |
+
+It never writes settings, schedules, playlists or files. The brightness plugin remembers its level, and FPP forgets the rest when it restarts.
+
+A few things happen by themselves, but only after you turned something on: brightness by daylight sends levels during a show, and props that you turned off are held at 0 again every minute, because FPP forgets that when it restarts.
+
+## What Home Assistant remembers
+
+Controllers are often off, so part of what you see comes from Home Assistant's own storage: files in `.storage` that start with `fpp.`
+
+| File | What is in it |
+| --- | --- |
+| `fpp.checks` | The schedule, and the result of the last check |
+| `fpp.wiring` | Ports and props, and what you turned off |
+| `fpp.pixels` | The last count of pixels, and what you called normal |
+| `fpp.levels`, `fpp.daylight` | The brightness of each controller, and whether the daylight is followed |
+| `fpp.extend` | A show that you extended, so that a restart does not lose it |
+| `fpp.logs` | The last three days of the [logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs), at most 1500 lines for each player |
+| `fpp.favorites` | How often each song was requested |
+
+They are part of a backup of Home Assistant. Do not edit them while it runs.
+
+## Privacy
+
+- Everything stays in your network, except the calls to Remote Falcon if you add an [API token](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token), and pictures of songs from wherever those are.
+- Nothing about your use is collected.
+- The status pages and logs of plugins can hold keys, sign-in links and email addresses. Only the fields that are needed are picked from a status page, and logs are cleaned before anything is kept.
+- Passwords and tokens are stored in the configuration of Home Assistant, like those of any integration, and are left out of the diagnostics.
+
+## Read the source
+
+All of it is in [custom_components/fpp](https://github.com/pdobrien/FalconPlayer-HA/tree/main/custom_components/fpp):
+
+| File | Subject |
+| --- | --- |
+| `api.py` | Every request to FPP |
+| `coordinator.py`, `push.py`, `names.py` | Asking regularly, MQTT, and *.local* names |
+| `check.py`, `watch.py`, `alerts.py` | The check before a show, problems during it, and messages |
+| `extend.py`, `levels.py`, `daylight.py` | Extending, and brightness |
+| `wiring.py`, `pixels.py`, `testing.py` | Ports and props, counting pixels, and light tests |
+| `plugins.py`, `journal.py`, `logs.py` | Plugins, and the logs |
+| `www/fpp-card.js` | Both cards |
+
+The tests run against a simulated controller, and on the oldest supported version of Home Assistant as well as the newest.

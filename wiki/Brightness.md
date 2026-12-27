@@ -1,3 +1,9 @@
+## What you need
+
+The `fpp-brightness` plugin on each controller that has to join. In FPP, open **Content Setup > Plugin Manager** and install *Brightness Control Plugin for FPP*. Home Assistant finds it within a minute or so, and adds a *Brightness* number from 0 to 200%.
+
+**DMX fixtures: exclude them first.** The plugin changes every output channel, and it does not know which ones are colors. On a moving head, a channel can also be the pan, the tilt or a mode, and those would change with the brightness. Enter such channels under **Exclude Ranges** on the plugin's page in FPP, or choose the models under **Excluded Models**. Do this on every controller with DMX fixtures or servos.
+
 ## All controllers together
 
 With the `fpp-brightness` plugin on a player and at least one of its remotes, the player has one more number: *Brightness of all controllers*. On the card, it takes the place of the player's own brightness.
@@ -94,6 +100,32 @@ Multiply this by the brightness of the string in FPP to know what the pixels do.
 **Low levels make fades less smooth.** A string at 25% in FPP has about 64 steps from dark to its brightest. With gamma 2.0, a level of 50% leaves 16 of them, and 40% only 10. If fades look choppy, use a higher level.
 
 **Levels over 100% do not go past the brightness in FPP.** They make the darker colors brighter, but the brightest ones stay as they are, and colors can look washed out. The lights draw more power on average, but never more than full white does at the brightness you set in FPP. That makes the brightness in FPP the right place for the limit of your fuses and power supplies.
+
+## How it is calculated
+
+For those who want to check the numbers, or tune their own.
+
+**Where the light is** between dark (0) and daylight (1):
+
+- The sun, and sensors without lux: `(now - dark) / (daylight - dark)`
+- Lux: the same, with `ln(1 + x)` of each of the three numbers
+
+It is never less than 0 or more than 1. **The level** is then `brightness when dark + that share × (brightness in daylight - brightness when dark)`, rounded to a whole percent.
+
+An example with a lux sensor, 5 lx and 40%, 1000 lx and 100%:
+
+| Reading | Share | Level |
+| --- | --- | --- |
+| 1000 lx or more | 1 | 100% |
+| 300 lx | 0.77 | 86% |
+| 100 lx | 0.55 | 73% |
+| 30 lx | 0.32 | 59% |
+| 10 lx | 0.12 | 47% |
+| 5 lx or less | 0 | 40% |
+
+**The light of one pixel** is `string brightness × (level × color / 255) ^ gamma`, with everything from 0 to 1. The plugin does its part in 8 bits: it replaces each color value from 0 to 255 by another one. FPP then does the same for the brightness and gamma of the string. So the steps in between are lost, which is why low levels make fades less smooth.
+
+**Sending it:** the level goes to each controller as FPP's *Brightness* command, and only when it changes. The plugin also has a *Brightness Fade* command, but steps of a few percent are small enough without it.
 
 ## Example
 
