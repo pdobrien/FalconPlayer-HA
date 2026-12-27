@@ -334,7 +334,9 @@ async def test_weak_wifi(hass: HomeAssistant, fpp: FakeFpp, told) -> None:
     fpp.restart_flag = 0
     fpp.wifi = [{"interface": "wlan0", "level": -84, "unit": "dBm", "desc": "weak"}]
     fpp.warnings = ["Something harmless"]
-    await add(hass, fpp, options={"ignored_warnings": ["Something harmless"]})
+    entry = await add(hass, fpp, options={"ignored_warnings": ["Something harmless"]})
+    for _ in range(2):
+        await entry.runtime_data.system.async_refresh()
     await hass.services.async_call(
         "button", "press", {"entity_id": "button.fpp_check_show_now"}, blocking=True
     )

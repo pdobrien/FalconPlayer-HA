@@ -210,6 +210,7 @@ class FppWifi:
 
     signal: int  # dBm
     quality: str
+    readings: tuple[int, ...] = ()
 
 
 def parse_wifi(data: Any, before: FppWifi | None = None) -> FppWifi | None:
@@ -224,7 +225,10 @@ def parse_wifi(data: Any, before: FppWifi | None = None) -> FppWifi | None:
             signals.append(level)
     if not signals:
         return None
-    signal = max(signals)
+    # Some adapters now and then report 30 dB less for a moment. So out of the
+    # last five readings, a minute apart, take the second best.
+    readings = (*(before.readings if before else ()), max(signals))[-5:]
+    signal = sorted(readings, reverse=True)[(len(readings) - 1) // 3]
     # It always varies a bit. That is no reason to go back and forth.
     weak = -67 if before and before.quality == WIFI_WEAK else -70
     if signal > -50:
@@ -232,8 +236,9 @@ def parse_wifi(data: Any, before: FppWifi | None = None) -> FppWifi | None:
     elif signal > -60:
         quality = WIFI_GOOD
     else:
-        quality = WIFI_FAIR if signal > weak else WIFI_WEAK
-    return FppWifi(signal, quality)
+        # A single reading is not enough to call it weak.
+        quality = WIFI_WEAK if signal <= weak and len(readings) >= 3 else WIFI_FAIR
+    return FppWifi(signal, quality, readings)
 
 
 def warning_key(warning: str) -> str:

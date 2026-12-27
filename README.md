@@ -70,7 +70,7 @@ Each controller is one device.
 | Brightness | The level of the `fpp-brightness` plugin, if it is installed |
 | Port fuses, Total current | On boards that measure this. Port fuses lists the ports that tripped |
 | Warnings, Power supply, Restart needed, FPP update, FPP service, Scheduler | Problems and health |
-| Wi-Fi signal | On controllers with Wi-Fi, in dBm. The `quality` attribute has FPP's word for it: excellent, good, fair or weak |
+| Wi-Fi signal | On controllers with Wi-Fi, in dBm. The `quality` attribute has FPP's word for it: excellent, good, fair or weak. Short dips are left out, so a real change takes a few minutes to show |
 | Storage used, CPU temperature, and what your cape measures | Diagnostics, with long-term statistics |
 | Restart FPP service | Restarts the player. This stops a running show |
 | Reboot, Start next scheduled item, CPU usage, Memory usage, MQTT | MQTT shows whether FPP reaches its broker, and is unknown when FPP does not use one |

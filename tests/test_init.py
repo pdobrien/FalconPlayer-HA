@@ -411,9 +411,12 @@ async def test_wifi(hass: HomeAssistant, fpp: FakeFpp) -> None:
     entry = await add(hass, fpp)
     assert hass.states.get(signal) is None  # It uses a cable.
 
-    async def become(*levels: int, unit: str = "dBm") -> tuple[str, str | None]:
+    async def become(
+        *levels: int, unit: str = "dBm", times: int = 5
+    ) -> tuple[str, str | None]:
         fpp.wifi = [{"interface": "x", "level": n, "unit": unit} for n in levels]
-        await entry.runtime_data.system.async_refresh()
+        for _ in range(times):
+            await entry.runtime_data.system.async_refresh()
         await hass.async_block_till_done()
         found = hass.states.get(signal)
         return found.state, found.attributes["quality"]
@@ -427,8 +430,16 @@ async def test_wifi(hass: HomeAssistant, fpp: FakeFpp) -> None:
     assert await become(-66) == ("-66", "fair")
     # Not connected, and a second one that is
     assert await become(0, -55) == ("-55", "good")
+    # Some adapters report much less now and then.
+    assert await become(-85, times=3) == ("-55", "good")
+    assert await become(-85, times=1) == ("-85", "weak")
+    assert await become(-55, times=1) == ("-85", "weak")
+    assert await become(-55, times=1) == ("-55", "good")
     assert await become(60, unit="pct") == ("-70", "weak")
     assert await become() == ("unknown", None)
+    # Nor is one reading enough to say that it is weak.
+    assert await become(-85, times=2) == ("-85", "fair")
+    assert await become(-85, times=1) == ("-85", "weak")
 
 
 async def test_ignored_warnings(
