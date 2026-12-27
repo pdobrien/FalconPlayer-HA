@@ -3264,7 +3264,8 @@ const PORTS_STYLE = `
   .controller > summary .pixels { font-weight: 600; }
   .port { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto; gap: 0 10px; padding: 5px 0; }
   .port small { display: block; font-size: 13px; color: var(--secondary-text-color); overflow-wrap: anywhere; }
-  .prop { overflow-wrap: anywhere; }
+  .prop { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; overflow-wrap: anywhere; }
+  .prop > * { min-width: 0; }
   .count { color: var(--secondary-text-color); }
   .props { grid-column: 2 / -1; }
   .props li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px;
@@ -3282,6 +3283,29 @@ const PORTS_STYLE = `
 const sum = (items, count) => items.reduce((total, item) => total + count(item), 0);
 const portPixels = (port) => sum(port.props, ({ pixels }) => pixels);
 const groupPixels = (group) => sum(group.ports, portPixels);
+
+/** xLights calls the strings of a large prop "Tree-str-1", "Tree-str-2", and so on. */
+function stringOf(name) {
+  const [, whole, number] = name?.match(/^(.+)-str-(\d+)$/) ?? [];
+  return whole ? { whole, number: Number(number) } : undefined;
+}
+
+/** The props with more than one string, with all their strings and pixels. */
+function findWholes(controllers) {
+  const wholes = new Map();
+  for (const { groups } of controllers) {
+    for (const { name, pixels } of (groups ?? []).flatMap(({ ports }) => ports.flatMap(({ props }) => props))) {
+      const string = stringOf(name);
+      if (!string) continue;
+      const whole = wholes.get(string.whole) ?? { strings: 0, pixels: 0, first: string.number };
+      whole.strings += 1;
+      whole.pixels += pixels;
+      whole.first = Math.min(whole.first, string.number);
+      wholes.set(string.whole, whole);
+    }
+  }
+  return wholes;
+}
 
 /** What is plugged in where: controllers, their ports and receivers, and the props. */
 class FppPortsCard extends HTMLElement {
@@ -3407,6 +3431,10 @@ class FppPortsCard extends HTMLElement {
     const controllers = this._chosen();
     const groups = controllers.flatMap((controller) => controller.groups ?? []);
     const ports = groups.flatMap((group) => group.ports);
+    // Strings can be on several controllers, also on ones that this card leaves out.
+    this._wholes = findWholes(this._controllers ?? []);
+    const strings = ports.flatMap(({ props }) => props).map(({ name }) => stringOf(name)?.whole);
+    const props = strings.filter((whole) => !whole).length + new Set(strings.filter(Boolean)).size;
     const count = (number, one, many) => `${this._number(number)} ${number === 1 ? one : many}`;
     setText(
       this._totals,
@@ -3414,7 +3442,7 @@ class FppPortsCard extends HTMLElement {
         ? [
             count(controllers.length, "controller", "controllers"),
             count(ports.length, "port", "ports"),
-            count(sum(ports, ({ props }) => props.length), "prop", "props"),
+            count(props, "prop", "props"),
             this._pixels(sum(ports, portPixels)),
           ].join(", ")
         : "",
@@ -3512,8 +3540,18 @@ class FppPortsCard extends HTMLElement {
     const whole = !words || (wanted && names.includes(wanted));
     const shown = whole ? props : props.filter((prop) => prop.name?.toLowerCase().includes(words));
     if (!shown.length) return undefined;
-    const text = (prop) =>
-      el("span", { className: "prop" }, ...(prop.name ? marked(prop.name, whole ? "" : words) : ["No name"]));
+    const text = (prop) => {
+      const string = stringOf(prop.name);
+      const all = string && this._wholes.get(string.whole);
+      const name = (all ? string.whole : prop.name) || "No name";
+      const parts = [el("span", {}, ...marked(name, whole ? "" : words))];
+      if (all?.strings > 1) {
+        let more = `string ${string.number} of ${all.strings}`;
+        if (string.number === all.first) more += `, ${this._pixels(all.pixels)} in all`;
+        parts.push(el("small", {}, more));
+      }
+      return el("span", { className: "prop" }, ...parts);
+    };
     const pixels = (value) => el("span", { className: "pixels" }, this._number(value));
     const port = el("div", {}, title, label ? el("small", {}, label) : "");
     const total = pixels(portPixels({ props }));

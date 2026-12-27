@@ -160,6 +160,7 @@ A second card, **Falcon Player ports**, shows what is plugged in where: every co
 
 - Ports on receivers, also called remotes, are grouped by receiver. When several smart receivers share a cable, each has its own letter, as in FPP: port 45B is the first port of receiver B on the cable of ports 45 to 48.
 - **Find a prop or port** shows only what fits, for example `arch` or `port 45`.
+- A large prop with several strings, which xLights names *Tree-str-1*, *Tree-str-2* and so on, counts as one prop. Its first string tells how many pixels it has in all.
 - Controllers that are off are there too, as they were the last time. So you can look something up while you put up your lights. A new controller has to be on once.
 - Your browser remembers what you closed.
 
