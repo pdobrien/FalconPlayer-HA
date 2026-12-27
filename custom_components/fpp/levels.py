@@ -83,7 +83,10 @@ class LevelStore:
         for key, level in there.items():
             if key in known.waiting:
                 continue  # It does not know yet.
-            if key not in shares or level != known.told.get(key):
+            if key not in shares and known.level:
+                # A new one does not change what someone chose for the others.
+                shares[key] = min(level / base, 1)
+            elif key not in shares or level != known.told.get(key):
                 shares[key] = level / base if base else shares.get(key, 1)
         # The brightest one is what the level is about.
         top = max(shares.values(), default=0) or 1
@@ -103,6 +106,20 @@ class LevelStore:
         if player.entry_id not in self._there(player):
             return None
         return min(round(self._look(player).level or 0), MAX_BRIGHTNESS)
+
+    def is_changed(self, player: FppConfigEntry) -> bool:
+        """Return whether none of them has the level that it was told.
+
+        When only some differ, someone changed the difference between them.
+        """
+        if (known := self._known.get(player.entry_id)) is None:
+            return False
+        levels = [
+            level != known.told.get(key)
+            for key, level in self._there(player).items()
+            if key in known.told and key not in known.waiting
+        ]
+        return bool(levels) and all(levels)
 
     async def async_set(self, player: FppConfigEntry, level: int) -> None:
         """Make all of them brighter or darker."""

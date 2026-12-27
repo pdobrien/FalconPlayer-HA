@@ -12,6 +12,19 @@ Each controller has its own options. Go to **Settings > Devices & services > Fal
 | Song requests | on | Only with Remote Falcon on the player |
 | Least time between messages about requests | 10 minutes | Requests in between are left out. 0 tells about every one |
 
+## Brightness by daylight
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| Follow | nothing | The sun, or a light sensor. Needs the `fpp-brightness` plugin |
+| Light sensor | none | Any sensor that shows a number |
+| Height of the sun, or reading, when it is dark | -6°, or 5 lx | The brightness is at its lowest from here on |
+| Brightness when it is dark | 40% | |
+| Height of the sun, or reading, in daylight | 5°, or 1000 lx | The brightness is at its highest from here on |
+| Brightness in daylight | 100% | |
+
+The second page shows what the sun or your sensor says now. For sensors without lux, there is no default. How it works is under [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#brightness-by-daylight).
+
 ## After the show
 
 | Option | Default | What it does |

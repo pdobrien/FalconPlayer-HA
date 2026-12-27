@@ -1,18 +1,19 @@
-"""Switches: the light test, and the power of single ports."""
+"""Switches: the light test, the daylight, and the power of single ports."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
 from .const import CMD_PORT, CMD_VIEWER_CONTROL_OFF, CMD_VIEWER_CONTROL_ON
 from .coordinator import FppConfigEntry, FppHardwareCoordinator, FppStatusCoordinator
-from .entity import FppEntity, async_add_as_found, is_port_used
+from .daylight import DATA_DAYLIGHT, Daylight
+from .entity import FppEntity, async_add_as_found, async_remove_entities, is_port_used
 from .plugins import RemoteFalconCoordinator
 
 PARALLEL_UPDATES = 0
@@ -28,6 +29,16 @@ async def async_setup_entry(
     if show := entry.runtime_data.show:
         async_add_entities([FppViewerControl(entry, show)])
     hardware = entry.runtime_data.hardware
+    if daylight := hass.data[DATA_DAYLIGHT].get(entry):
+        async_add_as_found(
+            entry,
+            hardware,
+            async_add_entities,
+            lambda: ["daylight"] if hardware.data.brightness is not None else [],
+            lambda _: [FppDaylightSwitch(entry, daylight)],
+        )
+    else:
+        async_remove_entities(hass, entry, Platform.SWITCH, ["daylight"])
     async_add_as_found(
         entry,
         hardware,
@@ -64,6 +75,46 @@ class FppTestSwitch(FppEntity[FppStatusCoordinator], SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Stop the test."""
         await self._tester.async_stop()
+
+
+class FppDaylightSwitch(FppEntity[FppHardwareCoordinator], SwitchEntity):
+    """Whether the brightness follows the daylight."""
+
+    _attr_translation_key = "daylight"
+    _unrecorded_attributes = frozenset({"goal"})
+
+    def __init__(self, entry: FppConfigEntry, daylight: Daylight) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.hardware, "daylight")
+        self._daylight = daylight
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the changes."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._daylight.async_listen(self.async_write_ha_state))
+
+    @property
+    def available(self) -> bool:
+        """Return whether the brightness can change."""
+        return super().available and self.coordinator.data.brightness is not None
+
+    @property
+    def is_on(self) -> bool:
+        """Return whether it follows. Off while someone chose a brightness."""
+        return self._daylight.is_on
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return what it follows, and the brightness for the light outside."""
+        return self._daylight.attributes
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Follow the daylight from now on."""
+        await self._daylight.async_switch(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Keep the brightness as it is."""
+        await self._daylight.async_switch(False)
 
 
 class FppPortSwitch(FppEntity[FppHardwareCoordinator], SwitchEntity):

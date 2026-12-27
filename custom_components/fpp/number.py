@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.const import PERCENTAGE, Platform
 from homeassistant.core import HomeAssistant, callback
@@ -10,6 +12,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import CMD_BRIGHTNESS, MAX_BRIGHTNESS
 from .coordinator import FppConfigEntry, FppHardwareCoordinator, FppStatusCoordinator
+from .daylight import DATA_DAYLIGHT
 from .entity import FppEntity, async_add_as_found, async_remove_entities, is_remote
 from .levels import DATA_LEVELS, LevelStore
 
@@ -94,6 +97,7 @@ class FppShowBrightness(FppEntity[FppHardwareCoordinator], NumberEntity):
     def __init__(self, entry: FppConfigEntry) -> None:
         """Initialize."""
         super().__init__(entry, entry.runtime_data.hardware, "brightness")
+        self._entry = entry
         self._status = entry.runtime_data.status
 
     @property
@@ -109,6 +113,12 @@ class FppShowBrightness(FppEntity[FppHardwareCoordinator], NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         """Set the level."""
         await self._status.async_command(CMD_BRIGHTNESS, round(value))
+        if not self.hass.data[DATA_LEVELS].is_shared(self._entry):
+            self.hass.data[DATA_DAYLIGHT].async_by_hand(self._entry)
+        # At once, so that nothing works with the old level
+        self.coordinator.async_set_updated_data(
+            replace(self.coordinator.data, brightness=round(value))
+        )
         await self.coordinator.async_request_refresh()
 
 
@@ -144,4 +154,5 @@ class FppAllBrightness(FppEntity[FppHardwareCoordinator], NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Make all of them brighter or darker."""
+        self.hass.data[DATA_DAYLIGHT].async_by_hand(self._entry)
         await self._levels.async_set(self._entry, round(value))

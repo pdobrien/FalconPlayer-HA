@@ -13,12 +13,15 @@ from homeassistant.config_entries import (
     OptionsFlowWithReload,
 )
 from homeassistant.const import (
+    ATTR_UNIT_OF_MEASUREMENT,
     CONF_HOST,
     CONF_NAME,
     CONF_PASSWORD,
     CONF_SCAN_INTERVAL,
     CONF_URL,
     CONF_USERNAME,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
 )
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -54,8 +57,14 @@ from .const import (
     CONF_ALERT_READY,
     CONF_ALERT_REQUESTS,
     CONF_CHECK_MINUTES,
+    CONF_DARK,
+    CONF_DARK_BRIGHTNESS,
+    CONF_DAYLIGHT,
+    CONF_DAYLIGHT_SENSOR,
     CONF_IGNORED_WARNINGS,
     CONF_LATER_AUTOMATIONS,
+    CONF_LIGHT,
+    CONF_LIGHT_BRIGHTNESS,
     CONF_MODEL_LIGHTS,
     CONF_MQTT_TOPIC,
     CONF_NOTIFY,
@@ -63,17 +72,22 @@ from .const import (
     CONF_REMOTE_FALCON_TOKEN,
     CONF_REQUEST_PAUSE,
     CONF_USE_MQTT,
+    DAYLIGHT_OFF,
+    DAYLIGHT_SENSOR,
+    DAYLIGHT_SUN,
     DEFAULT_CHECK_MINUTES,
     DEFAULT_REQUEST_PAUSE,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_USERNAME,
     DOMAIN,
+    MAX_BRIGHTNESS,
     MAX_CHECK_MINUTES,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
     PLUGIN_REMOTE_FALCON,
 )
 from .coordinator import FppConfigEntry
+from .daylight import is_lux, read, sun_height
 from .extend import async_without_time
 from .plugins import (
     RemoteFalconAuthError,
@@ -135,6 +149,46 @@ AFTER_SCHEMA = vol.Schema(
         ),
     }
 )
+DAYLIGHT_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_DAYLIGHT, default=DAYLIGHT_OFF): SelectSelector(
+            SelectSelectorConfig(
+                options=[DAYLIGHT_OFF, DAYLIGHT_SUN, DAYLIGHT_SENSOR],
+                translation_key=CONF_DAYLIGHT,
+            )
+        ),
+        vol.Optional(CONF_DAYLIGHT_SENSOR): EntitySelector(
+            EntitySelectorConfig(domain=["sensor", "number", "input_number"])
+        ),
+    }
+)
+
+
+def _daylight_levels(unit: str | None) -> vol.Schema:
+    light = NumberSelectorConfig(step="any", mode=NumberSelectorMode.BOX)
+    if unit:
+        light["unit_of_measurement"] = unit
+    brightness = vol.All(
+        NumberSelector(
+            NumberSelectorConfig(
+                min=1,
+                max=MAX_BRIGHTNESS,
+                unit_of_measurement="%",
+                mode=NumberSelectorMode.BOX,
+            )
+        ),
+        vol.Coerce(int),
+    )
+    return vol.Schema(
+        {
+            vol.Required(CONF_DARK): NumberSelector(light),
+            vol.Required(CONF_DARK_BRIGHTNESS, default=40): brightness,
+            vol.Required(CONF_LIGHT): NumberSelector(light),
+            vol.Required(CONF_LIGHT_BRIGHTNESS, default=100): brightness,
+        }
+    )
+
+
 AUTH_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_USERNAME, default=DEFAULT_USERNAME): TextSelector(),
@@ -387,15 +441,17 @@ class FppConfigFlow(ConfigFlow, domain=DOMAIN):
 class FppOptionsFlow(OptionsFlowWithReload):
     """The options, by subject."""
 
+    _daylight: dict[str, Any]
+
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Choose a subject. A remote only has general options."""
         if self.hass.data[DATA_CHECKS].get(self.config_entry).remote:
             return await self.async_step_general()
-        menu = ["show", "after_show", "general"]
+        menu = ["show", "daylight", "after_show", "general"]
         if self._has_remote_falcon:
-            menu.insert(2, "remote_falcon")
+            menu.insert(3, "remote_falcon")
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     @callback
@@ -478,6 +534,100 @@ class FppOptionsFlow(OptionsFlowWithReload):
             )
         return self._async_form(
             "after_show", AFTER_SCHEMA, user_input, errors, names=names
+        )
+
+    async def async_step_daylight(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """What tells how light it is outside."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            source = user_input[CONF_DAYLIGHT]
+            sensor = user_input.get(CONF_DAYLIGHT_SENSOR)
+            state = self.hass.states.get(sensor) if sensor else None
+            if source == DAYLIGHT_SENSOR and not sensor:
+                errors[CONF_DAYLIGHT_SENSOR] = "no_light_sensor"
+            elif (
+                source == DAYLIGHT_SENSOR
+                and state
+                and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+                and read(state) is None
+            ):
+                errors[CONF_DAYLIGHT_SENSOR] = "no_number"
+            elif source == DAYLIGHT_OFF:
+                return self._async_save(DAYLIGHT_SCHEMA, user_input)
+            else:
+                self._daylight = user_input
+                if source == DAYLIGHT_SUN:
+                    return await self.async_step_daylight_sun()
+                return await self.async_step_daylight_sensor()
+        return self._async_form("daylight", DAYLIGHT_SCHEMA, user_input, errors)
+
+    async def async_step_daylight_sun(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """How bright the lights are at which height of the sun."""
+        return self._async_daylight_levels(
+            "daylight_sun",
+            user_input,
+            "°",
+            {CONF_DARK: -6, CONF_LIGHT: 5},
+            f"{sun_height(self.hass):.1f}°",
+        )
+
+    async def async_step_daylight_sensor(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """How bright the lights are at which reading of the sensor."""
+        entity_id = self._daylight[CONF_DAYLIGHT_SENSOR]
+        state = self.hass.states.get(entity_id)
+        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state else None
+        return self._async_daylight_levels(
+            "daylight_sensor",
+            user_input,
+            unit,
+            {CONF_DARK: 5, CONF_LIGHT: 1000} if is_lux(state) else {},
+            f"{state.state} {unit or ''}".strip() if state else STATE_UNKNOWN,
+            name=state.name if state else entity_id,
+        )
+
+    @callback
+    def _async_daylight_levels(
+        self,
+        step_id: str,
+        user_input: dict[str, Any] | None,
+        unit: str | None,
+        usual: dict[str, Any],
+        reading: str,
+        **placeholders: str,
+    ) -> ConfigFlowResult:
+        schema = _daylight_levels(unit)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            dark, light = user_input[CONF_DARK], user_input[CONF_LIGHT]
+            if dark == light:
+                errors[CONF_LIGHT] = "same_light"
+            elif self._daylight[CONF_DAYLIGHT] == DAYLIGHT_SUN and dark > light:
+                errors[CONF_LIGHT] = "sun_order"
+            else:
+                return self._async_save(
+                    DAYLIGHT_SCHEMA.extend(schema.schema), self._daylight | user_input
+                )
+        options = dict(self.config_entry.options)
+        if any(
+            options.get(key) != self._daylight.get(key)
+            for key in (CONF_DAYLIGHT, CONF_DAYLIGHT_SENSOR)
+        ):
+            # What was there is about something else.
+            for key in (CONF_DARK, CONF_LIGHT):
+                options.pop(key, None)
+        return self._async_form(
+            step_id,
+            schema,
+            user_input or usual | options,
+            errors,
+            reading=reading,
+            **placeholders,
         )
 
     async def async_step_remote_falcon(

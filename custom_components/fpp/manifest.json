@@ -13,6 +13,6 @@
   "issue_tracker": "https://github.com/pdobrien/FalconPlayer-HA/issues",
   "loggers": ["custom_components.fpp"],
   "requirements": [],
-  "version": "0.13.0",
+  "version": "0.14.0",
   "zeroconf": ["_fppd._udp.local."]
 }

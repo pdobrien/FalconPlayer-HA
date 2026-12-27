@@ -995,7 +995,16 @@ class FppCard extends HTMLElement {
       ),
       ref("errors", el("ul", { className: "errors", "aria-label": "Problems" })),
     );
-    block("play", transport, stopChoices, longerBox, start, presets, levels);
+    const daylight = ref(
+      "daylight",
+      el(
+        "div",
+        { className: "repeat daylight", hidden: true },
+        ref("daylightSwitch", toggle("Brightness by daylight", () => this._toggleDaylight())),
+        ref("daylightText", el("span")),
+      ),
+    );
+    block("play", transport, stopChoices, longerBox, start, presets, levels, daylight);
     block("switches", ref("power", el("div", { className: "tiles" })));
     block("automations", ref("automations", el("ul", { className: "automations" })));
     block("cameras", ref("cameras", el("div", { className: "cameras" })));
@@ -1262,6 +1271,7 @@ class FppCard extends HTMLElement {
     refs.levels.hidden = !config.levels || (refs.volumeRow.hidden && refs.brightnessRow.hidden);
     this._setLevel("volume", Math.round((volume ?? 0) * 100));
     this._setLevel("brightness", Number(brightness?.state));
+    this._updateDaylight();
 
     this._updateCheck(active);
     this._updateQueue(usable && active && !testing);
@@ -1912,6 +1922,30 @@ class FppCard extends HTMLElement {
   /** "today at 5:30 PM" */
   _when(date) {
     return `${this._day(date)} at ${this._time(date)}`;
+  }
+
+  /** Whether the brightness follows the daylight, for those who chose that. */
+  _updateDaylight() {
+    const { _refs: refs } = this;
+    const state = this._state(this._main, "switch.daylight");
+    refs.daylight.hidden = refs.brightnessRow.hidden || refs.levels.hidden || missing(state);
+    if (refs.daylight.hidden) return;
+    const { source, paused } = state.attributes;
+    refs.daylightSwitch.setAttribute("aria-checked", String(state.state === "on"));
+    const what = source === "sun" ? "the sun" : "the light outside";
+    setText(
+      refs.daylightText,
+      paused
+        ? "Your brightness, until the show is over"
+        : `Brightness ${state.state === "on" ? "follows" : "does not follow"} ${what}`,
+    );
+  }
+
+  _toggleDaylight() {
+    const { daylightSwitch } = this._refs;
+    const on = daylightSwitch.getAttribute("aria-checked") !== "true";
+    daylightSwitch.setAttribute("aria-checked", String(on));
+    this._call("switch", on ? "turn_on" : "turn_off", this._main?.ids["switch.daylight"]);
   }
 
   /** Whether one brightness is for the player and its remotes. */

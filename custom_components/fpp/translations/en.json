@@ -362,6 +362,24 @@
       }
     },
     "switch": {
+      "daylight": {
+        "name": "Brightness by daylight",
+        "state_attributes": {
+          "goal": {
+            "name": "Goal"
+          },
+          "paused": {
+            "name": "Paused"
+          },
+          "source": {
+            "name": "Source",
+            "state": {
+              "sensor": "Light sensor",
+              "sun": "Sun"
+            }
+          }
+        }
+      },
       "port": {
         "name": "{port} power"
       },
@@ -451,10 +469,14 @@
     "error": {
       "invalid_topic": "Enter a topic without # or +",
       "no_fixed_time": "These do not run at a fixed time, so they cannot run later: {names}",
+      "no_light_sensor": "Choose a sensor, or let the brightness follow the sun",
+      "no_number": "This does not show a number",
       "remote_falcon_auth": "Remote Falcon does not accept this token and secret",
       "remote_falcon_blocked": "Remote Falcon blocks requests from your network. Try again later, or ask its support",
       "remote_falcon_both": "Enter both the token and the secret, or leave both empty",
-      "remote_falcon_connect": "Could not reach Remote Falcon"
+      "remote_falcon_connect": "Could not reach Remote Falcon",
+      "same_light": "Enter two different values",
+      "sun_order": "In daylight, the sun has to be higher than when it is dark"
     },
     "step": {
       "after_show": {
@@ -466,6 +488,46 @@
         },
         "description": "When you make a show longer, FPP moves the entries of its own schedule. Choose the automations that have to wait just as long. On other evenings they run as always.",
         "title": "After the show"
+      },
+      "daylight": {
+        "data": {
+          "daylight": "Follow",
+          "daylight_sensor": "Light sensor"
+        },
+        "data_description": {
+          "daylight_sensor": "Only for following a light sensor. It has to be outside, where the show does not shine on it"
+        },
+        "description": "Makes the show brighter while it is light outside, and dims it gradually when it gets dark. This needs the fpp-brightness plugin in FPP.",
+        "title": "Brightness by daylight"
+      },
+      "daylight_sensor": {
+        "data": {
+          "daylight_dark": "Reading when it is dark",
+          "daylight_light": "Reading in daylight",
+          "daylight_dark_brightness": "Brightness when it is dark",
+          "daylight_light_brightness": "Brightness in daylight"
+        },
+        "data_description": {
+          "daylight_dark": "Look at your sensor when it is as dark as you want for this brightness",
+          "daylight_light": "This can also be the lower number, if your sensor works that way",
+          "daylight_light_brightness": "Over 100% also draws more power than usual. Mind your fuses and power supplies"
+        },
+        "description": "{name} shows {reading} now. Between these two readings, the brightness changes gradually.",
+        "title": "Follow a light sensor"
+      },
+      "daylight_sun": {
+        "data": {
+          "daylight_dark": "Height of the sun when it is dark",
+          "daylight_light": "Height of the sun in daylight",
+          "daylight_dark_brightness": "Brightness when it is dark",
+          "daylight_light_brightness": "Brightness in daylight"
+        },
+        "data_description": {
+          "daylight_dark": "At -6° it is almost dark, about half an hour after sunset",
+          "daylight_light_brightness": "Over 100% also draws more power than usual. Mind your fuses and power supplies"
+        },
+        "description": "The sun is at {reading} now. At 0° it sets. Between these two heights, the brightness changes gradually.",
+        "title": "Follow the sun"
       },
       "general": {
         "data": {
@@ -487,6 +549,7 @@
       "init": {
         "menu_options": {
           "after_show": "After the show",
+          "daylight": "Brightness by daylight",
           "general": "Updates, MQTT and lights",
           "remote_falcon": "Remote Falcon",
           "show": "Show check and messages"
@@ -527,6 +590,13 @@
     }
   },
   "selector": {
+    "daylight": {
+      "options": {
+        "off": "Nothing",
+        "sensor": "A light sensor",
+        "sun": "The sun"
+      }
+    },
     "stop_when": {
       "options": {
         "after_item": "After the current item",

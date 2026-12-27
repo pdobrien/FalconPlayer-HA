@@ -33,6 +33,8 @@
 
 **A prop that I turned off lights up when the controller starts.** It can take a minute until Home Assistant tells FPP again.
 
+**The brightness does not follow the daylight.** Look at the text under the brightness slider on the card. When someone chose a brightness, it stays until the show is over. That someone can also be an automation, or a command in a playlist. Without a show, nothing changes. If there is no text and no switch, the `fpp-brightness` plugin is missing on the player.
+
 **I cannot extend the show, or not again.** The card tells why. See the [limits](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show#limits).
 
 ## Remote Falcon

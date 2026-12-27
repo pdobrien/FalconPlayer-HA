@@ -34,6 +34,7 @@ from .coordinator import (
     FppStatusCoordinator,
     FppSystemCoordinator,
 )
+from .daylight import DATA_DAYLIGHT, DaylightStore
 from .entity import base_id, is_port_used, is_remote
 from .extend import DATA_EXTENSIONS, async_setup_extensions
 from .favorites import DATA_FAVORITES, FavoritesStore
@@ -68,6 +69,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await pixels.async_load()
     levels = hass.data[DATA_LEVELS] = LevelStore(hass)
     await levels.async_load()
+    daylight = hass.data[DATA_DAYLIGHT] = DaylightStore(hass)
+    await daylight.async_load()
     await async_setup_extensions(hass)
     return True
 
@@ -133,6 +136,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     entry.async_on_unload(plugins.async_add_listener(count_requests))
     entry.async_on_unload(hass.data[DATA_WIRING].async_follow(entry))
     entry.async_on_unload(hass.data[DATA_LEVELS].async_follow(entry))
+    if not is_remote(entry):
+        hass.data[DATA_DAYLIGHT].async_follow(entry)
     entry.async_on_unload(
         status.async_add_listener(
             lambda: hardware.async_set_testing(status.data.testing)
@@ -209,6 +214,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         pixels.async_forget(entry)
     if levels := hass.data.get(DATA_LEVELS):
         levels.async_forget(entry)
+    if daylight := hass.data.get(DATA_DAYLIGHT):
+        daylight.async_forget(entry)
     if extensions := hass.data.get(DATA_EXTENSIONS):
         await extensions.async_forget(entry)
 

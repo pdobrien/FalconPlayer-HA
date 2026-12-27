@@ -164,6 +164,9 @@
       }
     },
     "switch": {
+      "daylight": {
+        "default": "mdi:theme-light-dark"
+      },
       "test": {
         "default": "mdi:lightbulb-question-outline",
         "state": {

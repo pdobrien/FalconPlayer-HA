@@ -31,7 +31,13 @@ CONF_ALERT_PROBLEMS: Final = "alert_problems"
 CONF_ALERT_READY: Final = "alert_ready"
 CONF_ALERT_REQUESTS: Final = "alert_requests"
 CONF_CHECK_MINUTES: Final = "check_minutes"
+CONF_DARK: Final = "daylight_dark"
+CONF_DARK_BRIGHTNESS: Final = "daylight_dark_brightness"
+CONF_DAYLIGHT: Final = "daylight"
+CONF_DAYLIGHT_SENSOR: Final = "daylight_sensor"
 CONF_LATER_AUTOMATIONS: Final = "later_automations"
+CONF_LIGHT: Final = "daylight_light"
+CONF_LIGHT_BRIGHTNESS: Final = "daylight_light_brightness"
 CONF_NOTIFY: Final = "notify"
 CONF_REQUEST_PAUSE: Final = "request_pause"
 CONF_IGNORED_WARNINGS: Final = "ignored_warnings"
@@ -98,6 +104,10 @@ STATES: Final = [
     STATE_PLAYING_BACKGROUND,
     STATE_NOT_RUNNING,
 ]
+
+DAYLIGHT_OFF: Final = "off"
+DAYLIGHT_SENSOR: Final = "sensor"
+DAYLIGHT_SUN: Final = "sun"
 
 ACTIVE_STATES: Final = frozenset(
     {

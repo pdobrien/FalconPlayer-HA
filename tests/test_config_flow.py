@@ -240,7 +240,7 @@ async def test_options(hass: HomeAssistant, fpp: FakeFpp) -> None:
     entry = await add(hass, fpp, options={"check_minutes": 15, "mqtt_topic": "old"})
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     assert flow["type"] is FlowResultType.MENU
-    assert flow["menu_options"] == ["show", "after_show", "general"]
+    assert flow["menu_options"] == ["show", "daylight", "after_show", "general"]
     flow = await hass.config_entries.options.async_configure(
         flow["flow_id"], {"next_step_id": "general"}
     )
