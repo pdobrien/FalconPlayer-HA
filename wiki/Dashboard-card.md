@@ -8,6 +8,7 @@ The card is made of blocks. Each has a title that opens and closes it, with a sh
 
 Always on top. It has the song, the string of lights that shows how far it is, and everything that is wrong: tripped fuses, warnings, remotes that do not play along, and lost connections. Select a problem to go to its controller.
 
+- The title, artist and artwork are those of Remote Falcon, if you use it with an API token. In the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#song-names), you can choose the tags of the media files or the file names instead.
 - **Up next** opens to the running playlist, in the order FPP shuffled it. Songs that visitors request through Remote Falcon only show once FPP plays them, unless you add an [API token](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token).
 - **Next show** opens to the shows of the next seven days. While nothing plays, **Start early** starts the next one now, and it still ends when it was scheduled to.
 - You see whether everything is ready for the next show, and what is not. **Check now** looks right away.

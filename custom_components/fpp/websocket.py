@@ -51,7 +51,7 @@ from .extend import DATA_EXTENSIONS, MAX_MINUTES
 from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
 from .outlook import DATA_OUTLOOKS
 from .pixels import DATA_PIXELS
-from .plugins import next_request
+from .plugins import name_item, name_request, next_request, wants_tags
 from .testing import PATTERNS
 from .wiring import DATA_WIRING
 
@@ -265,39 +265,39 @@ def ws_queue(
         connection.send_result(msg["id"], None)
         return
     coming = set(queue.upcoming(status.repeat))
-    following = status.next_item
     request = next_request(entry)
+    following = (
+        name_request(entry, request) if request else name_item(entry, status.next_item)
+    )
+    names = [name_item(entry, item) for item in queue.items]
     connection.send_result(
         msg["id"],
         {
             "items": [
                 {
-                    "title": songs.title(item),
-                    "artist": songs.get(item.song).artist,
+                    "title": name.title,
+                    "artist": name.artist,
                     "duration": item.duration,
                     "current": index == queue.position,
                     "coming": index in coming,
                 }
-                for index, item in enumerate(queue.items)
+                for index, (item, name) in enumerate(
+                    zip(queue.items, names, strict=True)
+                )
                 if item.is_show and (not item.skipped or index == queue.position)
             ],
-            "next": request.title
-            if request
-            else songs.title(following)
-            if following
-            else None,
-            "next_artist": request.artist
-            if request
-            else songs.get(following.song).artist
-            if following
-            else None,
+            "next": following.title if following else None,
+            "next_artist": following.artist if following else None,
             "requested": request is not None and not request.by_owner,
             # Why there may be no next item
             "ending": status.ending,
             "shuffles": queue.shuffles and status.repeat and not queue.last_loop,
             "resumes": status.resumes,
             # Whether titles are still being looked up
-            "pending": not all(songs.is_known(item.song) for item in queue.items),
+            "pending": any(
+                wants_tags(entry, item) and not songs.is_known(item.song)
+                for item in queue.items
+            ),
         },
     )
 

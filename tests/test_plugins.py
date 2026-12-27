@@ -582,6 +582,76 @@ async def test_songs_on_offer(hass: HomeAssistant, fpp: FakeFpp) -> None:
     assert "entity_picture" not in hass.states.get(player).attributes
 
 
+async def test_song_names(hass: HomeAssistant, fpp: FakeFpp, hass_ws_client) -> None:
+    """The names come from where someone wants them, and else from the next best."""
+    fpp.tags = {
+        "Snow.mp3": {"title": "Let It Snow", "artist": "Dean", "album": "Winter"},
+        "Bells.mp3": {"title": "Carol", "artist": "Lindsey"},
+        "Odd.mp3": {"artist": "Someone"},
+    }
+    fpp.items = [song(name) for name in ("Snow", "Bells", "Odd")]
+    fpp.show_details = details()
+    fpp.show_details["sequences"] = [
+        offered("Snow", imageUrl="https://example.com/snow.png"),
+        offered("Bells"),
+    ]
+    entry = await set_up_api(hass, fpp)
+    client = await hass_ws_client(hass)
+    player, following = "media_player.fpp", "sensor.fpp_next_item"
+
+    async def names(choice: str | None) -> list[Any]:
+        """Return the song that plays, the one after it, and the playlist."""
+        if choice:
+            flows = hass.config_entries.options
+            flow = await flows.async_init(entry.entry_id)
+            flow = await flows.async_configure(
+                flow["flow_id"], {"next_step_id": "song_names"}
+            )
+            await flows.async_configure(flow["flow_id"], {"song_names": choice})
+            await hass.async_block_till_done(wait_background_tasks=True)
+        await entry.runtime_data.status.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        now = hass.states.get(player).attributes
+        await client.send_json_auto_id({"type": "fpp/queue", "entity_id": player})
+        queue = (await client.receive_json())["result"]
+        assert now["entity_picture"]  # always from Remote Falcon
+        assert queue["pending"] is False
+        assert queue["next"] == state(hass, following)
+        return [
+            (now["media_title"], now.get("media_artist")),
+            (queue["next"], queue["next_artist"]),
+            [item["title"] for item in queue["items"]],
+        ]
+
+    fpp.playlist = "Christmas Show"
+    fpp.play_item(1)
+    odd = "Odd"
+    assert await names(None) == [
+        ("Snow!", "Band"),
+        ("Bells!", "Band"),
+        ["Snow!", "Bells!", odd],
+    ]
+    assert hass.states.get(player).attributes["media_album_name"] == "Winter"
+    # What Remote Falcon names is not looked up in the files, except what plays.
+    assert not any("Bells.mp3" in path for _, path in fpp.requests)
+    assert await names("tags") == [
+        ("Let It Snow", "Dean"),
+        ("Carol", "Lindsey"),
+        ["Let It Snow", "Carol", odd],
+    ]
+    assert await names("file") == [
+        ("Snow", None),
+        ("Bells", None),
+        ["Snow", "Bells", odd],
+    ]
+    await names("remote_falcon")
+    fpp.play_item(3)
+    await entry.runtime_data.status.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    now = hass.states.get(player).attributes
+    assert (now["media_title"], now["media_artist"]) == ("Odd", "Someone")
+
+
 async def test_wrong_song(hass: HomeAssistant, fpp: FakeFpp, freezer) -> None:
     """The viewer page shows something else than what plays."""
     fpp.items = [song("Deck"), song("Bells")]
@@ -721,6 +791,7 @@ async def test_options(hass: HomeAssistant, fpp: FakeFpp) -> None:
         "daylight",
         "after_show",
         "weather",
+        "song_names",
         "remote_falcon",
         "general",
     ]

@@ -45,6 +45,14 @@ You can also change these on the [dashboard card](https://github.com/pdobrien/Fa
 
 You can also change these on the [dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#weather-alerts). See [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts).
 
+## Song names
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| Titles and artists from | Remote Falcon | Remote Falcon, the tags in the media file, or the file name. A song that is not there gets the next best name, in this order. Remote Falcon needs an [API token](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token) |
+
+This is for everything that names a song: the card, the media player, *Next item*, messages, events and the logs. See [Names and artwork of songs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#names-and-artwork-of-songs).
+
 ## Remote Falcon
 
 Only when the plugin is on the player.

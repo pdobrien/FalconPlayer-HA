@@ -5,13 +5,12 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime
-from pathlib import PurePosixPath
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 
-from .api import FppClient, FppError, FppItem, FppResponseError, FppTags
+from .api import FppClient, FppError, FppResponseError, FppTags
 from .const import LOGGER
 
 # FPP starts a program for each file it reads, on a small computer that may be
@@ -119,9 +118,3 @@ class FppSongs(FppFiles[FppTags]):
     ) -> None:
         """Initialize."""
         super().__init__(hass, entry, lock, client.get_tags, FppTags(), on_change)
-
-    def title(self, item: FppItem) -> str:
-        """Return what to call an item of a playlist."""
-        if item.song:
-            return self.get(item.song).title or PurePosixPath(item.song).stem
-        return PurePosixPath(item.sequence).stem if item.sequence else item.label

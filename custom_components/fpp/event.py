@@ -12,7 +12,7 @@ from .coordinator import FppConfigEntry
 from .entity import FppEntity, async_add_as_found
 from .journal import DATA_JOURNALS
 from .logs import REMOTE_FALCON
-from .plugins import FppPluginCoordinator, QueuedSong
+from .plugins import FppPluginCoordinator, QueuedSong, name_request, name_song
 
 PARALLEL_UPDATES = 0
 
@@ -50,7 +50,6 @@ class FppSongRequest(FppEntity[FppPluginCoordinator], EventEntity):
         super().__init__(entry, entry.runtime_data.plugins, "song_request")
         self._entry = entry
         self._show = entry.runtime_data.show
-        self._songs = entry.runtime_data.songs
         self._queued = self._last_queued
         self._waiting = self._requests
 
@@ -85,10 +84,10 @@ class FppSongRequest(FppEntity[FppPluginCoordinator], EventEntity):
     def _handle_coordinator_update(self) -> None:
         song = self._last_queued
         if song and (self._queued is None or song.at > self._queued.at):
-            tags = self._songs.get(f"{song.sequence}.mp3")
+            name = name_song(self._entry, song.sequence)
             chosen = {
-                "title": tags.title or song.sequence,
-                "artist": tags.artist,
+                "title": name.title,
+                "artist": name.artist,
                 "sequence": song.sequence,
                 "voted": song.voted,
             }
@@ -106,20 +105,21 @@ class FppSongRequest(FppEntity[FppPluginCoordinator], EventEntity):
         before, self._waiting = self._waiting, self._requests
         for song in self._show.data.requests:
             if song.sequence not in before and not song.by_owner:
+                name = name_request(self._entry, song)
                 chosen = {
-                    "title": song.title,
-                    "artist": song.artist,
+                    "title": name.title,
+                    "artist": name.artist,
                     "sequence": song.sequence,
                     "voted": False,
                 }
                 self._trigger_event(REQUESTED, chosen)
                 async_send_request(self.hass, self._entry, chosen, playing=False)
-                by = f" by {song.artist}" if song.artist else ""
+                by = f" by {name.artist}" if name.artist else ""
                 self.hass.data[DATA_JOURNALS].async_add(
                     self._entry,
                     REMOTE_FALCON,
                     False,
-                    f"A visitor asks for {song.title}{by}",
+                    f"A visitor asks for {name.title}{by}",
                     always=True,
                 )
                 self.async_write_ha_state()

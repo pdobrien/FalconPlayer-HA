@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any
 
@@ -51,7 +51,10 @@ from .favorites import DATA_FAVORITES, FavoritesStore
 from .plugins import (
     FppPluginCoordinator,
     RemoteFalconCoordinator,
-    describe,
+    SongName,
+    name_item,
+    name_request,
+    name_song,
     next_request,
 )
 
@@ -327,25 +330,26 @@ class FppNextItemSensor(FppEntity[FppStatusCoordinator], SensorEntity):
         """Initialize."""
         super().__init__(entry, entry.runtime_data.status, "next_item")
         self._entry = entry
-        self._songs = entry.runtime_data.songs
 
     @property
     def native_value(self) -> str | None:
         """Return the title. A request goes before the playlist."""
+        name = self._name
+        return name.title[:MAX_LENGTH_STATE_STATE] if name else None
+
+    @property
+    def _name(self) -> SongName | None:
         if request := next_request(self._entry):
-            return request.title[:MAX_LENGTH_STATE_STATE]
-        item = self.coordinator.data.next_item
-        return self._songs.title(item)[:MAX_LENGTH_STATE_STATE] if item else None
+            return name_request(self._entry, request)
+        return name_item(self._entry, self.coordinator.data.next_item)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return who plays it, and whether a visitor asked for it."""
-        if request := next_request(self._entry):
-            return {"artist": request.artist, "requested": not request.by_owner}
-        item = self.coordinator.data.next_item
+        request, name = next_request(self._entry), self._name
         return {
-            "artist": self._songs.get(item.song).artist if item else None,
-            "requested": False,
+            "artist": name.artist if name else None,
+            "requested": request is not None and not request.by_owner,
         }
 
 
@@ -503,7 +507,7 @@ class FppMostRequested(FppEntity[FppPluginCoordinator], SensorEntity):
     def _top(self, counts: Counter[str]) -> list[dict[str, Any]]:
         names = self._favorites.get(self._entry).names
         return [
-            describe(self._entry, sequence, names.get(sequence, (None, None)))
+            asdict(name_song(self._entry, sequence, None, names.get(sequence, ())))
             | {"count": count}
             for sequence, count in counts.most_common(TOP_SONGS)
         ]

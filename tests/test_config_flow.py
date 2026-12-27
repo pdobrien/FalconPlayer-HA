@@ -245,6 +245,7 @@ async def test_options(hass: HomeAssistant, fpp: FakeFpp) -> None:
         "daylight",
         "after_show",
         "weather",
+        "song_names",
         "general",
     ]
     flow = await hass.config_entries.options.async_configure(

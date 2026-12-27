@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import timedelta
 import json
-from pathlib import PurePosixPath
 from typing import Any
 
 from homeassistant.components.media_player import (
@@ -24,7 +23,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .api import FppError, FppStatus, default_argument
+from .api import FppError, default_argument
 from .const import (
     ACTIVE_STATES,
     CMD_INSERT_NEXT,
@@ -46,6 +45,7 @@ from .const import (
 from .coordinator import FppConfigEntry, FppStatusCoordinator
 from .entity import FppEntity, is_remote
 from .extend import DATA_EXTENSIONS
+from .plugins import name_song
 from .testing import DEFAULT_PATTERN, DEFAULT_SPEED
 
 PARALLEL_UPDATES = 0
@@ -138,30 +138,16 @@ class FppMediaPlayer(FppEntity[FppStatusCoordinator], MediaPlayerEntity):
 
         self._attr_media_content_id = status.sequence or status.song
         self._attr_media_title = self._attr_media_artist = None
-        self._attr_media_image_url = self._image(status)
-        self._attr_media_album_name = None
-        if status.song:
-            push, tags = self._data.push, self._data.songs.get(status.song)
-            self._attr_media_title = (
-                push.media_tag("title", status.song)
-                or tags.title
-                or PurePosixPath(status.song).stem
+        self._attr_media_image_url = None
+        self._attr_media_album_name = self._data.songs.get(status.song).album
+        if status.song or status.sequence:
+            name = name_song(
+                self.coordinator.config_entry, status.sequence, status.song
             )
-            self._attr_media_artist = (
-                push.media_tag("artist", status.song) or tags.artist
-            )
-            self._attr_media_album_name = tags.album
-        elif status.sequence:
-            self._attr_media_title = PurePosixPath(status.sequence).stem
+            self._attr_media_title, self._attr_media_artist = name.title, name.artist
+            if status.state in ACTIVE_STATES:
+                self._attr_media_image_url = name.image
         self._update_position()
-
-    def _image(self, status: FppStatus) -> str | None:
-        """Return the artwork that the owner added in Remote Falcon."""
-        show = self._data.show
-        if show is None or show.data is None or status.state not in ACTIVE_STATES:
-            return None
-        song = show.data.find(status.sequence) or show.data.find(status.song)
-        return song.image if song else None
 
     @callback
     def _update_position(self) -> None:

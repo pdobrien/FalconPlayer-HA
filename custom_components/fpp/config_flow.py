@@ -71,6 +71,7 @@ from .const import (
     CONF_REMOTE_FALCON_SECRET,
     CONF_REMOTE_FALCON_TOKEN,
     CONF_REQUEST_PAUSE,
+    CONF_SONG_NAMES,
     CONF_USE_MQTT,
     CONF_WEATHER,
     CONF_WEATHER_NOTIFY,
@@ -96,6 +97,9 @@ from .const import (
     MAX_CHECK_MINUTES,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
+    NAMES_FILE,
+    NAMES_REMOTE_FALCON,
+    NAMES_TAGS,
     PLUGIN_REMOTE_FALCON,
 )
 from .coordinator import FppConfigEntry
@@ -264,6 +268,18 @@ GENERAL_SCHEMA = vol.Schema(
         vol.Required(CONF_USE_MQTT, default=True): BooleanSelector(),
         vol.Optional(CONF_MQTT_TOPIC): TextSelector(),
         vol.Required(CONF_MODEL_LIGHTS, default=False): BooleanSelector(),
+    }
+)
+
+
+SONG_NAMES_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_SONG_NAMES, default=NAMES_REMOTE_FALCON): SelectSelector(
+            SelectSelectorConfig(
+                options=[NAMES_REMOTE_FALCON, NAMES_TAGS, NAMES_FILE],
+                translation_key=CONF_SONG_NAMES,
+            )
+        ),
     }
 )
 
@@ -500,9 +516,9 @@ class FppOptionsFlow(OptionsFlowWithReload):
         """Choose a subject. A remote only has general options."""
         if self.hass.data[DATA_CHECKS].get(self.config_entry).remote:
             return await self.async_step_general()
-        menu = ["show", "daylight", "after_show", "weather", "general"]
+        menu = ["show", "daylight", "after_show", "weather", "song_names", "general"]
         if self._has_remote_falcon:
-            menu.insert(4, "remote_falcon")
+            menu.insert(5, "remote_falcon")
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     @callback
@@ -567,6 +583,14 @@ class FppOptionsFlow(OptionsFlowWithReload):
         if user_input is not None:
             return self._async_save(schema, user_input)
         return self._async_form("show", schema)
+
+    async def async_step_song_names(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Where the titles and artists of songs come from."""
+        if user_input is not None:
+            return self._async_save(SONG_NAMES_SCHEMA, user_input)
+        return self._async_form("song_names", SONG_NAMES_SCHEMA)
 
     async def async_step_after_show(
         self, user_input: dict[str, Any] | None = None

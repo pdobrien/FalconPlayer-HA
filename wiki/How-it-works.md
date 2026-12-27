@@ -17,7 +17,7 @@ Each controller is asked separately. Your lights never wait for Home Assistant: 
 | Versions, load, playlists, sequences, string setup, models, Wi-Fi, schedule | Every minute | `system/status`, `playlists`, `sequence`, `channel/output/…`, `overlays/models`, `network/wifi/strength`, `fppd/schedule` |
 | The list of commands | Every 15 minutes, and after an update of FPP | `commands` |
 | The running playlist | Once per item | `fppd/playlist/config` |
-| Titles and artists | Once per media file, one at a time | `media/…/meta` |
+| Titles and artists in the media files | Once for each file that has no name in Remote Falcon, one at a time | `media/…/meta` |
 | Which plugins are installed | Every 5 minutes | `plugin` |
 | Remote Falcon and PulseMesh | Every 10 seconds during a show, otherwise every 30 | Their own status pages on the player. That of PulseMesh is on port 8089 |
 | Tailscale | Every 5 minutes during a show, otherwise every minute | The same |

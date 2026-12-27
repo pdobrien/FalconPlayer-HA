@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
-from pathlib import PurePosixPath
 import re
 from typing import Any
 
@@ -32,7 +31,7 @@ from .const import ACTIVE_STATES, DOMAIN, LOGGER, STATE_PAUSED, STATE_PLAYING
 from .coordinator import FppConfigEntry
 from .daylight import STEP
 from .logs import FILES, FPP, REMOTE_FALCON, parse_log
-from .plugins import describe
+from .plugins import name_song
 from .watch import out_of_step
 
 _BRIGHTNESS = re.compile(r"Command: Brightness \((\d+)\)")
@@ -315,10 +314,10 @@ class Journals:
         file = status.sequence or status.song
         if status.state != STATE_PLAYING or not file or file == "Global Pause":
             return
-        known = describe(entry, PurePosixPath(file).stem)
-        text = f"Playing {known['title']}"
-        if known["artist"]:
-            text += f" by {known['artist']}"
+        song_name = name_song(entry, status.sequence, status.song)
+        text = f"Playing {song_name.title}"
+        if song_name.artist:
+            text += f" by {song_name.artist}"
         if following.song is None or following.song[0] != file:
             if song := self.async_add(entry, FPP, False, text, always=True):
                 following.song = (file, song)

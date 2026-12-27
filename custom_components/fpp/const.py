@@ -55,6 +55,7 @@ CONF_WEATHER_WIND_SPEED: Final = "weather_wind_speed"
 CONF_IGNORED_WARNINGS: Final = "ignored_warnings"
 CONF_MODEL_LIGHTS: Final = "model_lights"
 CONF_MQTT_TOPIC: Final = "mqtt_topic"
+CONF_SONG_NAMES: Final = "song_names"
 CONF_USE_MQTT: Final = "use_mqtt"
 CONF_REMOTE_FALCON_TOKEN: Final = "remote_falcon_token"
 CONF_REMOTE_FALCON_SECRET: Final = "remote_falcon_secret"
@@ -118,6 +119,11 @@ STATES: Final = [
     STATE_PLAYING_BACKGROUND,
     STATE_NOT_RUNNING,
 ]
+
+# Where the titles and artists of songs come from first
+NAMES_REMOTE_FALCON: Final = "remote_falcon"
+NAMES_TAGS: Final = "tags"
+NAMES_FILE: Final = "file"
 
 DAYLIGHT_OFF: Final = "off"
 DAYLIGHT_SENSOR: Final = "sensor"

@@ -14,7 +14,7 @@ Each controller is one device. The examples in this wiki use a controller named 
 | Preset … | A button for each command preset |
 | All Lights Off | Blanks all lights once |
 
-Titles and artists come from the tags of your media files. A file without tags shows its name.
+Titles and artists come from Remote Falcon, from the tags of your media files, or from the file names, see [Song names](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#song-names).
 
 ## Schedule
 

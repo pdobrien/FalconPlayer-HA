@@ -43,7 +43,7 @@ from .levels import DATA_LEVELS, LevelStore
 from .names import async_get_local_name
 from .outlook import DATA_OUTLOOKS, async_setup_outlooks
 from .pixels import DATA_PIXELS, PixelCounts
-from .plugins import FppPluginCoordinator, RemoteFalconCoordinator
+from .plugins import FppPluginCoordinator, RemoteFalconCoordinator, wants_tags
 from .push import FppPush
 from .services import async_setup_services
 from .songs import FppFiles, FppSongs
@@ -162,8 +162,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
         queue = data.queue
         following = data.next_item
         songs.async_request(
-            [song for song in (data.song, following and following.song) if song],
-            [item.song for item in queue.items if item.song] if queue else [],
+            [
+                song
+                for song in (
+                    data.song,
+                    following and wants_tags(entry, following) and following.song,
+                )
+                if song
+            ],
+            # Each one is some work for FPP, so only what will be used
+            [
+                item.song
+                for item in (queue.items if queue else ())
+                if item.song and wants_tags(entry, item)
+            ],
         )
 
     @callback

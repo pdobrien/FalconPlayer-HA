@@ -14,7 +14,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN
 from .coordinator import FppConfigEntry
-from .plugins import RemoteFalcon, describe
+from .plugins import RemoteFalcon, name_song
 
 SAVE_DELAY = 10
 # After this long without requests, the next one starts a new season.
@@ -107,8 +107,8 @@ class FavoritesStore:
             return
         else:
             found.add(song.sequence, song.at)
-            known = describe(entry, song.sequence)
-            found.names[song.sequence] = [known["title"], known["artist"]]
+            name = name_song(entry, song.sequence)
+            found.names[song.sequence] = [name.title, name.artist]
         self._save()
         for update in self._listeners.get(entry.entry_id, []):
             update()

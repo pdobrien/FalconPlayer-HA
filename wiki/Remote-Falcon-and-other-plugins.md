@@ -16,6 +16,7 @@ The plugin asks Remote Falcon for a song a few seconds before the current one en
 
 - makes **Up next** show the request that plays next, and adds the **Viewer control** switch
 - tells how many requests can wait, how many songs are on offer, and which take a break because they just played
+- uses the titles and artists that you entered in Remote Falcon, on the card, in messages and in the logs. You can [choose others](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#song-names)
 - shows the artwork of songs that have an image in Remote Falcon
 - warns when the viewer page shows another song than the one that plays, for a minute or longer
 
@@ -26,6 +27,20 @@ To set it up:
 3. In Home Assistant, open the options of your player's integration entry, select **Remote Falcon**, and enter both.
 
 This is the only part of the integration that uses the internet. It reads your show from Remote Falcon every 10 seconds during a show and every minute the rest of the time. What identifies visitors is not kept. Artwork comes from wherever the image is.
+
+## Names and artwork of songs
+
+There are three places that a name can come from, and you choose [which one goes first](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#song-names):
+
+| From | Title | Artist | Artwork | Needs |
+| --- | --- | --- | --- | --- |
+| Remote Falcon | As you entered it | As you entered it | Yes | An API token |
+| The media file | Its tags | Its tags | | |
+| The file name | The name without *.mp3* | | | |
+
+A song is matched with Remote Falcon by the name of its sequence, or else that of its media file. The title and the artist always come from the same place. Artwork is that of Remote Falcon, whatever you choose.
+
+**PulseMesh** cannot be a source. Its Connector only tells the file names of the songs, and the PulseMesh app itself reads the [tags in the file](https://pulsemesh.io/docs/topics/song_metadata). So for the right names there, correct the tags. Then they are also right here.
 
 ## Most requested songs
 

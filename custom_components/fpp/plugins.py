@@ -17,11 +17,15 @@ from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 import jwt
 
-from .api import FppClient, FppConnectionError, FppResponseError
+from .api import FppClient, FppConnectionError, FppItem, FppResponseError
 from .const import (
     ACTIVE_STATES,
+    CONF_SONG_NAMES,
     DOMAIN,
     LOGGER,
+    NAMES_FILE,
+    NAMES_REMOTE_FALCON,
+    NAMES_TAGS,
     PLUGIN_PULSEMESH,
     PLUGIN_REMOTE_FALCON,
     PLUGIN_TAILSCALE,
@@ -631,16 +635,87 @@ class RemoteFalconCoordinator(DataUpdateCoordinator[RemoteFalconShow]):
 
 
 @callback
-def describe(
-    entry: FppConfigEntry, sequence: str, names: Sequence[str | None] = (None, None)
-) -> dict[str, str | None]:
-    """Return what to call a sequence: as in Remote Falcon, or else its tags."""
+@dataclass(frozen=True, slots=True)
+class SongName:
+    """What to call a song."""
+
+    title: str
+    artist: str | None = None
+    image: str | None = None
+
+
+def names_from(entry: FppConfigEntry) -> str:
+    """Return where someone wants the names of songs from."""
+    return entry.options.get(CONF_SONG_NAMES, NAMES_REMOTE_FALCON)
+
+
+def _in_remote_falcon(
+    entry: FppConfigEntry, *files: str | None
+) -> RemoteFalconSong | None:
     show = entry.runtime_data.show
-    if show and show.data and (song := show.data.find(f"{sequence}.fseq")):
-        return {"title": song.title, "artist": song.artist, "image": song.image}
-    tags = entry.runtime_data.songs.get(f"{sequence}.mp3")
-    title, artist = (tags.title, tags.artist) if tags.title else names
-    return {"title": title or sequence, "artist": artist, "image": None}
+    if show is None or show.data is None:
+        return None
+    return next((song for name in files if (song := show.data.find(name))), None)
+
+
+def wants_tags(entry: FppConfigEntry, item: FppItem) -> bool:
+    """Return whether the tags of a song would be used."""
+    if names_from(entry) == NAMES_FILE:
+        return False
+    return names_from(entry) == NAMES_TAGS or not _in_remote_falcon(
+        entry, item.sequence, item.song
+    )
+
+
+def name_song(
+    entry: FppConfigEntry,
+    sequence: str | None,
+    song: str | None = None,
+    known: Sequence[str | None] = (),
+    request: RemoteFalconSong | None = None,
+) -> SongName:
+    """Return what to call a sequence with its song.
+
+    The sources take turns, beginning with the one that someone chose. Title and
+    artist always come from the same one. Artwork is only in Remote Falcon.
+    """
+    file = PurePosixPath(song or sequence or "").stem
+    data = entry.runtime_data
+    found = _in_remote_falcon(entry, sequence, song) or request
+    image = found.image if found else None
+    if names_from(entry) == NAMES_FILE:
+        return SongName(file, None, image)
+
+    media = song or f"{file}.mp3"
+    tags = data.songs.get(media)
+    names = {
+        NAMES_REMOTE_FALCON: (found.title, found.artist) if found else (None, None),
+        # MQTT has those of the current song before anyone can look them up.
+        NAMES_TAGS: (
+            data.push.media_tag("title", media) or tags.title,
+            data.push.media_tag("artist", media) or tags.artist,
+        ),
+    }
+    if names_from(entry) == NAMES_TAGS:
+        names = dict(reversed(names.items()))
+    for title, artist in (*names.values(), tuple(known) or (None, None)):
+        if title:
+            return SongName(title, artist, image)
+    return SongName(file, names[NAMES_TAGS][1], image)
+
+
+def name_request(entry: FppConfigEntry, request: RemoteFalconSong) -> SongName:
+    """Return what to call a song that waits in Remote Falcon."""
+    return name_song(entry, request.sequence, request=request)
+
+
+def name_item(entry: FppConfigEntry, item: FppItem | None) -> SongName | None:
+    """Return what to call an item of a playlist."""
+    if item is None:
+        return None
+    if not item.song and not item.sequence:
+        return SongName(item.label)
+    return name_song(entry, item.sequence, item.song)
 
 
 def next_request(entry: FppConfigEntry) -> RemoteFalconSong | None:
