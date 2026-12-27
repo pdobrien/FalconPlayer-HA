@@ -41,7 +41,7 @@ You can also change these on the [dashboard card](https://github.com/pdobrien/Fa
 | Rain, and its least chance | on, 50% | |
 | Snow, and its least chance | on, 50% | |
 | Wind, and from which speed | on, 25 mph or 40 km/h | Gusts count too |
-| No messages between 10 PM and 7 AM | on | |
+| Quiet hours | on, 22:00 to 7:00 | No messages in between. What is still coming after them is told then |
 
 You can also change these on the [dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#weather-alerts). See [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts).
 

@@ -14,7 +14,7 @@ The same settings are in the [options](https://github.com/pdobrien/FalconPlayer-
 
 ## Which forecasts
 
-It uses the weather integrations that you have in Home Assistant, if they have a forecast by the hour. The card tells what each one knows, because none of them knows everything. Choose more than one to fill the gaps. For example:
+It uses the weather integrations that you have in Home Assistant, if they have a forecast by the hour. The card tells which integration each one is from and what it knows, because none of them knows everything. Choose more than one to fill the gaps. For example:
 
 | Integration | Chance of rain | Amount of rain | Wind | Gusts |
 | --- | --- | --- | --- | --- |
@@ -38,7 +38,7 @@ You hear about each thing once. When the forecast changes a bit, or goes back an
 - the wind gets at least a quarter stronger than you were told
 - you change the settings
 
-Between 10 PM and 7 AM there are no messages, unless you turn that off. What is still coming in the morning is told at 7 AM.
+In the **quiet hours** there are no messages. They are from 10 PM until 7 AM, and you can choose other times or turn them off. What is still coming after them is told then, within 15 minutes.
 
 The message tells when it starts and ends, and whether that is during a show. Less than three hours without rain in between counts as one spell.
 

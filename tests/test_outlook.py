@@ -1,10 +1,11 @@
 """Weather alerts."""
 
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 import pytest
@@ -15,6 +16,7 @@ from custom_components.fpp.diagnostics import async_get_config_entry_diagnostics
 from custom_components.fpp.outlook import (
     DATA_OUTLOOKS,
     find_expected,
+    is_quiet,
     parse_forecast,
     usual_options,
 )
@@ -38,6 +40,8 @@ OPTIONS = {
     "weather_wind": True,
     "weather_wind_speed": 30,
     "weather_quiet": True,
+    "weather_quiet_from": "22:00:00",
+    "weather_quiet_until": "07:00:00",
 }
 
 
@@ -224,6 +228,48 @@ async def test_night(hass: HomeAssistant, fpp: FakeFpp, sky: Sky, freezer) -> No
     assert len(await sky.look()) == 1  # with other options, tell again
 
 
+def test_quiet() -> None:
+    """The quiet hours can be any, also during the day."""
+
+    def quiet(start: str, end: str, *now: int, on: bool = True) -> bool:
+        return is_quiet(
+            {
+                "weather_quiet": on,
+                "weather_quiet_from": start,
+                "weather_quiet_until": end,
+            },
+            time(*now),
+        )
+
+    assert quiet("23:30", "06:15:00", 23, 30)
+    assert quiet("23:30", "06:15:00", 6, 14)
+    assert not quiet("23:30", "06:15:00", 6, 15)
+    assert not quiet("23:30", "06:15:00", 12)
+    assert quiet("09:00", "17:00", 9)
+    assert not quiet("09:00", "17:00", 17)
+    assert not quiet("09:00", "17:00", 12, on=False)
+
+
+async def test_providers(hass: HomeAssistant, fpp: FakeFpp, sky: Sky) -> None:
+    """Many forecasts have the same name, so tell who makes them."""
+    entry = await add(hass, fpp)
+    registry = er.async_get(hass)
+    hass.states.async_remove(NWS)
+    hass.states.async_remove(METEO)
+    registry.async_get_or_create("weather", "gone", "1", suggested_object_id="nws")
+    registry.async_get_or_create(
+        "weather", "fpp", "2", suggested_object_id="open_meteo"
+    )
+    for entity_id in (NWS, METEO, "weather.yaml"):
+        hass.states.async_set(entity_id, "sunny", {"supported_features": 2})
+    sources = hass.data[DATA_OUTLOOKS].describe(entry)["sources"]
+    assert {item["entity_id"]: item["provider"] for item in sources} == {
+        NWS: "gone",
+        METEO: "Falcon Player (FPP)",
+        "weather.yaml": None,
+    }
+
+
 async def test_restart(
     hass: HomeAssistant, fpp: FakeFpp, sky: Sky, hass_storage
 ) -> None:
@@ -281,6 +327,7 @@ async def test_card(
         ({"weather_sources": []}, "Choose at least one forecast"),
         ({"weather_notify": []}, "Choose who gets the messages"),
         ({"weather_sources": ["weather.daily"]}, "no forecast by the hour"),
+        ({"weather_quiet_from": "07:00"}, "two different times"),
     ):
         answer = await choose(OPTIONS | wrong)
         assert text in answer["error"]["message"]

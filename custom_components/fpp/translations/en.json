@@ -484,6 +484,9 @@
     },
     "weather_not_hourly": {
       "message": "One of these has no forecast by the hour"
+    },
+    "weather_same_time": {
+      "message": "Choose two different times"
     }
   },
   "options": {
@@ -500,7 +503,8 @@
       "sun_order": "In daylight, the sun has to be higher than when it is dark",
       "weather_no_phone": "Choose who gets the messages",
       "weather_no_source": "Choose at least one forecast",
-      "weather_not_hourly": "One of these has no forecast by the hour"
+      "weather_not_hourly": "One of these has no forecast by the hour",
+      "weather_same_time": "Choose two different times"
     },
     "step": {
       "after_show": {
@@ -625,13 +629,15 @@
           "weather_snow_chance": "Least chance of snow",
           "weather_wind": "Wind",
           "weather_wind_speed": "Wind or gusts from",
-          "weather_quiet": "No messages between 10 PM and 7 AM"
+          "weather_quiet": "Quiet hours",
+          "weather_quiet_from": "No messages from",
+          "weather_quiet_until": "Until"
         },
         "data_description": {
           "weather_sources": "They need a forecast by the hour. One is enough to get a message. Few know gusts: Open-Meteo does, for example",
           "weather_rain_chance": "A forecast without chances counts when it expects rain",
           "weather_snow_chance": "A forecast without chances counts when it expects snow",
-          "weather_quiet": "What is still coming in the morning is told at 7 AM"
+          "weather_quiet": "What is still coming after them is told then"
         }
       }
     }

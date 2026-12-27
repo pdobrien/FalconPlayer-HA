@@ -36,6 +36,7 @@ from homeassistant.helpers.selector import (
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
+    TimeSelector,
 )
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 import voluptuous as vol
@@ -74,6 +75,8 @@ from .const import (
     CONF_WEATHER,
     CONF_WEATHER_NOTIFY,
     CONF_WEATHER_QUIET,
+    CONF_WEATHER_QUIET_FROM,
+    CONF_WEATHER_QUIET_UNTIL,
     CONF_WEATHER_RAIN,
     CONF_WEATHER_RAIN_CHANCE,
     CONF_WEATHER_SNOW,
@@ -231,6 +234,8 @@ def _weather(unit: str) -> vol.Schema:
             vol.Required(CONF_WEATHER_WIND): BooleanSelector(),
             vol.Required(CONF_WEATHER_WIND_SPEED): NumberSelector(speed),
             vol.Required(CONF_WEATHER_QUIET): BooleanSelector(),
+            vol.Required(CONF_WEATHER_QUIET_FROM): TimeSelector(),
+            vol.Required(CONF_WEATHER_QUIET_UNTIL): TimeSelector(),
         }
     )
 

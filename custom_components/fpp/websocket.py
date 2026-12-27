@@ -26,6 +26,8 @@ from .const import (
     CONF_WEATHER,
     CONF_WEATHER_NOTIFY,
     CONF_WEATHER_QUIET,
+    CONF_WEATHER_QUIET_FROM,
+    CONF_WEATHER_QUIET_UNTIL,
     CONF_WEATHER_RAIN,
     CONF_WEATHER_RAIN_CHANCE,
     CONF_WEATHER_SNOW,
@@ -520,6 +522,8 @@ async def ws_choose_daylight(
         connection.send_result(msg["id"])
 
 
+# Kept as text, like the options do
+_TIME = vol.All(cv.time, vol.Coerce(str))
 _CHANCE = vol.All(int, vol.Range(min=1, max=100))
 
 
@@ -571,6 +575,8 @@ async def ws_weather(
                     _NUMBER, vol.Range(min=1, max=500)
                 ),
                 vol.Required(CONF_WEATHER_QUIET): bool,
+                vol.Required(CONF_WEATHER_QUIET_FROM): _TIME,
+                vol.Required(CONF_WEATHER_QUIET_UNTIL): _TIME,
             },
         ),
     }

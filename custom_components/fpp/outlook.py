@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from typing import Any
 
 from homeassistant.const import (
@@ -22,9 +22,11 @@ from homeassistant.const import (
 )
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
+from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 from homeassistant.util.unit_conversion import (
@@ -40,6 +42,8 @@ from .const import (
     CONF_WEATHER,
     CONF_WEATHER_NOTIFY,
     CONF_WEATHER_QUIET,
+    CONF_WEATHER_QUIET_FROM,
+    CONF_WEATHER_QUIET_UNTIL,
     CONF_WEATHER_RAIN,
     CONF_WEATHER_RAIN_CHANCE,
     CONF_WEATHER_SNOW,
@@ -69,6 +73,8 @@ OPTIONS = (
     CONF_WEATHER_WIND,
     CONF_WEATHER_WIND_SPEED,
     CONF_WEATHER_QUIET,
+    CONF_WEATHER_QUIET_FROM,
+    CONF_WEATHER_QUIET_UNTIL,
 )
 
 INTERVAL = timedelta(minutes=15)
@@ -86,10 +92,6 @@ APART = timedelta(hours=3)
 EARLIER = timedelta(hours=3)
 # or when the wind gets this much stronger.
 STRONGER = 1.25
-
-# No messages from this hour until that one, unless someone wants them
-QUIET_FROM = 22
-QUIET_UNTIL = 7
 
 RAINY = frozenset({"rainy", "pouring", "lightning-rainy", "snowy-rainy", "hail"})
 SNOWY = frozenset({"snowy", "snowy-rainy"})
@@ -415,7 +417,33 @@ def usual_options(hass: HomeAssistant) -> dict[str, Any]:
         CONF_WEATHER_WIND: True,
         CONF_WEATHER_WIND_SPEED: 25 if unit == UnitOfSpeed.MILES_PER_HOUR else 40,
         CONF_WEATHER_QUIET: True,
+        CONF_WEATHER_QUIET_FROM: "22:00:00",
+        CONF_WEATHER_QUIET_UNTIL: "07:00:00",
     }
+
+
+def is_quiet(options: Mapping[str, Any], now: time) -> bool:
+    """Return whether someone wants no messages now."""
+    if not options[CONF_WEATHER_QUIET]:
+        return False
+    start, end = (
+        dt_util.parse_time(options[key]) or time()
+        for key in (CONF_WEATHER_QUIET_FROM, CONF_WEATHER_QUIET_UNTIL)
+    )
+    if start <= end:
+        return start <= now < end
+    return now >= start or now < end  # over midnight
+
+
+def _provider(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Return the name of the integration that an entity is from."""
+    entity = er.async_get(hass).async_get(entity_id)
+    if entity is None:
+        return None
+    try:
+        return async_get_loaded_integration(hass, entity.platform).name
+    except IntegrationNotLoaded:
+        return entity.platform
 
 
 def is_hourly(hass: HomeAssistant, entity_id: str) -> bool:
@@ -445,6 +473,11 @@ def weather_problem(
         return CONF_WEATHER_SOURCES, "weather_not_hourly"
     if not new.get(CONF_WEATHER_NOTIFY):
         return CONF_WEATHER_NOTIFY, "weather_no_phone"
+    if (
+        new[CONF_WEATHER_QUIET]
+        and new[CONF_WEATHER_QUIET_FROM] == new[CONF_WEATHER_QUIET_UNTIL]
+    ):
+        return CONF_WEATHER_QUIET_UNTIL, "weather_same_time"
     return None
 
 
@@ -509,6 +542,7 @@ class Outlooks:
         """Return the options, what there is to choose from, and what is coming."""
         now = dt_util.utcnow().timestamp()
         expected = self._expected.get(entry.entry_id)
+        memory = self._known.get(entry.entry_id)
         states = self._hass.states
         return {
             "options": {
@@ -522,6 +556,7 @@ class Outlooks:
                 {
                     "entity_id": state.entity_id,
                     "name": state.name,
+                    "provider": _provider(self._hass, state.entity_id),
                     "gives": self._gives(state.entity_id),
                 }
                 for state in states.async_all("weather")
@@ -533,7 +568,7 @@ class Outlooks:
                 asdict(item) | {"text": say(self._hass, item, now)} for item in expected
             ],
             "unit": wind_unit(self._hass),
-            "told": self._known[entry.entry_id].at,
+            "told": memory.at if memory else None,
         }
 
     def _gives(self, entity_id: str) -> list[str] | None:
@@ -565,6 +600,7 @@ class Outlooks:
         if self._looked and any(
             entry.options.get(name) != self._options.get(entry.entry_id, {}).get(name)
             for name in OPTIONS
+            if name in entry.options
         ):
             self._hass.async_create_task(self.async_look(), f"{DOMAIN} weather")
 
@@ -649,7 +685,8 @@ class Outlooks:
     def _judge(self, entry: FppConfigEntry) -> None:
         """Find what is coming for a player, and tell what is new."""
         key = entry.entry_id
-        options = {name: entry.options.get(name) for name in OPTIONS}
+        usual = usual_options(self._hass)
+        options = {name: entry.options.get(name, usual.get(name)) for name in OPTIONS}
         if not options[CONF_WEATHER]:
             self._expected.pop(key, None)
             self._options.pop(key, None)
@@ -685,9 +722,8 @@ class Outlooks:
             # Someone wants to know other things now.
             memory.told.clear()
         self._options[key] = options
-        hour = dt_util.now().hour
-        if options[CONF_WEATHER_QUIET] and (hour >= QUIET_FROM or hour < QUIET_UNTIL):
-            return  # What is still coming in the morning is told then.
+        if is_quiet(options, dt_util.now().time()):
+            return  # What is still coming after that is told then.
         before = asdict(memory)
         news = [item for item in expected if is_news(item, memory.told.get(item.kind))]
         self._remember(memory, expected, news, now)

@@ -464,6 +464,12 @@ const STYLE = `
     min-height: 44px; padding: 4px 0; box-sizing: border-box; font-size: 15px; cursor: pointer; overflow-wrap: anywhere; }
   .tick input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
   .tick small { display: block; }
+  .quiet { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; font-size: 14px; color: var(--secondary-text-color); }
+  .quiet label { display: grid; gap: 4px; min-width: 0; }
+  .quiet input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 12px;
+    border: 1px solid var(--divider-color); font: inherit; font-size: 15px; color: var(--primary-text-color);
+    background: var(--card-background-color, #fff); }
+  .quiet small { grid-column: 1 / -1; }
   .controllers { list-style: none; margin: 0; padding: 0; }
   .controllers summary { display: grid; grid-template-columns: 10px 1fr auto 12px; gap: 2px 12px;
     align-items: center; align-content: center; min-height: 44px; padding: 6px 0;
@@ -2381,6 +2387,13 @@ class FppCard extends HTMLElement {
     };
     const refs = () => this._refs;
     const percent = { step: 1, max: 100 };
+    const time = (name, label) =>
+      el(
+        "label",
+        {},
+        label,
+        ref(name, el("input", { type: "time", onchange: () => this._editAlerts({ [name]: refs()[name].value }) })),
+      );
     block(
       "alerts",
       el(
@@ -2427,7 +2440,17 @@ class FppCard extends HTMLElement {
                   this._editAlerts({ weather_quiet: refs().weather_quiet.getAttribute("aria-checked") !== "true" }),
                 ),
               ),
-              el("span", {}, "No messages between 10 PM and 7 AM. What is still coming then is told at 7 AM."),
+              el("span", {}, "Quiet hours"),
+            ),
+            ref(
+              "quietTimes",
+              el(
+                "div",
+                { className: "quiet" },
+                time("weather_quiet_from", "No messages from"),
+                time("weather_quiet_until", "Until"),
+                el("small", {}, "Anything that is still coming is sent when they end."),
+              ),
             ),
             ref("alertsError", el("p", { className: "wrong", role: "alert", hidden: true })),
             ref(
@@ -2605,6 +2628,12 @@ class FppCard extends HTMLElement {
       if (refs[name].value !== value && this.shadowRoot.activeElement !== refs[name]) refs[name].value = value;
     }
     setText(refs.weather_wind_speed_unit, now.unit);
+    setHidden(refs.quietTimes, !form.weather_quiet);
+    const times = ["weather_quiet_from", "weather_quiet_until"];
+    for (const name of times) {
+      const value = String(form[name] ?? "").slice(0, 5);
+      if (refs[name].value !== value && this.shadowRoot.activeElement !== refs[name]) refs[name].value = value;
+    }
 
     const nameOf = (id) => hass.states[id]?.attributes.friendly_name ?? id;
     const known = new Map(now.sources.map((source) => [source.entity_id, source]));
@@ -2613,9 +2642,10 @@ class FppCard extends HTMLElement {
       "weather_sources",
       "Forecasts",
       more(form.weather_sources, [...known.keys()]).map((id) => {
-        const { name, gives } = known.get(id) ?? { name: nameOf(id) };
-        const words = gives?.map((item) => GIVES[item]).join(", ");
-        return [id, name, words ? words[0].toUpperCase() + words.slice(1) : "No forecast now"];
+        const { name, provider, gives } = known.get(id) ?? { name: nameOf(id) };
+        const words = gives?.map((item) => GIVES[item]).join(", ") ?? "no forecast now";
+        // Many are called "Home", so say first which integration it is.
+        return [id, provider || name, provider ? `${name}: ${words}` : words[0].toUpperCase() + words.slice(1)];
       }),
       form.weather_sources,
       "No weather integration with a forecast by the hour.",
@@ -2645,7 +2675,7 @@ class FppCard extends HTMLElement {
     setHidden(refs.alertsTest, Boolean(draft) || !admin);
     setHidden(refs.alertsAdmin, admin);
     refs.alertsSave.disabled = Boolean(this._savingAlerts) || !form.weather_sources.length || !form.weather_notify.length ||
-      numbers.some((name) => form[name] === "");
+      [...numbers, ...times].some((name) => !form[name]);
     for (const input of refs.alertsForm.querySelectorAll("input")) input.disabled = !admin;
   }
 
