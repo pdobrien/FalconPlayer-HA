@@ -168,7 +168,8 @@ async def test_problems_during_a_show(
     second.state, second.sequence = "playing", "Snow.fseq"
     assert await wait(180) == []
 
-    # An interruption, and then problems that stay, in one message
+    # An interruption, and then problems that stay. A missing controller takes
+    # longer, because a missing answer is normal at first.
     second.off = True
     assert await wait(45) == []
     second.off = False
@@ -176,25 +177,52 @@ async def test_problems_during_a_show(
     second.off = True
     fpp.ports = [{"name": "Port 1", "enabled": True, "status": False, "ma": 0}]
     assert await wait(240) == [
-        ("Light show problem", "Fuse tripped on FPP: Port 1\nGarage cannot be reached")
+        ("Light show problem", "Fuse tripped on FPP: Port 1"),
+        ("Light show problem", "Garage cannot be reached"),
     ]
     second.off = False
     fpp.ports = []
     messages = await wait(240)
     assert {title for title, _ in messages} == {"Light show: solved"}
-    assert "Garage cannot be reached" in "".join(text for _, text in messages)
+    assert "No longer: Garage cannot be reached" in "".join(
+        text for _, text in messages
+    )
 
     # When the player drops out, that is all there is to tell.
     fpp.off = True
     assert await wait(240) == [("Light show problem", "FPP cannot be reached")]
     fpp.off = False
-    assert await wait(240) == [("Light show: solved", "FPP cannot be reached")]
+    assert await wait(240) == [
+        ("Light show: solved", "No longer: FPP cannot be reached")
+    ]
 
     # FPP crashes, and starts again.
     fpp.running = False
     assert await wait(180) == [("Light show problem", "FPP is not running on FPP")]
     fpp.running = True
-    assert await wait(180) == [("Light show: solved", "FPP is not running on FPP")]
+    assert await wait(180) == [
+        ("Light show: solved", "No longer: FPP is not running on FPP")
+    ]
+
+    # What comes and goes is told once more, and then only when it lasts.
+    fpp.off = True
+    ((_, text),) = await wait(180)
+    assert text.startswith("FPP cannot be reached for the second time.")
+    fpp.off = False
+    assert await wait(300) == []
+    for _ in range(3):
+        fpp.off = True
+        assert await wait(180) == []
+        fpp.off = False
+        assert await wait(120) == []
+    assert await wait(600) == [
+        ("Light show: solved", "No longer: FPP cannot be reached")
+    ]
+    fpp.off = True
+    assert await wait(300) == []
+    assert await wait(420) == [("Light show problem", "FPP cannot be reached")]
+    fpp.off = False
+    await wait(660)
 
     # After the show, everything goes off.
     fpp.idle()

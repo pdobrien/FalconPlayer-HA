@@ -17,7 +17,6 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
@@ -34,17 +33,23 @@ from .const import (
     LOGGER,
 )
 from .coordinator import FppConfigEntry
-from .entity import base_id, is_remote
+from .entity import device_id, is_remote
 
 CHECKING = "checking"
 READY = "ready"
 NOT_READY = "not_ready"
 RESULTS = [CHECKING, NOT_READY, READY]
 
-# Controllers that just got power need this long to start.
+# Controllers that just got power, or restart, need this long.
 PATIENCE = timedelta(minutes=3)
+# After the first result, tell no more often than this, and only that it is
+# solved once it stays that way,
+TELL_PAUSE = timedelta(minutes=5)
+STEADY = timedelta(seconds=50)
+# except for the last look, this long before the show.
+LAST_LOOK = timedelta(seconds=90)
 # Look again this often, before and after the first result
-PAUSES = (30, 60)
+PAUSES = (timedelta(seconds=30), timedelta(minutes=1))
 SAVE_DELAY = 10
 # Name this many missing sequences or tripped fuses
 NAMED = 3
@@ -65,6 +70,9 @@ class Known:
     notes: list[str] = field(default_factory=list)
     checked: datetime | None = None
     show: FppShow | None = None
+    # The problems that the automatic check told last, and before which show
+    told: list[str] | None = None
+    told_for: datetime | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return what goes to disk."""
@@ -77,6 +85,8 @@ class Known:
             "notes": self.notes,
             "checked": self.checked and self.checked.timestamp(),
             "show": self.show and _pack(self.show),
+            "told": self.told,
+            "told_for": self.told_for and self.told_for.timestamp(),
         }
 
     @classmethod
@@ -92,7 +102,43 @@ class Known:
             notes=data["notes"],
             checked=data["checked"] and dt_util.utc_from_timestamp(data["checked"]),
             show=data["show"] and _unpack(data["show"]),
+            # Versions before 0.10.1 did not keep these.
+            told=data.get("told"),
+            told_for=data.get("told_for")
+            and dt_util.utc_from_timestamp(data["told_for"]),
         )
+
+
+class News:
+    """Decides which changes before a show are worth a message.
+
+    Controllers that restart go through several problems within a few minutes.
+    """
+
+    def __init__(self, begun: datetime) -> None:
+        """Initialize."""
+        self.told: set[str] | None = None
+        self.told_at = begun
+        self._turned = begun
+        self._since: dict[str, datetime] = {}
+
+    def is_worth_telling(self, problems: set[str], now: datetime, last: bool) -> bool:
+        """Compare the problems with what was told before."""
+        if bool(problems) != bool(self._since):
+            self._turned = now
+        self._since = {key: self._since.get(key, now) for key in problems}
+        if self.told is None:
+            return True
+        new = problems - self.told
+        if last:
+            return bool(new) or bool(problems) != bool(self.told)
+        if now - self.told_at < TELL_PAUSE:
+            return False
+        if not problems:
+            return bool(self.told) and now - self._turned >= STEADY
+        if not self.told:
+            return now - self._turned >= PATIENCE
+        return any(now - self._since[key] >= PATIENCE for key in new)
 
 
 async def _pause(seconds: float) -> None:
@@ -381,24 +427,21 @@ class ShowChecks:
             return
         known = self.get(entry)
         begun = dt_util.utcnow()
-        patient_until = min(begun + PATIENCE, begun + (show.start - begun) / 2)
+        time_left = show.start - begun
+        patient_until = min(begun + PATIENCE, begun + time_left / 2)
+        last_look = max(show.start - LAST_LOOK, begun + time_left * 0.75)
+        news = News(begun)
         # After a restart of Home Assistant, do not tell the same again.
-        told: set[str] | None = None
-        if (
-            known.show
-            and known.show.start == show.start
-            and known.checked
-            and known.checked >= show.start - lead
-            and known.result
-        ):
-            told = _keys(known.problems)
-        before: set[str] = set()
-        done = content_ok = False
-        while (now := dt_util.utcnow()) < show.start:
+        if known.told is not None and known.told_for == show.start:
+            news.told = _keys(known.told)
+        last = done = content_ok = False
+        while not last and dt_util.utcnow() < show.start:
             problems, notes, content_ok = await self._async_look(
                 entry, show, content_ok
             )
-            done = done or not problems or now >= patient_until
+            now = dt_util.utcnow()
+            last = now >= last_look
+            done = done or last or not problems or now >= patient_until
             self._set(
                 entry,
                 show,
@@ -406,25 +449,32 @@ class ShowChecks:
                 problems,
                 notes,
             )
-            if done:
-                keys = _keys(problems)
-                # A new problem may be over a moment later.
-                if told is None or (keys & before) - told or (told and not keys):
-                    self._tell(entry)
-                    told = keys
-                before = keys
-            await _pause(PAUSES[1 if done else 0])
+            if news.is_worth_telling(_keys(problems), now, last) and done:
+                known.told, known.told_for = problems, show.start
+                news.told, news.told_at = _keys(problems), now
+                self._tell(entry)
+            pause = (
+                show.start - now
+                if last
+                else min(PAUSES[1 if done else 0], last_look - now)
+            )
+            await _pause(max(pause.total_seconds(), 0))
         self._runs.pop(entry_id, None)
         self._schedule(entry_id)
 
-    async def async_check_now(self, entry: FppConfigEntry) -> None:
-        """Check because someone asks for it."""
+    async def async_check_now(self, entry: FppConfigEntry, by_person: bool) -> None:
+        """Check because someone asks for it.
+
+        Close to a show, a person who asks looks at the result anyway, maybe
+        again and again. The automatic check sends the messages then.
+        """
         show = self.next_show(entry)
         known = self.get(entry)
         self._set(entry, show, CHECKING, known.problems, known.notes)
         problems, notes, _ = await self._async_look(entry, show, False)
         self._set(entry, show, NOT_READY if problems else READY, problems, notes)
-        self._tell(entry)
+        if not by_person or entry.entry_id not in self._runs:
+            self._tell(entry)
 
     @callback
     def _set(
@@ -449,13 +499,10 @@ class ShowChecks:
         Unlike an entity, both work without the player.
         """
         known = self.get(entry)
-        device = dr.async_get(self._hass).async_get_device(
-            identifiers={(DOMAIN, base_id(entry))}
-        )
         self._hass.bus.async_fire(
             EVENT_SHOW_CHECK,
             {
-                "device_id": device.id if device else None,
+                "device_id": device_id(self._hass, entry),
                 "name": entry.title,
                 "ready": known.result == READY,
                 "problems": known.problems,
@@ -526,7 +573,7 @@ class ShowChecks:
         if entry.state is not ConfigEntryState.LOADED:
             return  # Home Assistant keeps trying to set it up.
         data = entry.runtime_data
-        await data.status.async_refresh()
+        await data.status.async_ask()
         if data.status.last_update_success and data.status.data.running:
             await data.system.async_refresh()
             await data.hardware.async_refresh()

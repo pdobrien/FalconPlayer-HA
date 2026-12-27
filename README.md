@@ -160,13 +160,13 @@ Before each scheduled show, the integration checks:
 - No fuse has tripped, and no light test is still running.
 - Remote Falcon and PulseMesh work, if you use them.
 
-It starts 30 minutes before the show. Change that in the options of your player's integration entry, under **Show check and messages**, for example to 15 if that is when your controllers get power. 0 turns it off. Controllers get three minutes to start before they count as a problem. After that, the check goes on every minute until the show starts, so you also hear when something is solved or breaks.
+It starts 30 minutes before the show. Change that in the options of your player's integration entry, under **Show check and messages**, for example to 15 if that is when your controllers get power. 0 turns it off. Controllers get three minutes to start before they count as a problem. After that, the check goes on every minute until the show starts, so you also hear when something is solved or breaks. A new problem has to last three minutes, because controllers that restart go through several. The last look, a minute and a half before the show, tells anything that is different.
 
 The controllers can be off the rest of the time. Home Assistant remembers the schedule, so it also notices when the player does not turn on. After changing the schedule in FPP, leave the player on for a minute.
 
 FPP's own warnings, a weak power supply and a needed restart are mentioned, but do not count as a problem. Shows that follow each other count as one.
 
-**Show check** is *Ready*, *Not ready* or *Checking*, with the details in its attributes. Each result is also the event `fpp_show_check`. It can also send [messages to your phone](#messages-on-your-phone).
+**Show check** is *Ready*, *Not ready* or *Checking*, with the details in its attributes. Each result worth a message is also the event `fpp_show_check`. It can also send [messages to your phone](#messages-on-your-phone).
 
 ## Remote Falcon, PulseMesh and Tailscale
 
@@ -201,8 +201,8 @@ The most requested songs count from when you install this, with or without a tok
 
 The integration can send them by itself. Open the options of your player's integration entry, select **Show check and messages**, and choose who gets them: phones with the Home Assistant app, or anything else that Home Assistant can send messages to. Then switch each kind on or off:
 
-- Everything is ready for the show, or something is wrong, from the check before it. **Check show now** sends one right away, which is a good way to try it.
-- Problems during the show, and when they are solved: tripped fuses, controllers that drop out or do not play along, FPP that stopped, and a lost connection to Remote Falcon or PulseMesh. Only what lasts a minute counts, and turning everything off after the show is no problem.
+- Everything is ready for the show, or something is wrong, from the check before it. **Check show now** sends one right away, which is a good way to try it. While the automatic check is busy, close to the show, only the card shows the result when you select it.
+- Problems during the show, and when they are solved: tripped fuses, controllers that drop out or do not play along, FPP that stopped, and a lost connection to Remote Falcon or PulseMesh. Only what lasts longer than a minute counts, and turning everything off after the show is no problem. What happens a second time during the same show is told once more, and from then on only when it lasts 10 minutes.
 - Song requests, with a least time between messages. With a Remote Falcon API token, you hear about them when a visitor asks, and otherwise when the song is about to play.
 
 ### Your own automations
@@ -210,7 +210,7 @@ The integration can send them by itself. Open the options of your player's integ
 To change the wording, or to do something else than send a message, start from a blueprint. Turn off the same messages in the options then, or you get them twice:
 
 - [Tell me whether the show is ready](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fshow_check.yaml): the result of the check before the show, also when everything is fine, unless you turn that off.
-- [Tell me about problems](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fproblem_alert.yaml): choose what to watch, such as Remote Falcon, PulseMesh, Port fuses and Out of step, and whether to only hear about it during a show.
+- [Tell me about problems](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fproblem_alert.yaml): what goes wrong during a show, and when it is solved, unless you turn that off. It uses the event `fpp_show_problem`, with the `problems`, whether they are `solved`, and the `device_id` and `name` of the player. If you imported it before version 0.10.1, import it again: the old one sends a message for each sensor.
 - [Tell me about song requests](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fsong_request.yaml): when a visitor asks, or when the song is about to play, with a least time between messages.
 
 ## Testing lights
@@ -314,6 +314,8 @@ actions:
 ## Good to know
 
 - FPP's scheduler keeps running. If it is in a scheduled period, it can start a playlist again after you stop one.
+- On Wi-Fi, a missing answer now and then is normal. A controller becomes unavailable when it does not answer for about 30 seconds.
+- An IP address that your router reserves for the controller is the most reliable. A name that ends in *.local* works too: when it cannot be looked up for a moment, the last address is used.
 - Turn your controllers off as you like. Home Assistant finds them again within a minute or two after they start.
 
 ## Problems?

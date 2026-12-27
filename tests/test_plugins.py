@@ -22,7 +22,9 @@ import voluptuous as vol
 
 from custom_components.fpp import api, plugins
 from custom_components.fpp.check import service_problems
+from custom_components.fpp.const import EVENT_SHOW_PROBLEM
 from custom_components.fpp.diagnostics import async_get_config_entry_diagnostics
+from custom_components.fpp.entity import device_id
 from custom_components.fpp.favorites import DATA_FAVORITES, FavoritesStore
 
 from .conftest import add
@@ -672,7 +674,10 @@ async def test_most_requested(
     assert saved.get(entry).as_dict() == store.get(entry).as_dict()
     assert hass_storage["fpp.favorites"]["data"][entry.entry_id]["season"]
 
-    # A new season
+    # A new season. The jumps in time cut off requests for tags.
+    freezer.tick(40)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
     await insert("Snow", 300 * 86400)
     assert counts("season") == [("Let It Snow", 1)]
 
@@ -770,6 +775,7 @@ class PhoneActions:
             {
                 key: template.render_complex(config[key], variables)
                 for key in ("message", "title", "data")
+                if key in config
             }
         )
 
@@ -804,71 +810,42 @@ async def phone(hass: HomeAssistant):
     await hass.async_add_executor_job(shutil.rmtree, folder)
 
 
-async def test_problem_alert(
-    hass: HomeAssistant, phone, freezer: FrozenDateTimeFactory
-) -> None:
-    wait = {"minutes": 1}
-    connection = {"device_class": "connectivity", "friendly_name": "Remote Falcon"}
-    hass.states.async_set(FALCON, "on", connection)
-    fuses = "binary_sensor.fuses"
-    hass.states.async_set(fuses, "off", {"device_class": "problem"})
-    sent = await phone("problem_alert", sensors=[FALCON, fuses], wait=wait)
+async def test_problem_alert(hass: HomeAssistant, fpp: FakeFpp, phone) -> None:
+    entry = await add(hass, fpp)
+    other = "media_player.other"
+    # Automations from before 0.10.1 still have what is no longer asked.
+    old = {"sensors": [FALCON, MESH], "wait": {"minutes": 1}}
+    sent = await phone("problem_alert", player=["media_player.fpp"], **old)
 
-    async def become(entity_id: str, new: str, seconds: int, **more: Any) -> None:
-        old = hass.states.get(entity_id).attributes
-        hass.states.async_set(entity_id, new, {**old, **more})
-        await hass.async_block_till_done()
-        freezer.tick(timedelta(seconds=seconds))
-        async_fire_time_changed(hass)
+    async def fire(solved: bool, *problems: str, device: str | None = None) -> None:
+        device = device or device_id(hass, entry)
+        data = {"device_id": device, "name": "FPP", "problems": list(problems)}
+        hass.bus.async_fire(EVENT_SHOW_PROBLEM, data | {"solved": solved})
         await hass.async_block_till_done()
 
-    # Too short to bother anyone, also when it is over
-    await become(FALCON, "unavailable", 20)
-    await become(FALCON, "on", 70)
-    assert sent == []
-    # An interruption first must not hide the problem behind it.
-    await become(FALCON, "unavailable", 20)
-    await become(FALCON, "off", 70, problems=["It does not answer"])
-    assert sent.pop()["message"] == "Remote Falcon: It does not answer"
-    await become(FALCON, "on", 70, problems=[])
-    assert sent.pop()["message"] == "Remote Falcon is fine again"
-    await become(fuses, "on", 70, tripped_ports=["Port 3"], friendly_name="Fuses")
+    await fire(False, "Fuse tripped on FPP: Port 1", "Garage cannot be reached")
     message = sent.pop()
     assert (message["title"], message["message"]) == (
         "Light show problem",
-        "Fuses: Port 3",
+        "Fuse tripped on FPP: Port 1\nGarage cannot be reached",
     )
+    await fire(True, "Garage cannot be reached", "FPP is not running on FPP")
+    message = sent.pop()
+    assert (message["title"], message["message"]) == (
+        "Light show: solved",
+        "No longer: Garage cannot be reached\nNo longer: FPP is not running on FPP",
+    )
+    await fire(False, "Something", device=other)
     assert sent == []
 
 
-async def test_player_drops_out(
-    hass: HomeAssistant, phone, freezer: FrozenDateTimeFactory
-) -> None:
-    """One message when it happens during a show, none after it."""
-    player = "media_player.fpp"
-    sensors = [FALCON, MESH]
-
-    async def become(state: str, both: str) -> None:
-        hass.states.async_set(player, state, {"friendly_name": "FPP"})
-        for sensor in sensors:
-            hass.states.async_set(sensor, both, {"device_class": "connectivity"})
+async def test_problem_alert_without_solved(hass: HomeAssistant, phone) -> None:
+    sent = await phone("problem_alert", solved=False)
+    data = {"device_id": "any", "name": "FPP", "problems": ["Something"]}
+    for solved in (False, True):
+        hass.bus.async_fire(EVENT_SHOW_PROBLEM, data | {"solved": solved})
         await hass.async_block_till_done()
-        freezer.tick(timedelta(seconds=70))
-        async_fire_time_changed(hass)
-        await hass.async_block_till_done()
-
-    await become("idle", "on")
-    sent = await phone("problem_alert", sensors=sensors, player=[player])
-    await become("unavailable", "unavailable")
-    await become("idle", "on")
-    assert sent == []
-    await become("playing", "on")
-    await become("unavailable", "unavailable")
-    assert [item["message"] for item in sent] == [
-        "FPP: Home Assistant cannot reach the controller"
-    ]
-    await become("playing", "on")
-    assert "FPP is fine again" in [item["message"] for item in sent]
+    assert [item["message"] for item in sent] == ["Something"]
 
 
 async def test_song_alert(

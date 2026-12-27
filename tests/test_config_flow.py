@@ -192,8 +192,8 @@ async def test_zeroconf(hass: HomeAssistant, fpp: FakeFpp) -> None:
     # Discovery uses port 80; send that to the fake controller.
     real = FppClient.__init__
 
-    def redirect(self, session, url, username=None, password=None):
-        real(self, session, fpp.url, username, password)
+    def redirect(self, session, url, username=None, password=None, address=None):
+        real(self, session, fpp.url, username, password, address)
 
     with patch.object(FppClient, "__init__", redirect):
         flow = await start(hass, SOURCE_ZEROCONF, announcement("192.168.1.50"))

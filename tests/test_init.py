@@ -271,12 +271,40 @@ async def test_fppd_stops(hass: HomeAssistant, fpp: FakeFpp) -> None:
     assert hass.states.get("button.fpp_preset_garage_on")
 
 
-async def test_unreachable(hass: HomeAssistant, fpp: FakeFpp) -> None:
+async def test_interruption(hass: HomeAssistant, fpp: FakeFpp, freezer) -> None:
+    """Ask more often until it is over, and then as usual."""
+    entry = await add(hass, fpp, options={"scan_interval": 60})
+    status = entry.runtime_data.status
+    updates: list[bool] = []
+    entry.async_on_unload(status.async_add_listener(lambda: updates.append(True)))
+    fpp.off = True
+    await status.async_refresh()
+    assert (status.update_interval, updates) == (timedelta(seconds=10), [])
+    freezer.tick(20)
+    await status.async_refresh()
+    assert status.last_update_success
+    fpp.off = False
+    await status.async_refresh()
+    assert (status.answers, status.update_interval) == (True, timedelta(seconds=60))
+    assert updates == []
+    # Who needs to know right away asks a few times.
+    fpp.off = True
+    await status.async_ask()
+    assert status.last_update_success is False
+
+
+async def test_unreachable(hass: HomeAssistant, fpp: FakeFpp, freezer) -> None:
     entry = await add(hass, fpp)
     port = fpp.port
     await fpp.stop()
+    # On Wi-Fi, a missing answer is normal.
+    await later(hass, 11)
+    assert state(hass, PLAYER) == "idle"
+    assert entry.runtime_data.status.answers is False
+    freezer.tick(31)
     await later(hass, 11)
     assert state(hass, PLAYER) == "unavailable"
+    assert state(hass, "sensor.fpp_cpu_temperature") == "unavailable"
     assert entry.state is ConfigEntryState.LOADED
 
     await hass.config_entries.async_reload(entry.entry_id)

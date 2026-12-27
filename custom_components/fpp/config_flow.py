@@ -292,7 +292,7 @@ class FppConfigFlow(ConfigFlow, domain=DOMAIN):
             return False  # A host name keeps working by itself.
         return (
             entry.state is not ConfigEntryState.LOADED
-            or not entry.runtime_data.status.last_update_success
+            or not entry.runtime_data.status.answers
         )
 
     async def async_step_confirm(

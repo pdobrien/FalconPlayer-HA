@@ -6,7 +6,7 @@ import time
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import Event, HomeAssistant
+from homeassistant.core import Context, Event, HomeAssistant
 from homeassistant.util import dt as dt_util
 import pytest
 
@@ -105,15 +105,22 @@ async def test_ready(
     second.running = False
     await move(hass, freezer, before(20))
     assert hass.states.get(CHECK).state == "not_ready"
-    assert len(told) == 1
     await move(hass, freezer, before(18))
+    assert len(told) == 1
+    await move(hass, freezer, before(16.9))
     assert told[1]["problems"] == ["FPP is not running on Garage"]
     second.running = True
-    await move(hass, freezer, before(15))
+    await move(hass, freezer, before(11))
+    assert len(told) == 2
+    await move(hass, freezer, before(10))
     assert told[2]["ready"] is True
+    # The last look tells what is different, however new it is.
+    second.running = False
+    await move(hass, freezer, before(1.4))
+    assert told[3]["ready"] is False
     # Then it waits for the next day.
     await move(hass, freezer, START + timedelta(minutes=2))
-    assert len(told) == 3
+    assert len(told) == 4
     following = hass.states.get(CHECK).attributes["next_check"]
     assert following == (before(30) + timedelta(days=1)).isoformat()
 
@@ -147,6 +154,56 @@ async def test_power_comes_with_the_check(
     fpp.off = second.off = False
     await move(hass, freezer, before(28))
     assert [event["ready"] for event in told] == [True]
+
+
+async def test_everything_restarts(
+    hass: HomeAssistant, fpp: FakeFpp, second: FakeFpp, freezer, told, hass_admin_user
+) -> None:
+    """On the way back, there are several problems that are over in a moment."""
+    await add(hass, fpp)
+    await add(hass, second)
+    await move(hass, freezer, before(30))
+    assert [event["ready"] for event in told] == [True]
+    user = Context(user_id=hass_admin_user.id)
+    for off, running in ((True, True), (False, False), (False, True), (False, True)):
+        fpp.off = second.off = off
+        fpp.running = second.running = running
+        freezer.tick(60)
+        await move(hass, freezer, dt_util.utcnow())
+        # Someone who looks again and again sees the result right there.
+        await hass.services.async_call(
+            "button",
+            "press",
+            {"entity_id": "button.fpp_check_show_now"},
+            blocking=True,
+            context=user,
+        )
+        await hass.async_block_till_done()
+        assert hass.states.get(CHECK).state == (
+            "ready" if running and not off else "not_ready"
+        )
+    assert len(told) == 1
+
+
+async def test_already_told(
+    hass: HomeAssistant, hass_storage, fpp: FakeFpp, freezer, told
+) -> None:
+    """After a restart of Home Assistant, not again."""
+    entry = await add(hass, fpp)
+    await move(hass, freezer, before(30))
+    assert len(told) == 1
+    old = hass.data[DATA_CHECKS]
+    old._save()
+    freezer.tick(60)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    old._stop(entry.entry_id)
+    checks = hass.data[DATA_CHECKS] = ShowChecks(hass)
+    await checks.async_load()
+    checks.async_start()
+    for minutes in (28, 27, 20, 1.4):
+        await move(hass, freezer, before(minutes))
+    assert len(told) == 1
 
 
 async def test_player_stays_off(

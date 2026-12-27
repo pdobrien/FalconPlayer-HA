@@ -7,7 +7,7 @@ from typing import Any
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -48,6 +48,13 @@ def async_remove_entities(
 def base_id(entry: FppConfigEntry) -> str:
     """Return what the unique IDs of this controller start with."""
     return entry.unique_id or entry.entry_id
+
+
+@callback
+def device_id(hass: HomeAssistant, entry: FppConfigEntry) -> str | None:
+    """Return the ID of the device, for events."""
+    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, base_id(entry))})
+    return device.id if device else None
 
 
 @callback

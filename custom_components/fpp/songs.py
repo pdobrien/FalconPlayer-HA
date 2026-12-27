@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable
+from datetime import datetime
 from pathlib import PurePosixPath
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers.event import async_call_later
 
 from .api import FppClient, FppError, FppItem, FppResponseError, FppTags
 from .const import LOGGER
@@ -15,6 +17,8 @@ from .const import LOGGER
 # FPP starts a program for each file it reads, on a small computer that may be
 # playing a show. So never more than one, and with some rest in between.
 PAUSE = 1
+# When the controller did not answer
+RETRY = 30
 
 
 class FppFiles[ValueT]:
@@ -39,6 +43,8 @@ class FppFiles[ValueT]:
         self._found: dict[str, ValueT] = {}
         self._wanted: list[str] = []
         self._task: asyncio.Task[None] | None = None
+        self._cancel_retry: CALLBACK_TYPE | None = None
+        entry.async_on_unload(self._async_cancel_retry)
 
     @callback
     def async_request(self, soon: Iterable[str], later: Iterable[str] = ()) -> None:
@@ -53,6 +59,23 @@ class FppFiles[ValueT]:
                 self._hass, self._async_run(), f"fpp files {self._entry.title}"
             )
 
+    @callback
+    def _try_later(self) -> None:
+        self._async_cancel_retry()
+
+        @callback
+        def try_again(_: datetime) -> None:
+            self._cancel_retry = None
+            self.async_request([])
+
+        self._cancel_retry = async_call_later(self._hass, RETRY, try_again)
+
+    @callback
+    def _async_cancel_retry(self) -> None:
+        if self._cancel_retry:
+            self._cancel_retry()
+            self._cancel_retry = None
+
     async def _async_run(self) -> None:
         while self._wanted:
             async with self._lock:
@@ -65,9 +88,9 @@ class FppFiles[ValueT]:
                     LOGGER.debug("Could not read %s: %s", name, err)
                     self._found[name] = self._unknown
                 except FppError as err:
-                    # The next request tries again.
                     LOGGER.debug("Could not read files: %s", err)
-                    self._wanted.clear()
+                    self._wanted.insert(0, name)
+                    self._try_later()
                     return
                 if self._on_change:
                     self._on_change()

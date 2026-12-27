@@ -254,4 +254,5 @@ class FppCheckShow(FppEntity[FppSystemCoordinator], ButtonEntity):
 
     async def async_press(self) -> None:
         """Check."""
-        await self._checks.async_check_now(self._entry)
+        by_person = self._context is not None and self._context.user_id is not None
+        await self._checks.async_check_now(self._entry, by_person)

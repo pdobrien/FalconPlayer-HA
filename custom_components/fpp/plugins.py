@@ -17,7 +17,7 @@ from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 import jwt
 
-from .api import FppClient, FppConnectionError, FppError, FppResponseError
+from .api import FppClient, FppConnectionError, FppResponseError
 from .const import (
     ACTIVE_STATES,
     DOMAIN,
@@ -28,6 +28,7 @@ from .const import (
     REMOTE_FALCON_URL,
     STATE_PLAYING,
 )
+from .coordinator import FppCoordinator
 
 if TYPE_CHECKING:
     from .coordinator import FppConfigEntry, FppStatusCoordinator
@@ -245,10 +246,8 @@ def parse_tailscale(data: dict[str, Any]) -> Tailscale | None:
     )
 
 
-class FppPluginCoordinator(DataUpdateCoordinator[FppPluginData]):
+class FppPluginCoordinator(FppCoordinator[FppPluginData]):
     """Follows the plugins that a player has."""
-
-    config_entry: FppConfigEntry
 
     def __init__(
         self,
@@ -280,15 +279,8 @@ class FppPluginCoordinator(DataUpdateCoordinator[FppPluginData]):
             await asyncio.sleep(CONFIRM_DELAY)
             await self.async_refresh()
 
-    async def _async_update_data(self) -> FppPluginData:
-        try:
-            data = await self._async_read()
-        except FppError as err:
-            raise UpdateFailed(
-                translation_domain=DOMAIN,
-                translation_key="update_failed",
-                translation_placeholders={"error": str(err)},
-            ) from err
+    async def _async_read(self) -> FppPluginData:
+        data = await self._async_ask_plugins()
         active = self._status.data.state in ACTIVE_STATES
         if data.installed & {PLUGIN_PULSEMESH, PLUGIN_REMOTE_FALCON}:
             self.update_interval = PLUGIN_INTERVALS[0 if active else 1]
@@ -298,7 +290,7 @@ class FppPluginCoordinator(DataUpdateCoordinator[FppPluginData]):
             self.update_interval = INSTALLED_INTERVAL
         return data
 
-    async def _async_read(self) -> FppPluginData:
+    async def _async_ask_plugins(self) -> FppPluginData:
         now = datetime.now(UTC)
         installed = self.data.installed
         if self._looked is None or now - self._looked >= INSTALLED_INTERVAL:
@@ -317,6 +309,8 @@ class FppPluginCoordinator(DataUpdateCoordinator[FppPluginData]):
             try:
                 pulsemesh = parse_pulsemesh(await self._client.get_pulsemesh())
             except FppConnectionError:
+                if not self._status.answers:
+                    raise
                 # FPP itself did answer, so this is about the Connector.
                 pulsemesh = PulseMesh(problems=("The Connector is not running",))
             except FppResponseError as err:
@@ -334,7 +328,7 @@ class FppPluginCoordinator(DataUpdateCoordinator[FppPluginData]):
                 LOGGER.debug("This Tailscale plugin has no status: %s", err)
                 tailscale = None
             except FppConnectionError as err:
-                if not self._status.last_update_success:
+                if not self._status.answers:
                     raise
                 # Only Tailscale is stuck, which says nothing about the others.
                 LOGGER.debug("Tailscale does not answer: %s", err)
@@ -599,7 +593,7 @@ class RemoteFalconCoordinator(DataUpdateCoordinator[RemoteFalconShow]):
         # The plugin tells the same: the sequence, or else the media file.
         name = PurePosixPath(status.sequence or status.song or "").stem
         if (
-            not self._status.last_update_success
+            not self._status.answers
             or status.state != STATE_PLAYING
             or not name
             or show.playing is None

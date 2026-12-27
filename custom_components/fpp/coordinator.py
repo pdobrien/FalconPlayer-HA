@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -13,6 +14,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .api import (
     FppAuthError,
@@ -46,6 +48,13 @@ if TYPE_CHECKING:
 # FPP announces a command just before it runs it, so wait a moment before
 # reading the result, and fold a burst of MQTT messages into one request.
 REFRESH_DELAY = 0.7
+
+# A controller only counts as gone after this long. Until then, ask more often.
+PATIENCE = timedelta(seconds=30)
+RETRY_INTERVAL = timedelta(seconds=10)
+# To know it right away, ask this often in a row, with this many seconds between.
+TRIES = 3
+RETRY_DELAY = 5
 
 # Read the list of commands again after this many system updates.
 COMMANDS_MAX_AGE = 15
@@ -96,10 +105,75 @@ class FppHardwareData:
     models: dict[str, FppModelState] = field(default_factory=dict)
 
 
-class FppStatusCoordinator(DataUpdateCoordinator[FppStatus]):
-    """Polls the player status. MQTT messages trigger extra refreshes."""
+class FppCoordinator[DataT](DataUpdateCoordinator[DataT]):
+    """Rides out short interruptions, which are normal on Wi-Fi.
+
+    Until an interruption takes too long, what is known stays as it is.
+    """
 
     config_entry: FppConfigEntry
+
+    _missing_since: datetime | None = None
+    _usual_interval: timedelta | None = None
+    _patient = True
+
+    @property
+    def answers(self) -> bool:
+        """Return whether the controller answered the last time."""
+        return self.last_update_success and self._missing_since is None
+
+    async def _async_read(self) -> DataT:
+        """Ask the controller."""
+        raise NotImplementedError
+
+    async def _async_update_data(self) -> DataT:
+        if self._usual_interval:
+            self.update_interval, self._usual_interval = self._usual_interval, None
+        try:
+            data = await self._async_read()
+        except FppAuthError as err:
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="invalid_auth"
+            ) from err
+        except FppError as err:
+            if self._can_wait():
+                LOGGER.debug("No answer for %s yet: %s", self.name, err)
+                return self.data
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        self._missing_since = None
+        return data
+
+    def _can_wait(self) -> bool:
+        if self.data is None or not self.last_update_success or not self._patient:
+            return False
+        now = dt_util.utcnow()
+        self._missing_since = self._missing_since or now
+        if now - self._missing_since >= PATIENCE:
+            return False
+        if self.update_interval and self.update_interval > RETRY_INTERVAL:
+            self._usual_interval = self.update_interval
+            self.update_interval = RETRY_INTERVAL
+        return True
+
+    async def async_ask(self) -> None:
+        """Refresh, and find out right away whether the controller is there."""
+        for left in reversed(range(TRIES)):
+            self._patient = left > 0
+            try:
+                await self.async_refresh()
+            finally:
+                self._patient = True
+            if self.answers or not self.last_update_success:
+                return
+            await asyncio.sleep(RETRY_DELAY)
+
+
+class FppStatusCoordinator(FppCoordinator[FppStatus]):
+    """Polls the player status. MQTT messages trigger extra refreshes."""
 
     def __init__(
         self, hass: HomeAssistant, entry: FppConfigEntry, client: FppClient
@@ -121,20 +195,9 @@ class FppStatusCoordinator(DataUpdateCoordinator[FppStatus]):
         self._queue: FppQueue | None = None
         self._queue_of: tuple[Any, ...] | None = None
 
-    async def _async_update_data(self) -> FppStatus:
-        try:
-            status = await self.client.get_status()
-            return replace(status, queue=await self._async_get_queue(status))
-        except FppAuthError as err:
-            raise ConfigEntryAuthFailed(
-                translation_domain=DOMAIN, translation_key="invalid_auth"
-            ) from err
-        except FppError as err:
-            raise UpdateFailed(
-                translation_domain=DOMAIN,
-                translation_key="update_failed",
-                translation_placeholders={"error": str(err)},
-            ) from err
+    async def _async_read(self) -> FppStatus:
+        status = await self.client.get_status()
+        return replace(status, queue=await self._async_get_queue(status))
 
     async def _async_get_queue(self, status: FppStatus) -> FppQueue | None:
         """Read the running playlist once for each item it plays.
@@ -200,10 +263,8 @@ class FppStatusCoordinator(DataUpdateCoordinator[FppStatus]):
         await self.async_request_refresh()
 
 
-class FppSystemCoordinator(DataUpdateCoordinator[FppSystemData]):
+class FppSystemCoordinator(FppCoordinator[FppSystemData]):
     """Polls utilization, versions and the playable content."""
-
-    config_entry: FppConfigEntry
 
     def __init__(
         self, hass: HomeAssistant, entry: FppConfigEntry, client: FppClient
@@ -220,23 +281,12 @@ class FppSystemCoordinator(DataUpdateCoordinator[FppSystemData]):
         self.client = client
         self._commands_age = 0
 
-    async def _async_update_data(self) -> FppSystemData:
+    async def _async_read(self) -> FppSystemData:
         old = self.data
-        try:
-            info = await self.client.get_system()
-            playlists = await self.client.get_playlists()
-            sequences = await self.client.get_sequences()
-            test_ports = await self.client.get_test_ports()
-        except FppAuthError as err:
-            raise ConfigEntryAuthFailed(
-                translation_domain=DOMAIN, translation_key="invalid_auth"
-            ) from err
-        except FppError as err:
-            raise UpdateFailed(
-                translation_domain=DOMAIN,
-                translation_key="update_failed",
-                translation_placeholders={"error": str(err)},
-            ) from err
+        info = await self.client.get_system()
+        playlists = await self.client.get_playlists()
+        sequences = await self.client.get_sequences()
+        test_ports = await self.client.get_test_ports()
 
         # These are answered by fppd rather than the web server. Keep what is
         # known while it restarts.
@@ -289,10 +339,8 @@ class FppSystemCoordinator(DataUpdateCoordinator[FppSystemData]):
             registry.async_update_device(device.id, sw_version=version)
 
 
-class FppHardwareCoordinator(DataUpdateCoordinator[FppHardwareData]):
+class FppHardwareCoordinator(FppCoordinator[FppHardwareData]):
     """Polls port monitoring, the brightness plugin and model overlays."""
-
-    config_entry: FppConfigEntry
 
     def __init__(
         self, hass: HomeAssistant, entry: FppConfigEntry, client: FppClient
@@ -316,25 +364,12 @@ class FppHardwareCoordinator(DataUpdateCoordinator[FppHardwareData]):
         )
         self._model_lights = entry.options.get(CONF_MODEL_LIGHTS, False)
 
-    async def _async_update_data(self) -> FppHardwareData:
-        try:
-            data = FppHardwareData(
-                ports={port.name: port for port in await self.client.get_ports()},
-                brightness=await self.client.get_brightness(),
-                models=(await self.client.get_models())[1]
-                if self._model_lights
-                else {},
-            )
-        except FppAuthError as err:
-            raise ConfigEntryAuthFailed(
-                translation_domain=DOMAIN, translation_key="invalid_auth"
-            ) from err
-        except FppError as err:
-            raise UpdateFailed(
-                translation_domain=DOMAIN,
-                translation_key="update_failed",
-                translation_placeholders={"error": str(err)},
-            ) from err
+    async def _async_read(self) -> FppHardwareData:
+        data = FppHardwareData(
+            ports={port.name: port for port in await self.client.get_ports()},
+            brightness=await self.client.get_brightness(),
+            models=(await self.client.get_models())[1] if self._model_lights else {},
+        )
         # Look only now and then at a controller that has none of this.
         self.update_interval = (
             SYSTEM_SCAN_INTERVAL if data == FppHardwareData() else self._fast

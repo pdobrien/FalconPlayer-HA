@@ -51,6 +51,8 @@ SYSTEM_SCAN_INTERVAL: Final = timedelta(seconds=60)
 
 # Fired with the result of a check before a show
 EVENT_SHOW_CHECK: Final = f"{DOMAIN}_show_check"
+# Fired when something goes wrong during a show, and when it is solved
+EVENT_SHOW_PROBLEM: Final = f"{DOMAIN}_show_problem"
 
 # FPP publishes under <prefix>/falcon/player/<HostName>/...
 MQTT_BASE: Final = "falcon/player"

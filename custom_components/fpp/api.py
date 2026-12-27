@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 import json
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import quote
 
 import aiohttp
@@ -576,6 +576,16 @@ class FppPeer:
     urls: tuple[str, ...]
 
 
+class KnownAddress(Protocol):
+    """Where a controller is while its name cannot be looked up."""
+
+    async def async_get_url(self) -> str | None:
+        """Return the URL to use instead, or None for the usual one."""
+
+    def async_failed(self) -> None:
+        """Learn that a request failed."""
+
+
 class FppClient:
     """Talks to one controller."""
 
@@ -585,14 +595,25 @@ class FppClient:
         url: str,
         username: str | None = None,
         password: str | None = None,
+        address: KnownAddress | None = None,
     ) -> None:
         """Initialize."""
         self.url = url.rstrip("/")
         self._session = session
+        self._address = address
         self._headers: dict[str, str] = {}
         if password:
             login = f"{username or 'admin'}:{password}".encode()
             self._headers["Authorization"] = f"Basic {b64encode(login).decode()}"
+
+    async def _get_url(self) -> str:
+        url = await self._address.async_get_url() if self._address else None
+        return url or self.url
+
+    def _connection_error(self, err: Exception) -> FppConnectionError:
+        if self._address:
+            self._address.async_failed()
+        return FppConnectionError(str(err) or type(err).__name__)
 
     async def _request(
         self,
@@ -602,17 +623,18 @@ class FppClient:
         limits: aiohttp.ClientTimeout = TIMEOUT,
         root: str = "api/",
     ) -> tuple[int, str]:
+        base = await self._get_url()
         try:
             async with self._session.request(
                 method,
-                f"{self.url}/{root}{path}",
+                f"{base}/{root}{path}",
                 json=body,
                 headers=self._headers,
                 timeout=limits,
             ) as response:
                 text = await response.text(errors="replace")
         except (aiohttp.ClientError, TimeoutError) as err:
-            raise FppConnectionError(str(err) or type(err).__name__) from err
+            raise self._connection_error(err) from err
         if response.status == HTTPStatus.UNAUTHORIZED:
             raise FppAuthError("The web UI password is missing or wrong")
         return response.status, text
@@ -737,9 +759,10 @@ class FppClient:
 
     async def get_plugin_icon(self, name: str) -> tuple[bytes, str] | None:
         """Get the picture that a plugin brings along, if it has a usable one."""
+        base = await self._get_url()
         try:
             async with self._session.get(
-                f"{self.url}/api/plugin/{quote(name, safe='')}/icon",
+                f"{base}/api/plugin/{quote(name, safe='')}/icon",
                 headers=self._headers,
                 timeout=TIMEOUT,
             ) as response:
@@ -751,7 +774,7 @@ class FppClient:
                     if len(data) > ICON_SIZE:
                         return None
         except (aiohttp.ClientError, TimeoutError) as err:
-            raise FppConnectionError(str(err) or type(err).__name__) from err
+            raise self._connection_error(err) from err
         for start, kind in ICONS.items():
             if data.startswith(start):
                 return data, kind
@@ -759,7 +782,7 @@ class FppClient:
 
     async def get_pulsemesh(self) -> dict[str, Any]:
         """Read the status of the PulseMesh Connector, without its secrets."""
-        url = URL(self.url).with_scheme("http").with_port(PULSEMESH_PORT)
+        url = URL(await self._get_url()).with_scheme("http").with_port(PULSEMESH_PORT)
         try:
             async with self._session.get(
                 url / "api/status", timeout=TIMEOUT

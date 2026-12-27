@@ -10,7 +10,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from .alerts import async_send, wants
+from .alerts import async_send
 from .check import (
     DATA_CHECKS,
     controller_problems,
@@ -21,24 +21,30 @@ from .check import (
 from .const import (
     CONF_ALERT_PROBLEMS,
     DOMAIN,
+    EVENT_SHOW_PROBLEM,
     STATE_IDLE,
     STATE_PAUSED,
     STATE_PLAYING,
     STATE_TESTING,
 )
 from .coordinator import FppConfigEntry
-from .entity import base_id
+from .entity import base_id, device_id
 
 INTERVAL = timedelta(seconds=15)
 # Short interruptions are not worth a message, and neither is their end.
 LASTING = timedelta(minutes=1)
+# What comes back during the same show has to last longer from then on.
+COMES_AND_GOES = 2
+LASTING_LONG = timedelta(minutes=10)
+AGAIN = (
+    " for the second time. If it keeps coming and going, you only hear about it"
+    " when it lasts 10 minutes."
+)
 
 
 @callback
 def async_watch_show(hass: HomeAssistant, entry: FppConfigEntry) -> CALLBACK_TYPE:
-    """Watch the shows of a player, if someone wants to know."""
-    if not wants(entry, CONF_ALERT_PROBLEMS):
-        return lambda: None
+    """Watch the shows of a player."""
     watch = ShowWatch(hass, entry)
     return async_track_time_interval(hass, watch.async_look, INTERVAL)
 
@@ -56,6 +62,8 @@ class ShowWatch:
         self._seen: dict[str, datetime] = {}
         self._gone: dict[str, datetime] = {}
         self._told: dict[str, str] = {}
+        # How many times each was told during this show
+        self._times: dict[str, int] = {}
 
     @callback
     def async_look(self, _: datetime) -> None:
@@ -73,7 +81,7 @@ class ShowWatch:
                     self._running = False
         if not self._running:
             # The show is over. Turning everything off now is no problem.
-            self._seen, self._gone, self._told = {}, {}, {}
+            self._seen, self._gone, self._told, self._times = {}, {}, {}, {}
             return
 
         problems = {without_minutes(text): text for text in self._problems(there)}
@@ -81,9 +89,10 @@ class ShowWatch:
         new = [
             key
             for key, since in self._seen.items()
-            if key not in self._told and now - since >= LASTING
+            if key not in self._told and now - since >= self._lasting(key)
         ]
         solved = []
+        self._gone = {k: v for k, v in self._gone.items() if k not in problems}
         # While the player is away, nobody knows about the rest.
         if there:
             self._gone = {
@@ -92,16 +101,42 @@ class ShowWatch:
                 if key not in problems
             }
             solved = [
-                key for key, since in self._gone.items() if now - since >= LASTING
+                key
+                for key, since in self._gone.items()
+                if now - since >= self._lasting(key)
             ]
         if new:
             self._told |= {key: problems[key] for key in new}
-            self._send("Light show problem", [problems[key] for key in new])
+            lines = []
+            for key in new:
+                times = self._times[key] = self._times.get(key, 0) + 1
+                lines.append(problems[key] + (AGAIN if times == COMES_AND_GOES else ""))
+            self._tell(False, lines)
         if solved:
-            self._send("Light show: solved", [self._told.pop(key) for key in solved])
+            self._tell(True, [self._told.pop(key) for key in solved])
 
-    def _send(self, title: str, lines: list[str]) -> None:
-        async_send(self._hass, self._entry, CONF_ALERT_PROBLEMS, title, lines)
+    def _lasting(self, key: str) -> timedelta:
+        """Return how long a problem has to be there, or be gone, to tell."""
+        return LASTING_LONG if self._times.get(key, 0) >= COMES_AND_GOES else LASTING
+
+    def _tell(self, solved: bool, problems: list[str]) -> None:
+        """Send messages, and an event for automations."""
+        self._hass.bus.async_fire(
+            EVENT_SHOW_PROBLEM,
+            {
+                "device_id": device_id(self._hass, self._entry),
+                "name": self._entry.title,
+                "solved": solved,
+                "problems": problems,
+            },
+        )
+        async_send(
+            self._hass,
+            self._entry,
+            CONF_ALERT_PROBLEMS,
+            "Light show: solved" if solved else "Light show problem",
+            [f"No longer: {text}" for text in problems] if solved else problems,
+        )
 
     def _problems(self, there: bool) -> list[str]:
         entries = self._hass.data[DATA_CHECKS].controllers(self._entry)

@@ -1,7 +1,7 @@
 {
   "domain": "fpp",
   "name": "Falcon Player (FPP)",
-  "after_dependencies": ["mqtt"],
+  "after_dependencies": ["mqtt", "zeroconf"],
   "categories": ["lighting.led_strips_controllers", "media_entertainment"],
   "codeowners": ["@pdobrien"],
   "config_flow": true,
@@ -13,6 +13,6 @@
   "issue_tracker": "https://github.com/pdobrien/FalconPlayer-HA/issues",
   "loggers": ["custom_components.fpp"],
   "requirements": [],
-  "version": "0.10.0",
+  "version": "0.10.1",
   "zeroconf": ["_fppd._udp.local."]
 }

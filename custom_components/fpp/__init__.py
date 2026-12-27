@@ -36,6 +36,7 @@ from .coordinator import (
 )
 from .entity import base_id, is_port_used, is_remote
 from .favorites import DATA_FAVORITES, FavoritesStore
+from .names import async_get_local_name
 from .plugins import FppPluginCoordinator, RemoteFalconCoordinator
 from .push import FppPush
 from .services import async_setup_services
@@ -63,12 +64,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     checks = hass.data[DATA_CHECKS]
     # Options may have changed, also when the controller is off.
     checks.async_reschedule(entry)
-    client = FppClient(
-        async_get_clientsession(hass),
-        entry.data[CONF_URL],
-        entry.data.get(CONF_USERNAME),
-        entry.data.get(CONF_PASSWORD),
-    )
+    session = async_get_clientsession(hass)
+    url = entry.data[CONF_URL]
+    login = entry.data.get(CONF_USERNAME), entry.data.get(CONF_PASSWORD)
+    name = await async_get_local_name(hass, session, url, entry.unique_id, *login)
+    client = FppClient(session, url, *login, name)
     status = FppStatusCoordinator(hass, entry, client)
     system = FppSystemCoordinator(hass, entry, client)
     await status.async_config_entry_first_refresh()
@@ -87,7 +87,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
         show = RemoteFalconCoordinator(
             hass,
             entry,
-            async_get_clientsession(hass),
+            session,
             token,
             entry.options[CONF_REMOTE_FALCON_SECRET],
             status,

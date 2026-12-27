@@ -303,6 +303,11 @@ class FppOutOfStep(FppEntity[FppStatusCoordinator], BinarySensorEntity):
     def _update(self) -> None:
         status = self.coordinator.data
         players = self._players()
+        if any(
+            item.last_update_success and not item.answers
+            for item in (self.coordinator, *players)
+        ):
+            return  # It may have moved on in the meantime. Wait for its answer.
         intervals = [
             item.update_interval or timedelta.max
             for item in (self.coordinator, *players)

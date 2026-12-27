@@ -1,44 +1,27 @@
 blueprint:
   name: "Falcon Player: tell me about problems"
   description: >
-    Sends a message to your phone when something is wrong with your light show,
-    such as a tripped fuse, a remote that does not play along, or a lost
-    connection to Remote Falcon or PulseMesh.
+    Sends a message to your phone when something goes wrong during your light
+    show, such as a tripped fuse, a remote that does not play along, a
+    controller that cannot be reached, or a lost connection to Remote Falcon or
+    PulseMesh. Short interruptions are left out, and what keeps coming and going
+    is only told twice, unless it lasts. Needs version 0.10.1 of the integration.
   domain: automation
   source_url: https://github.com/pdobrien/FalconPlayer-HA/blob/main/blueprints/automation/fpp/problem_alert.yaml
   homeassistant:
     min_version: 2026.5.2
   input:
-    sensors:
-      name: What to watch
-      description: >
-        For example Remote Falcon, PulseMesh, Port fuses and Out of step.
-      selector:
-        entity:
-          multiple: true
-          filter:
-            - integration: fpp
-              domain: binary_sensor
-              device_class: [connectivity, problem]
     phone:
       name: Phone
       selector:
         device:
           filter:
             - integration: mobile_app
-    wait:
-      name: How long it has to last
-      description: Short interruptions are not worth a message.
-      default:
-        minutes: 1
-      selector:
-        duration:
     player:
-      name: Only during a show
+      name: Player
       description: >
         Optional. Choose the media player of your FPP player to only hear about
-        problems while it plays, and when it drops out during a show. Without
-        this, you also get messages when you turn your controllers off.
+        its shows, if you have more than one player.
       default: []
       selector:
         entity:
@@ -52,62 +35,26 @@ blueprint:
       selector:
         boolean:
 
-mode: parallel
-max: 20
+mode: queued
 
 variables:
   players: !input player
-  solved: !input solved
-  wait: !input wait
+  tell_solved: !input solved
 
 triggers:
-  - trigger: state
-    entity_id: !input sensors
-    to: ["on", "off", "unavailable"]
-    for: !input wait
-  # The player itself drops out while it plays, or comes back during the show.
-  - trigger: state
-    entity_id: !input player
-    from: ["playing", "paused"]
-    to: "unavailable"
-    for: !input wait
-    id: player
-  - trigger: state
-    entity_id: !input player
-    from: "unavailable"
-    to: ["playing", "paused"]
-    for: !input wait
-    id: player
+  - trigger: event
+    event_type: fpp_show_problem
+
+conditions:
+  - "{{ tell_solved or not trigger.event.data.solved }}"
+  - "{{ not players or trigger.event.data.device_id in players | map('device_id') }}"
 
 actions:
-  - variables:
-      # A problem sensor is on when something is wrong, a connection when it works.
-      bad_states: >
-        {{ ['unavailable', 'off' if state_attr(trigger.entity_id, 'device_class') == 'connectivity' else 'on'] }}
-      bad: "{{ trigger.to_state.state in bad_states }}"
-      # Only what lasted long enough for a message can be solved.
-      was_bad: >
-        {{ trigger.from_state is not none and trigger.from_state.state in bad_states
-           and trigger.to_state.last_changed - trigger.from_state.last_changed >= timedelta(**wait) }}
-      details: >
-        {% set a = trigger.to_state.attributes %}
-        {% if trigger.to_state.state == 'unavailable' %}Home Assistant cannot reach the controller
-        {% elif a.problems %}{{ a.problems | join(', ') }}
-        {% elif a.tripped_ports %}{{ a.tripped_ports | join(', ') }}
-        {% elif a.warnings %}{{ a.warnings | join(', ') }}
-        {% elif a.expected %}{{ 'Playing ' ~ a.actual ~ ' instead of ' ~ a.expected if a.actual else 'Not playing along with ' ~ a.expected }}
-        {% else %}Look at the dashboard for details{% endif %}
-  - condition: template
-    value_template: "{{ bad or (solved and was_bad) }}"
-  - condition: template
-    value_template: >
-      {{ not players or trigger.id == 'player' or players | select('is_state', ['playing', 'paused']) | list | count > 0 }}
   - domain: mobile_app
     type: notify
     device_id: !input phone
     title: >
-      {{ 'Light show problem' if bad else 'Light show: solved' }}
+      {{ 'Light show: solved' if trigger.event.data.solved else 'Light show problem' }}
     message: >
-      {{ trigger.to_state.name }}{{ ': ' ~ details | trim if bad else ' is fine again' }}
-    data:
-      tag: "fpp-{{ trigger.entity_id }}"
+      {% set before = 'No longer: ' if trigger.event.data.solved else '' %}
+      {{ trigger.event.data.problems | map('regex_replace', '^', before) | join('\n') }}
