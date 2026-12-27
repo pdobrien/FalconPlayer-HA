@@ -13,6 +13,12 @@
           "on": "mdi:string-lights"
         }
       },
+      "pixels": {
+        "default": "mdi:led-strip-variant",
+        "state": {
+          "on": "mdi:led-strip-variant-off"
+        }
+      },
       "port_fuses": {
         "default": "mdi:fuse"
       },
@@ -47,6 +53,9 @@
     "button": {
       "check_show": {
         "default": "mdi:clipboard-search"
+      },
+      "count_pixels": {
+        "default": "mdi:led-strip-variant"
       },
       "next_scheduled": {
         "default": "mdi:calendar-start"

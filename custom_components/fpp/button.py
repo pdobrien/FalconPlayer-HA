@@ -28,8 +28,14 @@ from .const import (
     CMD_TEST_STOP,
     MODE_COMMANDS,
 )
-from .coordinator import FppConfigEntry, FppStatusCoordinator, FppSystemCoordinator
+from .coordinator import (
+    FppConfigEntry,
+    FppHardwareCoordinator,
+    FppStatusCoordinator,
+    FppSystemCoordinator,
+)
 from .entity import FppEntity, async_add_as_found, async_remove_entities, is_remote
+from .pixels import DATA_PIXELS, PixelCounts
 
 PARALLEL_UPDATES = 0
 
@@ -141,6 +147,14 @@ async def async_setup_entry(
         ]
     )
 
+    counts = hass.data[DATA_PIXELS]
+    async_add_as_found(
+        entry,
+        entry.runtime_data.hardware,
+        async_add_entities,
+        lambda: ["count"] if counts.async_countable(entry) else [],
+        lambda _: [FppCountPixels(entry, counts)],
+    )
     async_add_as_found(
         entry,
         system,
@@ -234,6 +248,22 @@ class FppCommandButton(FppEntity[FppSystemCoordinator], ButtonEntity):
     async def async_press(self) -> None:
         """Run the command."""
         await self._status.async_command(self._command)
+
+
+class FppCountPixels(FppEntity[FppHardwareCoordinator], ButtonEntity):
+    """Counts the pixels that respond. This takes minutes, and lights come on."""
+
+    _attr_translation_key = "count_pixels"
+
+    def __init__(self, entry: FppConfigEntry, counts: PixelCounts) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.hardware, "count_pixels")
+        self._entry = entry
+        self._counts = counts
+
+    async def async_press(self) -> None:
+        """Count."""
+        await self._counts.async_count(self._entry)
 
 
 class FppCheckShow(FppEntity[FppSystemCoordinator], ButtonEntity):

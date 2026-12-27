@@ -35,6 +35,7 @@ from .coordinator import (
     FppSystemCoordinator,
 )
 from .entity import FppEntity, async_add_as_found, async_remove_entities, is_remote
+from .pixels import DATA_PIXELS, PixelCounts
 from .plugins import FppPluginCoordinator
 
 PARALLEL_UPDATES = 0
@@ -159,6 +160,14 @@ async def async_setup_entry(
         ),
         lambda _: [FppPortFuses(entry)],
     )
+    pixels = hass.data[DATA_PIXELS]
+    async_add_as_found(
+        entry,
+        hardware,
+        async_add_entities,
+        lambda: ["pixels"] if pixels.async_countable(entry) else [],
+        lambda _: [FppPixels(entry, pixels)],
+    )
 
 
 class FppBinarySensor(FppEntity[FppStatusCoordinator], BinarySensorEntity):
@@ -253,6 +262,40 @@ class FppPortFuses(FppEntity[FppHardwareCoordinator], BinarySensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return which ports."""
         return {"tripped_ports": self._tripped}
+
+
+class FppPixels(FppEntity[FppHardwareCoordinator], BinarySensorEntity):
+    """On when the last count found ports where pixels do not respond."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "pixels"
+
+    def __init__(self, entry: FppConfigEntry, counts: PixelCounts) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.hardware, "pixels")
+        self._entry = entry
+        self._counts = counts
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the counts."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._counts.async_listen(self.async_write_ha_state))
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return whether there is a problem, if anyone ever looked."""
+        if self._counts.async_counted(self._entry) is None:
+            return None
+        return bool(self._counts.async_problems(self._entry))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return which ports, and how old this is."""
+        return {
+            "problems": self._counts.async_problems(self._entry),
+            "counted": self._counts.async_counted(self._entry),
+        }
 
 
 def _file(name: str | None) -> str | None:

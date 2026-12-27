@@ -194,6 +194,8 @@ class FppPort:
     enabled: bool | None = None
     fuse_ok: bool | None = None
     milliamps: int | None = None
+    # What the last count found
+    pixels: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -455,6 +457,7 @@ def parse_ports(data: Any) -> list[FppPort]:
             enabled=enabled if isinstance(enabled, bool) else None,
             fuse_ok=fuse if isinstance(fuse, bool) else None,
             milliamps=_int(item.get("ma")),
+            pixels=_int(item.get("pixelCount")),
         )
         if (port.enabled, port.fuse_ok, port.milliamps) != (None, None, None):
             ports.append(port)

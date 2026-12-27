@@ -3317,6 +3317,15 @@ const PORTS_STYLE = `
   .amps.some { color: var(--primary-text-color); font-weight: 500; }
   .amps.bad { color: var(--error-color, #e5383b); font-weight: 500; }
   .port { break-inside: avoid; padding: 4px 0; }
+  .count, .found { display: flex; gap: 4px 12px; align-items: center; justify-content: space-between; }
+  .count { padding: 8px 0 4px; }
+  .count p.bad, .found p.bad { color: var(--primary-text-color); }
+  .count p { flex: 1; }
+  .count button, .found button { min-height: 36px; padding: 0 12px; border-radius: 10px; font-size: 13px; }
+  .found { margin: 0 0 4px; padding-left: 10px; border-left: 3px solid var(--divider-color); font-size: 13px; }
+  .found.bad { border-color: var(--warning-color, #f5a623); }
+  .found p { flex: 1; }
+  .found.bad p { color: var(--primary-text-color); }
   .port > .line .pixels { min-width: 38px; }
   .port > .line > :first-child { font-weight: 500; }
   .port small { font-size: 13px; font-weight: 400; color: var(--secondary-text-color); overflow-wrap: anywhere; }
@@ -3473,7 +3482,7 @@ class FppPortsCard extends HTMLElement {
         if (stop !== this._stop) return;
         this._error = undefined;
         // Turning off and testing happen often. That needs no new tree.
-        const key = JSON.stringify(controllers.map((item) => ({ ...item, off: 0, test: 0, testing: 0 })));
+        const key = JSON.stringify(controllers.map((item) => ({ ...item, off: 0, test: 0, testing: 0, count: 0 })));
         this._controllers = controllers;
         if (key !== this._built) this._show();
         else this._live();
@@ -3599,6 +3608,7 @@ class FppPortsCard extends HTMLElement {
 
     const words = this._search.value.trim().toLowerCase();
     this._lines = []; // What changes while you look at it
+    this._counting = [];
     this._shown = controllers.map((controller) => this._controller(controller, words)).filter(Boolean);
     this._arrange(true);
     let note = this._error ?? "";
@@ -3679,6 +3689,7 @@ class FppPortsCard extends HTMLElement {
       groups?.length ? this._pixels(total) : "",
       groups?.length && { controller, ports: [], inside: groups.flatMap(({ ports }) => ports), name: controller.name },
       note ? el("p", {}, note) : "",
+      groups?.length ? this._buildCount(controller) : "",
       el(
         "div",
         { className: "inside" },
@@ -3770,15 +3781,17 @@ class FppPortsCard extends HTMLElement {
       return node;
     };
     const amps = el("span", { className: "amps" });
+    const found = this._buildFound(controller, name);
     return el(
       "li",
       { className: "port" },
       line(
-        { kind: "port", amps, name: `${title} of ${controller.name}` },
+        { kind: "port", amps, found, name: `${title} of ${controller.name}` },
         el("span", {}, el("span", {}, title), label ? el("small", {}, ` ${label}`) : ""),
         amps,
         pixels(portPixels(port)),
       ),
+      found.node,
       el(
         "ul",
         { className: "props" },
@@ -3791,6 +3804,75 @@ class FppPortsCard extends HTMLElement {
         ),
       ),
     );
+  }
+
+  // Counting the pixels that respond
+
+  _buildCount(controller) {
+    const text = el("p", { role: "status" });
+    const button = el("button", { type: "button" });
+    const node = el("div", { className: "count" }, text, this._config.controls === false ? "" : button);
+    const row = { controller, node, text, button };
+    button.addEventListener("click", () =>
+      row.running ? this._send("stop") : this._send("count", undefined, { entry_id: controller.entry_id }),
+    );
+    this._counting.push(row);
+    return node;
+  }
+
+  /** What the last count found on a port. */
+  _buildFound(controller, port) {
+    const text = el("p");
+    const button = el("button", { type: "button" });
+    const node = el("div", { className: "found", hidden: true }, text, this._config.controls === false ? "" : button);
+    const found = { node, text, button };
+    button.addEventListener("click", () =>
+      this._send("normal", undefined, { entry_id: controller.entry_id, port, normal: !found.normal }),
+    );
+    return found;
+  }
+
+  _updateCount(row, { count, online }) {
+    const { can = 0, running, at, took, note, counted = 0, bad = 0 } = count ?? {};
+    row.running = Boolean(running);
+    setHidden(row.node, !(can && online) && !counted);
+    const minutes = (seconds) => {
+      const value = Math.max(1, Math.round(seconds / 60));
+      return `${value} ${value === 1 ? "minute" : "minutes"}`;
+    };
+    const ports = (number) => `${number} ${number === 1 ? "port" : "ports"}`;
+    let text;
+    if (running) {
+      const passed = Date.now() / 1000 - running;
+      text = passed < 60 ? "Counting pixels" : `Counting pixels for ${minutes(passed)}`;
+      text += took ? `. Last time, it took ${minutes(took)}.` : `. This can take several minutes.`;
+    } else if (counted) {
+      const when = new Date(at * 1000).toLocaleString(this._hass.locale?.language, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      });
+      text = bad
+        ? `Pixels do not match on ${bad} of ${ports(counted)}, ${when}.`
+        : `All pixels respond on ${ports(counted)}, ${when}.`;
+    } else {
+      text = `Check whether all pixels respond, on ${ports(can)}. This takes minutes, and lights come on.`;
+    }
+    if (note && !running) text = counted ? `${note} Last result: ${text}` : note;
+    setText(row.text, text);
+    row.text.classList.toggle("bad", bad > 0 && !running);
+    setText(row.button, running ? "Stop" : "Check pixels");
+    setHidden(row.button, !online || !can);
+  }
+
+  _updateFound(found, result) {
+    setHidden(found.node, !result);
+    if (!result) return;
+    found.normal = result.normal;
+    found.node.classList.toggle("bad", !result.fine);
+    setText(found.text, result.normal ? `${result.text} You said that this is normal.` : result.text);
+    setText(found.button, result.normal ? "Not normal" : "This is normal");
   }
 
   // Testing and turning off
@@ -3844,6 +3926,15 @@ class FppPortsCard extends HTMLElement {
     const now = new Map((this._controllers ?? []).map((item) => [item.entry_id, item]));
     const measured = new Map();
     let off = 0;
+    for (const row of this._counting) {
+      const controller = now.get(row.controller.entry_id);
+      if (controller) this._updateCount(row, controller);
+    }
+    // The minutes go on without news from Home Assistant.
+    clearTimeout(this._clock);
+    if (this._counting.some(({ running }) => running)) {
+      this._clock = setTimeout(() => this.isConnected && this._live(), 15000);
+    }
     for (const line of this._lines) {
       const controller = now.get(line.controller.entry_id);
       if (!controller) continue;
@@ -3851,6 +3942,8 @@ class FppPortsCard extends HTMLElement {
       if (!measured.has(controller)) measured.set(controller, this._measured(controller));
       const ports = measured.get(controller);
       line.now = controller;
+      const counting = Boolean(controller.count?.running);
+      if (line.found) this._updateFound(line.found, controller.count?.ports?.[line.ports[0]]);
 
       const dark = (port, index) => controller.off.some(([name, at]) => name === port && at === index);
       const { kind, inside } = line;
@@ -3873,6 +3966,7 @@ class FppPortsCard extends HTMLElement {
       if (!line.test) continue;
       line.on =
         testing &&
+        !counting &&
         (test
           ? (test.prop ?? null) === (line.prop ?? null) && test.ports.join() === line.ports.join()
           : kind === "controller");
@@ -3880,7 +3974,7 @@ class FppPortsCard extends HTMLElement {
       this._dress(line.test, {
         icon: line.on ? "mdi:lightbulb-on" : "mdi:lightbulb-outline",
         label: line.on ? `Stop testing ${line.name}` : `Test ${line.name}`,
-        disabled: !online || busy,
+        disabled: !online || busy || counting,
         testing: line.on,
       });
       if (line.power) {
@@ -3889,7 +3983,7 @@ class FppPortsCard extends HTMLElement {
           label: line.tripped
             ? `Reset the fuse of ${line.name}`
             : `Turn ${line.name} ${line.off ? "on" : "off"}`,
-          disabled: !online || busy,
+          disabled: !online || busy || counting,
           off: line.off || line.tripped,
         });
         line.power.setAttribute("aria-pressed", String(!line.off));
@@ -3919,7 +4013,7 @@ class FppPortsCard extends HTMLElement {
   /** What is tested now, and how it looks. */
   _updateBar() {
     const on = this._lines.filter((line) => line.on);
-    const elsewhere = !on.length && this._chosen().find(({ testing }) => testing);
+    const elsewhere = !on.length && this._chosen().find(({ testing, count }) => testing && !count?.running);
     this._tested = on[0];
     let text = this._message ?? "";
     if (!text && on.length) text = `Testing ${on.map(({ name }) => name).join(" and ")}`;

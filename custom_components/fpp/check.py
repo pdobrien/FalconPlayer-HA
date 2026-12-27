@@ -35,6 +35,7 @@ from .const import (
 )
 from .coordinator import FppConfigEntry
 from .entity import device_id, is_remote
+from .pixels import DATA_PIXELS
 from .wiring import DATA_WIRING
 
 CHECKING = "checking"
@@ -212,6 +213,8 @@ def controller_problems(
             notes.append(f"The Wi-Fi of {name} is weak ({wifi.signal} dBm)")
         if off := data.status.hass.data[DATA_WIRING].off(entry):
             notes.append(f"Turned off on {name}: {_list(off)}")
+        pixels = data.status.hass.data[DATA_PIXELS]
+        notes += [f"{name}, {problem}" for problem in pixels.async_problems(entry)]
         if info.restart_needed or info.reboot_needed:
             notes.append(f"{name} wants a restart to apply changed settings")
     return problems, notes, there

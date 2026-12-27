@@ -99,6 +99,8 @@ class FppTester:
         self._target: tuple[str, str] | None = None
         # The ports, and which prop, of a test that the ports card started
         self.wired: dict[str, Any] | None = None
+        # Goes up with each test that starts or stops here
+        self.changes = 0
         self._cancel_timer: Callable[[], None] | None = None
 
     # The choice of lights for the select entity
@@ -190,16 +192,23 @@ class FppTester:
         arguments = build_test(lights, pattern, brightness, speed)
         self.async_cancel_timer()
         self.wired = None
+        self.changes += 1
         # Stopping blanks the lights of the test before, which would
         # otherwise stay on when they are not part of this one.
         await self.status.async_command(CMD_TEST_STOP)
         await self.status.async_command(CMD_TEST_START, *arguments)
         self.wired = wired
 
+    async def async_start_other(self, command: str, *arguments: Any) -> None:
+        """Run a command that tests in its own way."""
+        await self.async_stop()
+        await self.status.async_command(command, *arguments)
+
     async def async_stop(self) -> None:
         """Stop testing."""
         self.async_cancel_timer()
         self.wired = None
+        self.changes += 1
         await self.status.async_command(CMD_TEST_STOP)
 
     async def _async_time_is_up(self, now: datetime) -> None:

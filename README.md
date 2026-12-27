@@ -75,6 +75,7 @@ Each controller is one device.
 | Storage used, CPU temperature, and what your cape measures | Diagnostics, with long-term statistics |
 | Restart FPP service | Restarts the player. This stops a running show |
 | Reboot, Start next scheduled item, CPU usage, Memory usage, MQTT | MQTT shows whether FPP reaches its broker, and is unknown when FPP does not use one |
+| Check pixels, Pixels | On boards that measure the current: counts the pixels that respond, and turns on when some do not. See [below](#check-pixels) |
 | Power and current of each port | Turning a port on also resets its fuse |
 | Remote Falcon, PulseMesh, Tailscale | Whether each one is connected and works. The `problems` attribute tells what is wrong. Only with the plugin installed |
 | Song request | An event for each song that visitors choose, see below |
@@ -162,6 +163,7 @@ A second card, **Falcon Player ports**, shows what is plugged in where: every co
 - **Test** any prop, port, receiver or whole controller with the light bulb next to it. A bar at the bottom has the pattern and brightness, which you can change during the test, and arrows that go to the next prop or port. One test runs at a time. During a show, the card asks again first.
 - **Turn off** a port or prop with the power button, for example when a prop is damaged. It stays dark during the show, while everything else on the port plays on, until you turn it on again. A test still lights it.
 - **Current** is shown for each port, receiver and controller, on boards that measure it. During a test it is read every 2 seconds. When a fuse trips, the power button of that port resets it.
+- **Check pixels** counts the pixels that respond, on boards that measure current, and tells in which prop a port breaks. See [below](#check-pixels).
 - **Find a prop or port** shows only what fits, for example `arch` or `port 45`.
 - Ports on receivers, also called remotes, are grouped by receiver. When several smart receivers share a cable, each has its own letter, as in FPP: port 45B is the first port of receiver B on the cable of ports 45 to 48.
 - A large prop with several strings, which xLights names *Tree-str-1*, *Tree-str-2* and so on, counts as one prop. Its first string tells how many pixels it has in all.
@@ -186,6 +188,31 @@ name: Ports and props
 controllers:  # device IDs, easier to pick in the card's settings; all of them when left out
   - 0123456789abcdef0123456789abcdef
 controls: true  # the buttons to test and turn off
+```
+
+### Check pixels
+
+On a board that measures the current of its ports, FPP can find the last pixel of a port that responds. Select **Check pixels** below a controller on the ports card, or press its *Check pixels* button entity. When fewer pixels respond than are set up, you see where: *412 of 522 pixels respond. It breaks in Wreath, after pixel 316.*
+
+![A port where not all pixels respond, and the prop where it breaks](docs/pixels.png)
+
+- It takes minutes, and lights come on. It does not start during a show or less than 10 minutes before one, and it stops for a show that starts anyway.
+- Some differences are fine, for example when part of a prop gets its power from another supply, which the board cannot measure. Select **This is normal**, and you only hear about that port when it changes.
+- A difference of one or two pixels does not count. One dark pixel with working ones behind it is not found.
+- The binary sensor *Pixels* turns on when something is wrong, with the `problems` and when they were `counted`. The check before the show mentions them too.
+- Ports that go to a receiver only count when the receiver reports its current to FPP.
+- Before FPP 10.4, ports with more than 490 pixels are left out, because FPP stops counting there.
+
+If your controllers have power during the day, this counts them each morning:
+
+```yaml
+triggers:
+  - trigger: time
+    at: "10:00:00"
+actions:
+  - action: button.press
+    target:
+      entity_id: button.fpp_check_pixels
 ```
 
 ## Check before the show

@@ -39,13 +39,18 @@ def _ranges(props: list[dict[str, Any]]) -> list[Range]:
     return [(first, last) for prop in props for first, last in prop.get("ranges", [])]
 
 
-def _fuse(entry: FppConfigEntry, name: str) -> FppPort | None:
-    """Return the electronic fuse of a port, on boards that have them.
+def _measured(entry: FppConfigEntry, name: str) -> FppPort | None:
+    """Return what the board measures or switches on a port.
 
     With one smart receiver, FPP names its ports without the letter.
     """
     ports = entry.runtime_data.hardware.data.ports
-    fuse = ports.get(f"Port {name}") or ports.get(f"Port {name.removesuffix('A')}")
+    return ports.get(f"Port {name}") or ports.get(f"Port {name.removesuffix('A')}")
+
+
+def _fuse(entry: FppConfigEntry, name: str) -> FppPort | None:
+    """Return the electronic fuse of a port, on boards that have them."""
+    fuse = _measured(entry, name)
     return fuse if fuse and fuse.enabled is not None else None
 
 
@@ -69,6 +74,17 @@ class WiringStore:
         for entry_id, wiring in (await self._store.async_load() or {}).items():
             if self._hass.config_entries.async_get_entry(entry_id):
                 self._known[entry_id] = wiring
+
+    @callback
+    def async_ports(self, entry: FppConfigEntry) -> list[dict[str, Any]]:
+        """Return the ports of a controller with their props."""
+        wiring = self._known.get(entry.entry_id)
+        return list(_ports(wiring)) if wiring else []
+
+    @callback
+    def async_measured(self, entry: FppConfigEntry, name: str) -> FppPort | None:
+        """Return what the board measures on a port."""
+        return _measured(entry, name)
 
     # What is off: a list of port, position on the port, and name
 
@@ -145,7 +161,7 @@ class WiringStore:
                 self._online.add(key)
             else:
                 self._online.discard(key)
-            self._tell()
+            self.async_tell()
 
         @callback
         def remind(now: datetime | None = None, let_go: list[Range] = []) -> None:  # noqa: B006
@@ -167,7 +183,7 @@ class WiringStore:
             testing = status.data.testing
             if (now := (testing, tester.wired)) != shown:
                 shown = now
-                self._tell()
+                self.async_tell()
 
         @callback
         def stop() -> None:
@@ -175,7 +191,7 @@ class WiringStore:
                 remove()
             if key in self._online:
                 self._online.remove(key)
-                self._tell()
+                self.async_tell()
 
         removers = [
             system.async_add_listener(update),
@@ -244,7 +260,7 @@ class WiringStore:
                 off += [[name, i, port["props"][i]["name"]] for i in chosen]
             wiring["off"] = off
             self._save()
-            self._tell()
+            self.async_tell()
 
             # Boards with electronic fuses can also cut the power.
             if not (fuse := _fuse(entry, name)):
@@ -273,15 +289,13 @@ class WiringStore:
                 for prop in (port["props"][i] for i in chosen)
                 if (ranges := _ranges([prop]))
             ]
-            fuse = _fuse(entry, name)
-            if fuse and not fuse.enabled and self._is_dark(entry, port):
-                await data.status.async_command(CMD_PORT, fuse.name, True)
         if names and not lights:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="unknown_port",
                 translation_placeholders={"name": names[0]},
             )
+        await self.async_power_up(entry, [self._find(entry, n, None)[0] for n in names])
         await self.async_stop_tests(entry)
         await data.tester.async_start_lights(
             lights or None,
@@ -290,7 +304,16 @@ class WiringStore:
             wired={"ports": names, "prop": index},
         )
         # From one test to the next, the status stays the same.
-        self._tell()
+        self.async_tell()
+
+    async def async_power_up(
+        self, entry: FppConfigEntry, ports: list[dict[str, Any]]
+    ) -> None:
+        """Give power to ports that are off, for a test."""
+        for port in ports:
+            fuse = _fuse(entry, port["name"])
+            if fuse and not fuse.enabled and self._is_dark(entry, port):
+                await entry.runtime_data.status.async_command(CMD_PORT, fuse.name, True)
 
     async def async_stop_tests(self, but: FppConfigEntry | None = None) -> None:
         """Stop the tests. When another one starts, only those of the card."""
@@ -332,7 +355,7 @@ class WiringStore:
         """Forget a controller that was removed."""
         if self._known.pop(entry.entry_id, None):
             self._save()
-            self._tell()
+            self.async_tell()
 
     @callback
     def async_listen(self, update: Callable[[], None]) -> CALLBACK_TYPE:
@@ -341,7 +364,8 @@ class WiringStore:
         return lambda: self._listeners.remove(update)
 
     @callback
-    def _tell(self) -> None:
+    def async_tell(self) -> None:
+        """Tell the cards and entities that something changed."""
         for update in list(self._listeners):
             update()
 

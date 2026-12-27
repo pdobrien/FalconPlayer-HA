@@ -69,6 +69,7 @@ COMMANDS: dict[str, list[dict[str, Any]]] = {
         _arg("TestPattern", "subcommand", contentListUrl="api/fppd/testing/tests/"),
     ],
     "Test Stop": [],
+    "Check Pixel Count": [_arg("Ports"), _arg("Sensitivity", "int"), _arg("Action")],
     "Overlay Model Fill": [_arg("Model", "multistring"), _arg("State"), _arg("Color")],
     "Overlay Model Clear": [_arg("Model", "multistring")],
     "Overlay Model State": [_arg("Model", "multistring"), _arg("State")],
@@ -491,6 +492,9 @@ class FakeFpp:
         elif name == "Test Start":
             assert len(args) >= 4
             self.test = args
+        elif name == "Check Pixel Count":
+            assert len(args) == 3
+            self.test = ["50", "Output Specific", args[0], "999"]
         elif name == "Test Stop":
             self.test = None
         elif name == "Brightness":

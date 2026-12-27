@@ -39,6 +39,7 @@ from .favorites import DATA_FAVORITES, FavoritesStore
 from .journal import DATA_JOURNALS, async_setup_journals
 from .levels import DATA_LEVELS, LevelStore
 from .names import async_get_local_name
+from .pixels import DATA_PIXELS, PixelCounts
 from .plugins import FppPluginCoordinator, RemoteFalconCoordinator
 from .push import FppPush
 from .services import async_setup_services
@@ -62,6 +63,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await favorites.async_load()
     wiring = hass.data[DATA_WIRING] = WiringStore(hass)
     await wiring.async_load()
+    pixels = hass.data[DATA_PIXELS] = PixelCounts(hass)
+    await pixels.async_load()
     levels = hass.data[DATA_LEVELS] = LevelStore(hass)
     await levels.async_load()
     return True
@@ -200,6 +203,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         journals.async_forget(entry)
     if wiring := hass.data.get(DATA_WIRING):
         wiring.async_forget(entry)
+    if pixels := hass.data.get(DATA_PIXELS):
+        pixels.async_forget(entry)
     if levels := hass.data.get(DATA_LEVELS):
         levels.async_forget(entry)
 

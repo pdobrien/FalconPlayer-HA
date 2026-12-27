@@ -25,6 +25,7 @@ from .const import (
 )
 from .coordinator import FppConfigEntry
 from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
+from .pixels import DATA_PIXELS
 from .plugins import next_request
 from .testing import PATTERNS
 from .wiring import DATA_WIRING
@@ -57,6 +58,8 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_turn)
     websocket_api.async_register_command(hass, ws_test)
     websocket_api.async_register_command(hass, ws_stop_tests)
+    websocket_api.async_register_command(hass, ws_count)
+    websocket_api.async_register_command(hass, ws_normal)
 
 
 @callback
@@ -409,7 +412,14 @@ def ws_wiring(
     Controllers that are off are part of it, as they were the last time.
     """
     store = hass.data[DATA_WIRING]
+    pixels = hass.data[DATA_PIXELS]
     registry = er.async_get(hass)
+
+    def describe(entry: FppConfigEntry) -> dict[str, Any]:
+        loaded = entry.state is ConfigEntryState.LOADED
+        return store.async_describe(entry) | {
+            "count": pixels.async_describe(entry, loaded)
+        }
 
     def may_see(entry: FppConfigEntry) -> bool:
         return any(
@@ -422,7 +432,7 @@ def ws_wiring(
         connection.send_event(
             msg["id"],
             [
-                store.async_describe(entry)
+                describe(entry)
                 for entry in hass.config_entries.async_entries(
                     DOMAIN, include_ignore=False, include_disabled=False
                 )
@@ -522,3 +532,34 @@ async def ws_stop_tests(
         _check_control(hass, connection, entry)
     await hass.data[DATA_WIRING].async_stop_tests()
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "fpp/wiring/count", vol.Required("entry_id"): str}
+)
+@websocket_api.async_response
+async def ws_count(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Start to count the pixels that respond."""
+    if entry := _async_get_controller(hass, connection, msg):
+        await hass.data[DATA_PIXELS].async_count(entry)
+        connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/wiring/normal",
+        vol.Required("entry_id"): str,
+        vol.Required("port"): str,
+        vol.Required("normal"): bool,
+    }
+)
+@callback
+def ws_normal(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Take the last count of a port as normal, or no longer."""
+    if entry := _async_get_controller(hass, connection, msg):
+        hass.data[DATA_PIXELS].async_set_normal(entry, msg["port"], msg["normal"])
+        connection.send_result(msg["id"])

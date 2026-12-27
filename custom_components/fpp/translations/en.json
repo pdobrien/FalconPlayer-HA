@@ -92,6 +92,9 @@
       "playing": {
         "name": "Playing"
       },
+      "pixels": {
+        "name": "Pixels"
+      },
       "port_fuses": {
         "name": "Port fuses"
       },
@@ -170,6 +173,9 @@
     "button": {
       "check_show": {
         "name": "Check show now"
+      },
+      "count_pixels": {
+        "name": "Check pixels"
       },
       "next_scheduled": {
         "name": "Start next scheduled item"
@@ -368,11 +374,17 @@
     }
   },
   "exceptions": {
+    "cannot_count": {
+      "message": "This board does not measure the current of ports with pixels, so FPP cannot count them"
+    },
     "command_failed": {
       "message": "FPP could not run \"{command}\": {error}"
     },
     "command_not_sent": {
       "message": "Could not send \"{command}\" to FPP: {error}"
+    },
+    "count_in_show": {
+      "message": "The pixels cannot be counted during a show, or less than 10 minutes before one"
     },
     "invalid_auth": {
       "message": "The controller did not accept the password"
