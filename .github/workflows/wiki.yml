@@ -23,12 +23,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: ${{ github.repository }}.wiki
-          path: published
       - name: Copy the pages
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh auth setup-git
+          # Not with actions/checkout, which cannot tell that the wiki uses SHA-256
+          git clone "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.wiki.git" published
           rsync --archive --delete --exclude .git wiki/ published/
           cd published
           git config user.name "github-actions[bot]"
