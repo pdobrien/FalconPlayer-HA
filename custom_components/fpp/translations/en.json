@@ -510,7 +510,7 @@
         "data_description": {
           "daylight_dark": "Look at your sensor when it is as dark as you want for this brightness",
           "daylight_light": "This can also be the lower number, if your sensor works that way",
-          "daylight_light_brightness": "Over 100% also draws more power than usual. Mind your fuses and power supplies"
+          "daylight_light_brightness": "100% is the brightness that your strings have in FPP. More only makes darker colors brighter"
         },
         "description": "{name} shows {reading} now. Between these two readings, the brightness changes gradually.",
         "title": "Follow a light sensor"
@@ -524,7 +524,7 @@
         },
         "data_description": {
           "daylight_dark": "At -6° it is almost dark, about half an hour after sunset",
-          "daylight_light_brightness": "Over 100% also draws more power than usual. Mind your fuses and power supplies"
+          "daylight_light_brightness": "100% is the brightness that your strings have in FPP. More only makes darker colors brighter"
         },
         "description": "The sun is at {reading} now. At 0° it sets. Between these two heights, the brightness changes gradually.",
         "title": "Follow the sun"

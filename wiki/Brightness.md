@@ -29,9 +29,36 @@ What to know:
 - With a light sensor, the middle one of the readings of the last five minutes counts. So headlights and small clouds make no difference. After sunset, the lights only get dimmer, until dawn. Put the sensor where the show does not shine on it.
 - For sensors in lux, each time the light halves, the brightness goes down by about the same amount. Otherwise most of the dimming would happen long before sunset, because daylight has thousands of lux and dusk only a few.
 - When the sensor is unavailable, the brightness stays as it is.
-- More than 100% also draws more power than usual. Mind your fuses and power supplies.
+- The numbers come on top of the brightness and gamma of your strings in FPP, so 40% can be darker than you expect. See [how it adds up](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#how-it-adds-up-with-the-brightness-in-fpp).
 
 When you move the brightness slider during a show, or an automation does, your brightness stays until the show is over. To go on earlier, turn **Brightness by daylight** on again. It is under the slider on the card, and also a switch for your automations. When you turn it off yourself, it stays off until you turn it on.
+
+## How it adds up with the brightness in FPP
+
+There are two places that set how bright your lights are, and one works on top of the other:
+
+1. **The level in Home Assistant** is that of the `fpp-brightness` plugin. It changes the colors of the show before they go to the ports.
+2. **The brightness and gamma of each string** are in FPP's string setup. FPP uses them after that. Home Assistant never changes these.
+
+So **100% in Home Assistant is the brightness that you set in FPP.** With a string at 25% in FPP and gamma 1.0, a level of 50% gives 12.5%.
+
+**Gamma makes dimming stronger.** Because FPP uses the gamma after the plugin, a level of 50% leaves only a quarter of the light with gamma 2.0. This is how much of your usual light is left:
+
+| Level in Home Assistant | Gamma 1.0 | Gamma 2.0 | Gamma 2.2 |
+| --- | --- | --- | --- |
+| 100% | 100% | 100% | 100% |
+| 90% | 90% | 81% | 79% |
+| 80% | 80% | 64% | 61% |
+| 70% | 70% | 49% | 46% |
+| 60% | 60% | 36% | 33% |
+| 50% | 50% | 25% | 22% |
+| 40% | 40% | 16% | 13% |
+
+Multiply this by the brightness of the string in FPP to know what the pixels do. A string at 25% with gamma 2.0 and a level of 50% gives 25% of 25%, which is about 6%. To the eye, the difference is smaller than these numbers, because people do not see light evenly.
+
+**Low levels make fades less smooth.** A string at 25% in FPP has about 64 steps from dark to its brightest. With gamma 2.0, a level of 50% leaves 16 of them, and 40% only 10. If fades look choppy, use a higher level.
+
+**Levels over 100% do not go past the brightness in FPP.** They make the darker colors brighter, but the brightest ones stay as they are, and colors can look washed out. The lights draw more power on average, but never more than full white does at the brightness you set in FPP. That makes the brightness in FPP the right place for the limit of your fuses and power supplies.
 
 ## Example
 

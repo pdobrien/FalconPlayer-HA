@@ -23,7 +23,7 @@ Each controller has its own options. Go to **Settings > Devices & services > Fal
 | Height of the sun, or reading, in daylight | 5°, or 1000 lx | The brightness is at its highest from here on |
 | Brightness in daylight | 100% | |
 
-The second page shows what the sun or your sensor says now. For sensors without lux, there is no default. How it works is under [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#brightness-by-daylight).
+The second page shows what the sun or your sensor says now. For sensors without lux, there is no default. How it works is under [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#brightness-by-daylight), and also what the numbers mean [when your strings have a brightness and gamma in FPP](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#how-it-adds-up-with-the-brightness-in-fpp).
 
 ## After the show
 
