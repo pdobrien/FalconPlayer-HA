@@ -352,7 +352,7 @@ If the schedule already turned Remote Falcon requests off for the end of this sh
 What to know:
 
 - Extend a show while it plays. Once FPP finishes the last song, it is too late.
-- You can extend twice, but only until the first entry of FPP's schedule would have run without this. After that, FPP would forget those entries, and your controllers would stay on. So when in doubt, choose more time at once.
+- You can extend again, or go back with **End as usual**, but only until the first entry of FPP's schedule would have run without this. After that, FPP would forget those entries, and your controllers would stay on. So when in doubt, choose more time at once.
 - Nothing can move past midnight, for the same reason.
 - FPP keeps this in memory. When FPP restarts or you save its schedule in the meantime, look at your controllers before you turn off their power.
 
