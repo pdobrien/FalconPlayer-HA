@@ -869,3 +869,61 @@ async def test_song_alert(
     assert sent == []
     await fire("queued", "Wizards")
     assert len(sent) == 1
+
+
+async def test_song_alert_after_interruptions(
+    hass: HomeAssistant, phone, freezer: FrozenDateTimeFactory
+) -> None:
+    """Tell about what is new, and never twice."""
+    hass.states.async_set(REQUEST, "unknown")
+    sent = await phone("song_request", request=REQUEST, moment="requested", pause=0)
+
+    def ask(title: str) -> str:
+        freezer.tick(0.01)
+        at = dt_util.utcnow().isoformat()
+        hass.states.async_set(REQUEST, at, {"event_type": "requested", "title": title})
+        return at
+
+    # Two at the same moment
+    ask("Snow")
+    at = ask("Deck")
+    await hass.async_block_till_done()
+    assert [item["message"] for item in sent] == ["Snow", "Deck"]
+    assert len({item["data"]["tag"] for item in sent}) == 2
+    sent.clear()
+
+    async def come_back(state: str, title: str) -> None:
+        hass.states.async_set(REQUEST, "unavailable")
+        await hass.async_block_till_done()
+        freezer.tick(10)
+        hass.states.async_set(
+            REQUEST, state, {"event_type": "requested", "title": title}
+        )
+        await hass.async_block_till_done()
+
+    await come_back(at, "Deck")
+    assert sent == []
+    await come_back(dt_util.utcnow().isoformat(), "Bells")
+    assert [item["message"] for item in sent] == ["Bells"]
+    sent.clear()
+    freezer.tick(3600)
+    await come_back("2020-01-01T00:00:00+00:00", "Old")
+    assert sent == []
+
+
+async def test_requests_while_the_player_is_away(
+    hass: HomeAssistant, fpp: FakeFpp, freezer: FrozenDateTimeFactory
+) -> None:
+    """They come from Remote Falcon, not from the player."""
+    fpp.show_details = details()
+    fpp.listener = listener()
+    entry = await set_up_api(hass, fpp)
+    entity = "event.fpp_song_request"
+    fpp.plugins_away = True
+    await entry.runtime_data.plugins.async_refresh()
+    freezer.tick(31)
+    await update(hass, entry)
+    assert entry.runtime_data.plugins.last_update_success is False
+    fpp.show_details = details(request("Snow", 1))
+    await update(hass, entry)
+    assert hass.states.get(entity).attributes["title"] == "Snow!"

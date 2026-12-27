@@ -47,7 +47,8 @@ blueprint:
           max: 240
           unit_of_measurement: min
 
-mode: single
+# Visitors can choose several songs at the same moment.
+mode: queued
 max_exceeded: silent
 
 variables:
@@ -57,11 +58,18 @@ variables:
 triggers:
   - trigger: state
     entity_id: !input request
-    not_from: unavailable
     not_to: ["unavailable", "unknown"]
 
 conditions:
   - "{{ trigger.to_state.attributes.event_type == moment }}"
+  # The state is the time of the event. After an interruption, the last one comes
+  # back, which is only news when it happened in the meantime.
+  - >
+    {% set at = trigger.to_state.state | as_datetime %}
+    {% set before = trigger.from_state.state if trigger.from_state else 'unavailable' %}
+    {{ before != trigger.to_state.state and now() - at < timedelta(minutes=2)
+       and (before != 'unavailable' or this.attributes.last_triggered is none
+            or this.attributes.last_triggered < at) }}
   - >
     {{ this.attributes.last_triggered is none
        or now() - this.attributes.last_triggered >= timedelta(minutes=pause | int) }}
@@ -77,4 +85,4 @@ actions:
     message: >
       {{ song.title }}{{ ' by ' ~ song.artist if song.artist else '' }}{{ ' is about to play' if moment == 'queued' else '' }}
     data:
-      tag: fpp-song-request
+      tag: "fpp-song-request-{{ song.title | slugify }}"

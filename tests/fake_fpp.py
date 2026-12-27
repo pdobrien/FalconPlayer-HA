@@ -220,6 +220,7 @@ class FakeFpp:
         self.contents: dict[str, list[str]] = {}
         self.scheduler_enabled = 1
         self.off = False  # no power
+        self.plugins_away = False
         # What the plugins and Remote Falcon answer; None for nothing useful
         self.listener: dict[str, Any] | None = None
         self.pulsemesh: dict[str, Any] | None = None
@@ -255,6 +256,10 @@ class FakeFpp:
             request.transport.close()
             return web.Response()
         self.requests.append((request.method, path))
+        if self.plugins_away and path in ("plugin", "/plugin.php"):
+            assert request.transport
+            request.transport.close()
+            return web.Response()
         if self.password is not None:
             token = base64.b64encode(f"admin:{self.password}".encode()).decode()
             if request.headers.get("Authorization") != f"Basic {token}":

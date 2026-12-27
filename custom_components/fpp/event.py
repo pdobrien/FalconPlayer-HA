@@ -55,6 +55,16 @@ class FppSongRequest(FppEntity[FppPluginCoordinator], EventEntity):
         self._waiting = self._requests
 
     @property
+    def available(self) -> bool:
+        """Return True while either side can tell about requests.
+
+        Remote Falcon does so over the internet, also while the player is away.
+        """
+        return super().available or (
+            self._show is not None and self._show.last_update_success
+        )
+
+    @property
     def _last_queued(self) -> QueuedSong | None:
         report = self.coordinator.data.remote_falcon
         return report.queued if report else None
