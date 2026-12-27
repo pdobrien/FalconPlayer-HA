@@ -246,6 +246,17 @@ def warning_key(warning: str) -> str:
     return re.sub(r"\s*\(~?\d[\d.]* ?[a-z%]+\)", "", warning)
 
 
+def _node_size(string: dict[str, Any]) -> int:
+    """Return the channels of one pixel: 3, or 4 with a white LED."""
+    return len(str(string.get("colorOrder") or "RGB"))
+
+
+def _channels(string: dict[str, Any], start: int, pixels: int) -> tuple[int, int]:
+    """Return the first and last channel of a string, counting from 1."""
+    group = max(_int(string.get("groupCount")) or 1, 1)
+    return start + 1, start + (pixels + group - 1) // group * _node_size(string)
+
+
 def parse_strings(data: dict[str, Any]) -> list[FppLights]:
     """Parse a pixel string output file into the ports that have pixels."""
     ports: list[FppLights] = []
@@ -271,10 +282,8 @@ def parse_strings(data: dict[str, Any]) -> list[FppLights]:
                     start = _int(string.get("startChannel"))
                     if pixels <= 0 or start is None:
                         continue
-                    group = max(_int(string.get("groupCount")) or 1, 1)
-                    size = len(str(string.get("colorOrder") or "RGB"))
-                    nodes = (pixels + group - 1) // group
-                    ranges.append((start + 1, start + nodes * size))
+                    size = _node_size(string)
+                    ranges.append(_channels(string, start, pixels))
                     total += pixels
                     sizes.add(size)
                     if name := _str(string.get("description")):
@@ -390,11 +399,24 @@ def parse_wiring(output: dict[str, Any], cape: dict[str, Any]) -> list[dict[str,
                 if pixels <= 0:
                     continue
                 name = _str(string.get("description"))
+                start = _int(string.get("startChannel"))
+                ranges = [] if start is None else [[*_channels(string, start, pixels)]]
+                size = _node_size(string)
                 if name and props and props[-1]["name"] == name:
                     # One prop, for example with a part that is less bright
                     props[-1]["pixels"] += pixels
+                    props[-1]["ranges"] += ranges
+                    if props[-1]["channels"] != size:
+                        props[-1]["channels"] = 3
                 else:
-                    props.append({"name": name, "pixels": pixels})
+                    props.append(
+                        {
+                            "name": name,
+                            "pixels": pixels,
+                            "ranges": ranges,
+                            "channels": size,
+                        }
+                    )
             if not props:
                 continue
             key = (first, letter if first else title or "")
@@ -1227,6 +1249,23 @@ class FppClient:
                     )
                 )
         return models, states
+
+    async def set_dark(self, ranges: list[tuple[int, int]], dark: bool) -> None:
+        """Keep channels at 0, whatever the show does, or let them go again.
+
+        Before FPP 10.4, letting go of channels that FPP does not hold turns them
+        full on. FPP forgets what it holds when it restarts, so first make sure.
+        """
+        # Long addresses are refused, and this is far below the limit.
+        for index in range(0, len(ranges), 50):
+            part = ",".join(f"{a}-{b}" for a, b in ranges[index : index + 50])
+            for value in ("0",) if dark else ("0", "delete"):
+                path = f"overlays/range/{part}/{value}"
+                status, _ = await self._request("PUT", path)
+                if status in (HTTPStatus.BAD_GATEWAY, HTTPStatus.SERVICE_UNAVAILABLE):
+                    raise FppNotRunningError("fppd is not running")
+                if status != HTTPStatus.OK:
+                    raise FppCommandError(f"HTTP {status}")
 
     async def get_ports(self) -> list[FppPort]:
         """List what the ports measure. Empty on boards that cannot."""

@@ -124,6 +124,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     count_requests()
     entry.async_on_unload(plugins.async_add_listener(count_requests))
     entry.async_on_unload(hass.data[DATA_WIRING].async_follow(entry))
+    entry.async_on_unload(
+        status.async_add_listener(
+            lambda: hardware.async_set_testing(status.data.testing)
+        )
+    )
     if show:
         # A request changes what comes next.
         entry.async_on_unload(show.async_add_listener(status.async_update_listeners))

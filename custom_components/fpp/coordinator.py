@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -41,6 +43,7 @@ from .const import (
     LOGGER,
     MODE_REMOTE,
     SYSTEM_SCAN_INTERVAL,
+    TEST_SCAN_INTERVAL,
 )
 
 if TYPE_CHECKING:
@@ -109,6 +112,29 @@ class FppHardwareData:
     ports: dict[str, FppPort] = field(default_factory=dict)
     brightness: int | None = None
     models: dict[str, FppModelState] = field(default_factory=dict)
+
+
+@contextmanager
+def _tell_errors(command: str) -> Iterator[None]:
+    """Turn errors into messages for the person who wanted this."""
+    try:
+        yield
+    except FppNotRunningError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="not_running"
+        ) from err
+    except FppCommandError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="command_failed",
+            translation_placeholders={"command": command, "error": str(err)},
+        ) from err
+    except FppError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="command_not_sent",
+            translation_placeholders={"command": command, "error": str(err)},
+        ) from err
 
 
 class FppCoordinator[DataT](DataUpdateCoordinator[DataT]):
@@ -266,26 +292,15 @@ class FppStatusCoordinator(FppCoordinator[FppStatus]):
 
     async def async_command(self, command: str, *args: Any) -> str:
         """Run an FPP command, then refresh."""
-        try:
+        with _tell_errors(command):
             result = await self.client.run_command(command, *args)
-        except FppNotRunningError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="not_running"
-            ) from err
-        except FppCommandError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_failed",
-                translation_placeholders={"command": command, "error": str(err)},
-            ) from err
-        except FppError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_not_sent",
-                translation_placeholders={"command": command, "error": str(err)},
-            ) from err
         await self.async_request_refresh()
         return result
+
+    async def async_set_dark(self, ranges: list[tuple[int, int]], dark: bool) -> None:
+        """Keep channels dark, or let them go again."""
+        with _tell_errors("Overlay range"):
+            await self.client.set_dark(ranges, dark)
 
     async def async_system_action(self, path: str) -> None:
         """Restart fppd, or reboot or shut down the controller."""
@@ -403,6 +418,17 @@ class FppHardwareCoordinator(FppCoordinator[FppHardwareData]):
             seconds=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
         )
         self._model_lights = entry.options.get(CONF_MODEL_LIGHTS, False)
+        self.testing = False
+
+    @callback
+    def async_set_testing(self, testing: bool) -> None:
+        """Look more often during a light test."""
+        if testing is not self.testing:
+            self.testing = testing
+            if self.data.ports:
+                self.config_entry.async_create_task(
+                    self.hass, self.async_request_refresh()
+                )
 
     async def _async_read(self) -> FppHardwareData:
         data = FppHardwareData(
@@ -410,8 +436,12 @@ class FppHardwareCoordinator(FppCoordinator[FppHardwareData]):
             brightness=await self.client.get_brightness(),
             models=(await self.client.get_models())[1] if self._model_lights else {},
         )
-        # Look only now and then at a controller that has none of this.
-        self.update_interval = (
-            SYSTEM_SCAN_INTERVAL if data == FppHardwareData() else self._fast
-        )
+        if data == FppHardwareData():
+            # Look only now and then at a controller that has none of this.
+            self.update_interval = SYSTEM_SCAN_INTERVAL
+        elif self.testing and data.ports:
+            # Someone wants to see what a prop draws.
+            self.update_interval = min(self._fast, TEST_SCAN_INTERVAL)
+        else:
+            self.update_interval = self._fast
         return data

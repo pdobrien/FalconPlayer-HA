@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from datetime import datetime
+from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
@@ -96,6 +97,8 @@ class FppTester:
         self.pattern = DEFAULT_PATTERN
         self.brightness = 100
         self._target: tuple[str, str] | None = None
+        # The ports, and which prop, of a test that the ports card started
+        self.wired: dict[str, Any] | None = None
         self._cancel_timer: Callable[[], None] | None = None
 
     # The choice of lights for the select entity
@@ -169,20 +172,34 @@ class FppTester:
                 *self._find(ports, self.system.data.test_ports, "unknown_port"),
                 *self._find(models, self.system.data.models, "unknown_model"),
             ]
-        arguments = build_test(lights, pattern, brightness, speed)
-        self.async_cancel_timer()
-        # Stopping blanks the lights of the test before, which would
-        # otherwise stay on when they are not part of this one.
-        await self.status.async_command(CMD_TEST_STOP)
-        await self.status.async_command(CMD_TEST_START, *arguments)
+        await self.async_start_lights(lights, pattern, brightness, speed)
         if duration:
             self._cancel_timer = async_call_later(
                 self.hass, duration, self._async_time_is_up
             )
 
+    async def async_start_lights(
+        self,
+        lights: list[FppLights] | None,
+        pattern: str | Color = DEFAULT_PATTERN,
+        brightness: int = 100,
+        speed: int = DEFAULT_SPEED,
+        wired: dict[str, Any] | None = None,
+    ) -> None:
+        """Test these lights, or everything."""
+        arguments = build_test(lights, pattern, brightness, speed)
+        self.async_cancel_timer()
+        self.wired = None
+        # Stopping blanks the lights of the test before, which would
+        # otherwise stay on when they are not part of this one.
+        await self.status.async_command(CMD_TEST_STOP)
+        await self.status.async_command(CMD_TEST_START, *arguments)
+        self.wired = wired
+
     async def async_stop(self) -> None:
         """Stop testing."""
         self.async_cancel_timer()
+        self.wired = None
         await self.status.async_command(CMD_TEST_STOP)
 
     async def _async_time_is_up(self, now: datetime) -> None:

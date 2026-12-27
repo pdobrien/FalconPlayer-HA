@@ -204,6 +204,8 @@ class FakeFpp:
         self.restart_flag = 1
         self.models = [("Window", 1, 30), ("Tree, Big", 120, 30), ("Matrix", 150, 30)]
         self.overlays: dict[str, dict[str, Any]] = {}
+        # Channels that are kept at a value
+        self.ranges: dict[str, int] = {}
         self.test: list[str] | None = None
         self.remote_git = "abc"
         self.multisync = True
@@ -344,6 +346,16 @@ class FakeFpp:
                     for name, start, count in self.models
                 ]
             )
+        if path.startswith("overlays/range/") and request.method == "PUT":
+            if not self.running:
+                return web.Response(status=503)
+            ranges, value = path.removeprefix("overlays/range/").split("/")
+            for item in ranges.split(","):
+                if value != "delete":
+                    self.ranges[item] = int(value)
+                elif self.ranges.pop(item, None) is None:
+                    self.ranges[item] = 255  # As before FPP 10.4
+            return web.json_response({"Status": "OK", "Message": ""})
         if path == "overlays/effects" and get:
             return web.json_response(["Stop Effects", "Bars", "Color Fade"])
         if path == "overlays/effects/Color Fade" and get:

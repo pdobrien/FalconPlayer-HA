@@ -6,6 +6,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 import pytest
 
+from custom_components.fpp import wiring as wiring_module
 from custom_components.fpp.api import parse_wiring
 from custom_components.fpp.wiring import DATA_WIRING, WiringStore
 
@@ -68,15 +69,13 @@ def test_groups() -> None:
     assert (first["title"], first["last"], first["kind"]) == ("Jack 1", 20, "Falcon v5")
     assert (plain["title"], plain["kind"]) == (None, None)
     # Neighbors with the same name are one prop. Another string is not.
-    assert own["ports"][1] == {
-        "name": "2",
-        "label": "2b",
-        "props": [
-            {"name": "Arch", "pixels": 75},
-            {"name": None, "pixels": 5},
-            {"name": "Arch", "pixels": 1},
-        ],
-    }
+    assert (own["ports"][1]["name"], own["ports"][1]["label"]) == ("2", "2b")
+    assert [(prop["name"], prop["pixels"]) for prop in own["ports"][1]["props"]] == [
+        ("Arch", 75),
+        (None, 5),
+        ("Arch", 1),
+    ]
+    assert own["ports"][1]["props"][0]["ranges"] == [[1, 150], [1, 75]]
     # The same expansion board, set up for receivers
     output["outputs"][-1] = port(25, expansionType=1)
     output["outputs"].append(port(30, ("Roof", 8)))
@@ -183,3 +182,162 @@ async def test_subscription(
     await hass.async_block_till_done()
     assert hass.data[DATA_WIRING].async_describe(other)["groups"] is None
     assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+@pytest.fixture
+async def card(hass: HomeAssistant, fpp: FakeFpp, hass_ws_client, monkeypatch):
+    """Send what the card sends about a controller."""
+    monkeypatch.setattr(wiring_module, "OUTPUT_DELAY", 0)
+    fpp.ports = [
+        {"name": f"Port {n}", "enabled": True, "status": True, "ma": 500}
+        for n in (2, 3)
+    ]
+    entry = await add(hass, fpp)
+    client = await hass_ws_client(hass)
+
+    async def send(kind: str, **data: Any) -> dict[str, Any]:
+        if kind != "stop":
+            data = {"entry_id": entry.entry_id} | data
+        await client.send_json_auto_id({"type": f"fpp/wiring/{kind}"} | data)
+        answer = await client.receive_json()
+        await hass.async_block_till_done()
+        return answer
+
+    send.entry = entry
+    send.store = hass.data[DATA_WIRING]
+    return send
+
+
+async def test_turn_off(hass: HomeAssistant, fpp: FakeFpp, card) -> None:
+    """Off is dark for the show, and stays so when FPP forgets it."""
+
+    def off() -> list[list[Any]]:
+        return card.store.async_describe(card.entry)["off"]
+
+    assert (await card("turn", port="2", prop=1, on=False))["success"]
+    assert fpp.ranges == {"31-90": 0}
+    assert off() == [["2", 1]]
+    assert card.store.off(card.entry) == ["Wreath"]
+    # Only for a whole port, the power goes off as well.
+    assert fpp.ports[0]["enabled"]
+    await card("turn", port="2", on=False)
+    assert fpp.ranges == {"1-30": 0, "31-90": 0}
+    assert not fpp.ports[0]["enabled"]
+    assert card.store.off(card.entry) == ["Port 2"]
+
+    # FPP restarts and forgets. Letting go then must not turn anything on.
+    fpp.ranges = {}
+    await card("turn", port="2", prop=0, on=True)
+    assert fpp.ranges == {}
+    assert fpp.ports[0]["enabled"]
+    assert off() == [["2", 1]]
+    fpp.running = False
+    await card.entry.runtime_data.status.async_refresh()
+    fpp.running = True
+    await card.entry.runtime_data.status.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert fpp.ranges == {"31-90": 0}
+
+    # The same after Home Assistant restarts, and when the setup changes
+    await hass.config_entries.async_unload(card.entry.entry_id)
+    fpp.ranges = {}
+    fpp.strings = {
+        "channelOutputs": [
+            {"enabled": 1, "outputs": [port(2, ("New", 1), ("Wreath", 4), ("Star", 2))]}
+        ]
+    }
+    fpp.strings["channelOutputs"][0]["outputs"][0]["virtualStrings"][0][
+        "startChannel"
+    ] = 100
+    await hass.config_entries.async_setup(card.entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert off() == [["2", 1]]
+    assert fpp.ranges == {"1-12": 0}
+    await card("turn", port="2", on=True)
+    assert fpp.ranges == {}
+    assert off() == []
+
+
+async def test_turn_off_errors(hass: HomeAssistant, fpp: FakeFpp, card) -> None:
+    answer = await card("turn", port="99", on=False)
+    assert "port 99" in answer["error"]["message"]
+    assert not (await card("turn", port="2", prop=5, on=False))["success"]
+    assert not (await card("turn", port="2", entry_id="x", on=False))["success"]
+    fpp.running = False
+    assert not (await card("turn", port="2", on=False))["success"]
+    # It did not work, so it does not count as off.
+    assert card.store.off(card.entry) == []
+
+
+async def test_light_test(
+    hass: HomeAssistant, fpp: FakeFpp, second: FakeFpp, card
+) -> None:
+    """Test a prop, a port, a receiver or everything, one at a time."""
+    look = {"pattern": "red", "brightness": 50}
+
+    def shown() -> tuple[bool, Any]:
+        found = card.store.async_describe(card.entry)
+        return found["testing"], found["test"]
+
+    async def refresh() -> None:
+        await card.entry.runtime_data.status.async_refresh()
+        await hass.async_block_till_done()
+
+    other = await add(hass, second)
+    assert (await card("test", ports=["2"], prop=1, **look))["success"]
+    await refresh()
+    assert fpp.test[1:] == ["RGB Single Color", "31-90", "#800000"]
+    assert shown() == (True, {"ports": ["2"], "prop": 1})
+    # Someone wants to see the current now.
+    hardware = card.entry.runtime_data.hardware
+    await hardware.async_refresh()
+    assert hardware.update_interval.total_seconds() == 2
+
+    told = []
+    stop = card.store.async_listen(lambda: told.append(shown()))
+    await card("test", ports=["45B"], **look)
+    assert fpp.test[2] == "150-179"
+    assert told[-1] == (True, {"ports": ["45B"], "prop": None})
+    stop()
+    await card("test", ports=["2", "4"], **look)
+    assert fpp.test[2] == "1-30;31-90;111-119"
+    # Four channels for each pixel
+    await card("test", ports=["3"], **look)
+    assert fpp.test[1] == "Custom Chase"
+
+    # Another controller takes over.
+    await card("test", entry_id=other.entry_id, ports=[], **look)
+    assert fpp.test is None
+    assert second.test[2] == "*"
+    await other.runtime_data.status.async_refresh()
+    await refresh()
+    assert shown() == (False, None)
+    assert (await card("stop"))["success"]
+    assert second.test is None
+
+    # A port that is off gets its power back, but stays off for the show.
+    await card("turn", port="2", on=False)
+    await hardware.async_refresh()
+    await card("test", ports=["2"], **look)
+    assert fpp.ports[0]["enabled"]
+    assert card.store.off(card.entry) == ["Port 2"]
+    # Someone else stops it and starts another one.
+    await refresh()
+    fpp.test = None
+    await refresh()
+    assert shown() == (False, None)
+    fpp.test = [1000, "RGB Chase", "*", "x"]
+    await refresh()
+    assert shown() == (True, None)
+    assert not (await card("test", ports=["99"], **look))["success"]
+
+
+async def test_check_mentions_it(hass: HomeAssistant, fpp: FakeFpp, card) -> None:
+    """Nobody should wonder during the show why something is dark."""
+    fpp.restart_flag = 0
+    await card("turn", port="2", prop=1, on=False)
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.fpp_check_show_now"}, blocking=True
+    )
+    check = hass.states.get("sensor.fpp_show_check")
+    assert "Turned off on FPP: Wreath" in check.attributes["notes"]

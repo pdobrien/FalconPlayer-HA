@@ -3226,56 +3226,87 @@ class FppCardEditor extends HTMLElement {
 
 const PORTS_STYLE = `
   :host { display: block; }
-  ha-card { display: block; box-sizing: border-box; padding: 16px; container-type: inline-size;
-    color: var(--primary-text-color); font-size: 14px; line-height: 1.4; }
+  ha-card { display: block; box-sizing: border-box; padding: 16px; color: var(--primary-text-color);
+    font-size: 14px; line-height: 1.4; }
   header { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 8px; }
   header > div { flex: 1 1 200px; }
   h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
   p { margin: 0; color: var(--secondary-text-color); }
   .find { display: flex; flex: 1 1 280px; gap: 8px; max-width: 460px; }
-  input, button { box-sizing: border-box; min-height: 44px; border-radius: 12px; font: inherit;
+  input, button, select { box-sizing: border-box; min-height: 44px; border-radius: 12px; font: inherit;
     color: var(--primary-text-color); }
-  input { flex: 1; min-width: 0; padding: 0 12px; border: 1px solid var(--divider-color); font-size: 16px;
-    background: var(--card-background-color, #fff); }
+  input[type="search"] { flex: 1; min-width: 0; padding: 0 12px; border: 1px solid var(--divider-color);
+    font-size: 16px; background: var(--card-background-color, #fff); }
   input::placeholder { color: var(--secondary-text-color); opacity: 1; }
   button { flex: none; padding: 0 14px; border: 0; font-weight: 500; cursor: pointer;
     background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
   button:hover { background: color-mix(in srgb, var(--primary-text-color) 14%, transparent); }
-  button:disabled { opacity: .4; cursor: default; }
-  :is(button, input, summary):focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px;
-    border-radius: 8px; }
-  .tree { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  button:disabled { opacity: .35; cursor: default; }
+  :is(button, input, select, summary):focus-visible { outline: 2px solid var(--primary-color);
+    outline-offset: 2px; border-radius: 8px; }
+  .tree { display: grid; grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
     gap: 8px 36px; align-items: start; }
+  .column { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .controller > .inside { columns: var(--span, 1); column-gap: 36px; }
   ul { list-style: none; margin: 0; padding: 0; }
-  summary { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 0 10px; align-items: center;
-    min-height: 40px; cursor: pointer; list-style: none; font-weight: 500; }
+  summary, .line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 0 8px; align-items: center; }
+  summary { grid-template-columns: 12px minmax(0, 1fr) auto auto auto; min-height: 40px; cursor: pointer;
+    list-style: none; font-weight: 500; }
   summary::-webkit-details-marker { display: none; }
   summary::before { content: ""; width: 7px; height: 7px; margin-left: 1px; border: solid var(--secondary-text-color);
     border-width: 0 2px 2px 0; transform: rotate(-45deg); }
   details[open] > summary::before { transform: rotate(45deg); margin-top: -4px; }
-  summary small { display: inline-block; margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--secondary-text-color); }
+  summary small { display: inline-block; margin-left: 8px; font-size: 13px; font-weight: 400;
+    color: var(--secondary-text-color); }
   .controller > summary { min-height: 48px; font-size: 17px; font-weight: 600;
     border-bottom: 1px solid var(--divider-color); }
-  .controller > p { padding: 8px 0 4px 22px; }
-  .controller > ul, .group > ul { padding: 4px 0 8px 22px; }
-  .group > ul { padding-top: 0; }
-  .controller > .group { margin-left: 22px; }
-  .pixels { font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; text-align: right; }
+  .controller > p { padding: 8px 0 4px; }
+  .group > summary { break-inside: avoid; break-after: avoid; }
+  .controller .ports { padding: 4px 0 8px; }
+  .pixels, .amps { font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; text-align: right;
+    white-space: nowrap; }
   .controller > summary .pixels { font-weight: 600; }
-  .port { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto; gap: 0 10px; padding: 5px 0; }
-  .port small { display: block; font-size: 13px; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+  .amps { color: var(--secondary-text-color); }
+  .amps.some { color: var(--primary-text-color); font-weight: 500; }
+  .amps.bad { color: var(--error-color, #e5383b); font-weight: 500; }
+  .port { break-inside: avoid; padding: 4px 0; }
+  .port > .line .pixels { min-width: 38px; }
+  .port > .line > :first-child { font-weight: 500; }
+  .port small { font-size: 13px; font-weight: 400; color: var(--secondary-text-color); overflow-wrap: anywhere; }
   .prop { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; overflow-wrap: anywhere; }
   .prop > * { min-width: 0; }
-  .count { color: var(--secondary-text-color); }
-  .props { grid-column: 2 / -1; }
-  .props li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px;
-    padding: 2px 0 2px 18px; }
-  .props li::before { content: ""; position: absolute; left: 4px; top: 0; width: 8px; height: 12px;
+  .props li { position: relative; padding: 1px 0 1px 18px; }
+  .props li::before { content: ""; position: absolute; left: 4px; top: 0; width: 8px; height: 50%;
     border: solid color-mix(in srgb, var(--secondary-text-color) 60%, transparent); border-width: 0 0 1px 1px; }
   .props li:not(:last-child)::before { border-left-color: transparent; }
   .props li:not(:last-child)::after { content: ""; position: absolute; left: 4px; top: 0; bottom: 0;
     border-left: 1px solid color-mix(in srgb, var(--secondary-text-color) 60%, transparent); }
-  .props .pixels { color: var(--secondary-text-color); }
+  .props .line { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .props .pixels { color: var(--secondary-text-color); min-width: 38px; }
+  .buttons { display: flex; }
+  .buttons button { display: grid; place-items: center; width: 36px; min-height: 36px; padding: 0; background: none;
+    border-radius: 10px; --mdc-icon-size: 20px; color: var(--secondary-text-color); }
+  .buttons button:hover { background: color-mix(in srgb, var(--primary-text-color) 10%, transparent); }
+  .buttons button.testing { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .buttons button.off { background: color-mix(in srgb, var(--warning-color, #f5a623) 26%, transparent);
+    color: var(--primary-text-color); }
+  .buttons i { width: 36px; }
+  .line.off > :first-child > span:first-child { text-decoration: line-through; color: var(--secondary-text-color); }
+  .bar { position: sticky; bottom: 8px; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center;
+    margin-top: 12px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--divider-color);
+    background: var(--card-background-color, #fff); box-shadow: 0 2px 10px rgb(0 0 0 / .16); }
+  .bar p { flex: 3 1 200px; color: var(--primary-text-color); }
+  .bar p:empty { display: none; }
+  .bar .walk { display: flex; flex: 1 0 auto; gap: 8px; }
+  .bar .walk button:last-child { flex: 1; }
+  .bar .walk button:last-child { padding: 0 18px; background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .bar .walk button ha-icon { display: block; }
+  .bar .look { display: flex; flex: 1 1 260px; min-width: 0; gap: 12px; align-items: center; max-width: 420px; }
+  .bar select { flex: 1 1 130px; min-width: 0; padding: 0 8px; border: 1px solid var(--divider-color); font-size: 15px;
+    background: var(--card-background-color, #fff); }
+  .bar label { display: flex; flex: 1 1 130px; gap: 8px; align-items: center; min-width: 0; color: var(--secondary-text-color);
+    font-variant-numeric: tabular-nums; }
+  .bar input { flex: 1; width: 0; min-width: 0; min-height: 32px; margin: 0; accent-color: var(--primary-color); }
   mark { background: color-mix(in srgb, var(--primary-color) 28%, transparent); color: inherit; border-radius: 3px; }
   [hidden] { display: none !important; }
 `;
@@ -3307,6 +3338,25 @@ function findWholes(controllers) {
   return wholes;
 }
 
+/** "Mega tree, string 3" instead of what xLights calls it. */
+function sayProp(name) {
+  const string = stringOf(name);
+  return string ? `${string.whole}, string ${string.number}` : name || "No name";
+}
+
+const PORTS_COLUMN = 330;
+const PORTS_GAP = 36;
+const TEST_PATTERNS = {
+  rgb_chase: "Red, green, blue chase",
+  rgb_white_chase: "Red, green, blue, white chase",
+  rgb_cycle: "Red, green, blue cycle",
+  rgb_white_cycle: "Red, green, blue, white cycle",
+  white: "White",
+  red: "Red",
+  green: "Green",
+  blue: "Blue",
+};
+
 /** What is plugged in where: controllers, their ports and receivers, and the props. */
 class FppPortsCard extends HTMLElement {
   static getStubConfig() {
@@ -3321,11 +3371,9 @@ class FppPortsCard extends HTMLElement {
   setConfig(config) {
     this._config = config;
     this._memory = `fpp-ports-card/${list(config.controllers).join(",")}`;
-    try {
-      this._closed = new Set(JSON.parse(localStorage.getItem(this._memory)) ?? []);
-    } catch {
-      this._closed = new Set();
-    }
+    const { closed, look } = this._recall();
+    this._closed = new Set(closed);
+    this._look = { pattern: "rgb_chase", brightness: 50, ...look };
     if (!this._tree) this._build();
     this._show();
   }
@@ -3335,22 +3383,38 @@ class FppPortsCard extends HTMLElement {
   }
 
   getGridOptions() {
-    return { columns: "full", min_columns: 6, rows: "auto" };
+    // All of the section, however wide. People can choose less.
+    return { columns: "full", min_columns: 3, rows: "auto" };
   }
 
   set hass(hass) {
     const old = this._hass;
     this._hass = hass;
     this._follow();
+    if (!old || old.entities !== hass.entities || old.devices !== hass.devices) {
+      this._devices = new Map(findControllers(hass).map((device) => [device.id, device]));
+      this._watched = [...this._devices.values()].flatMap(({ ids, ports }) => [
+        ids["media_player.player"],
+        ids["binary_sensor.port_fuses"],
+        ...ports,
+      ]);
+    }
     // Names of controllers, and how numbers are written
     if (old && (old.devices !== hass.devices || old.locale !== hass.locale)) this._show();
+    else if (!old || this._watched.some((id) => old.states[id] !== hass.states[id])) this._live();
   }
 
   connectedCallback() {
     this._follow();
+    this._observer ??= new ResizeObserver(([{ contentRect }]) => {
+      this._width = contentRect.width;
+      this._arrange();
+    });
+    if (this._tree) this._observer.observe(this._tree);
   }
 
   disconnectedCallback() {
+    this._observer?.disconnect();
     this._stop?.then((stop) => stop()).catch(() => undefined);
     this._stop = undefined;
   }
@@ -3361,8 +3425,12 @@ class FppPortsCard extends HTMLElement {
       (controllers) => {
         if (stop !== this._stop) return;
         this._error = undefined;
+        // Turning off and testing happen often. That needs no new tree.
+        const key = JSON.stringify(controllers.map((item) => ({ ...item, off: 0, test: 0, testing: 0 })));
         this._controllers = controllers;
-        this._show();
+        if (key !== this._built) this._show();
+        else this._live();
+        this._built = key;
       },
       { type: `${PLATFORM}/wiring` },
     ));
@@ -3388,6 +3456,41 @@ class FppPortsCard extends HTMLElement {
     this._all = el("button", { type: "button", onclick: () => this._toggleAll() });
     this._note = el("p", { role: "status" });
     this._tree = el("div", { className: "tree" });
+    const walk = (step, label, mdi) =>
+      el(
+        "button",
+        { type: "button", title: label, "aria-label": label, onclick: () => this._walk(step) },
+        el("ha-icon", { icon: mdi }),
+      );
+    this._doing = el("p", { role: "status" });
+    this._steps = [walk(-1, "Test the one before", "mdi:chevron-left"), walk(1, "Test the next one", "mdi:chevron-right")];
+    this._pattern = el(
+      "select",
+      { "aria-label": "Test pattern", onchange: () => this._restyle({ pattern: this._pattern.value }) },
+      ...Object.entries(TEST_PATTERNS).map(([value, label]) => el("option", { value }, label)),
+    );
+    this._percent = el("output");
+    this._brightness = el("input", {
+      type: "range",
+      min: 5,
+      max: 100,
+      step: 5,
+      "aria-label": "Test brightness",
+      oninput: () => setText(this._percent, `${this._brightness.value}%`),
+      onchange: () => this._restyle({ brightness: Number(this._brightness.value) }),
+    });
+    this._bar = el(
+      "div",
+      { className: "bar", hidden: true },
+      this._doing,
+      el("div", { className: "look" }, this._pattern, el("label", {}, this._brightness, this._percent)),
+      (this._walkBox = el(
+        "div",
+        { className: "walk" },
+        ...this._steps,
+        el("button", { type: "button", onclick: () => this._send("stop") }, "Stop test"),
+      )),
+    );
     this.attachShadow({ mode: "open" }).append(
       el("style", {}, PORTS_STYLE),
       el(
@@ -3401,8 +3504,10 @@ class FppPortsCard extends HTMLElement {
         ),
         this._note,
         this._tree,
+        this._bar,
       ),
     );
+    if (this.isConnected) this._observer?.observe(this._tree);
   }
 
   _number(value) {
@@ -3429,47 +3534,86 @@ class FppPortsCard extends HTMLElement {
     if (!this._config || !this._tree) return;
     setText(this._title, this._config.name || "Ports and props");
     const controllers = this._chosen();
-    const groups = controllers.flatMap((controller) => controller.groups ?? []);
-    const ports = groups.flatMap((group) => group.ports);
+    const ports = controllers.flatMap(({ groups }) => groups ?? []).flatMap((group) => group.ports);
     // Strings can be on several controllers, also on ones that this card leaves out.
     this._wholes = findWholes(this._controllers ?? []);
     const strings = ports.flatMap(({ props }) => props).map(({ name }) => stringOf(name)?.whole);
     const props = strings.filter((whole) => !whole).length + new Set(strings.filter(Boolean)).size;
     const count = (number, one, many) => `${this._number(number)} ${number === 1 ? one : many}`;
-    setText(
-      this._totals,
-      ports.length
-        ? [
-            count(controllers.length, "controller", "controllers"),
-            count(ports.length, "port", "ports"),
-            count(props, "prop", "props"),
-            this._pixels(sum(ports, portPixels)),
-          ].join(", ")
-        : "",
-    );
+    this._counts = ports.length
+      ? [
+          count(controllers.length, "controller", "controllers"),
+          count(ports.length, "port", "ports"),
+          count(props, "prop", "props"),
+          this._pixels(sum(ports, portPixels)),
+        ].join(", ")
+      : "";
     setHidden(this._find, !ports.length);
 
     const words = this._search.value.trim().toLowerCase();
-    const shown = controllers
-      .map((controller) => this._controller(controller, words))
-      .filter(Boolean);
-    this._tree.replaceChildren(...shown);
+    this._lines = []; // What changes while you look at it
+    this._shown = controllers.map((controller) => this._controller(controller, words)).filter(Boolean);
+    this._arrange(true);
     let note = this._error ?? "";
     if (!note && this._controllers && !controllers.length) note = "No FPP controllers found.";
-    if (!note && words && !shown.length) note = `Nothing is called “${this._search.value.trim()}”.`;
+    if (!note && words && !this._shown.length) note = `Nothing is called “${this._search.value.trim()}”.`;
     setText(this._note, note);
     setHidden(this._note, !note);
     this._all.disabled = Boolean(words);
     setText(this._all, this._anyOpen() ? "Close all" : "Open all");
+    this._live();
+  }
+
+  /**
+   * As many columns as there is room for. With more columns than controllers,
+   * the longest ones get several. With fewer, they go below each other.
+   */
+  _arrange(changed = false) {
+    const shown = this._shown ?? [];
+    const width = this._width ?? this._tree.clientWidth;
+    const room = Math.max(1, Math.floor((width + PORTS_GAP) / (PORTS_COLUMN + PORTS_GAP)));
+    const rows = shown.map((branch) => (branch.open ? branch.querySelectorAll("li, .group[open] > summary").length : 0));
+    let columns = room;
+    const spans = shown.map(() => 1);
+    if (room >= shown.length) {
+      columns = shown.length;
+      while (columns < room) {
+        const heights = rows.map((count, index) => count / spans[index]);
+        const longest = heights.indexOf(Math.max(...heights));
+        if (!(heights[longest] > 12)) break;
+        spans[longest] += 1;
+        columns += 1;
+      }
+    }
+    const key = JSON.stringify([columns, spans, rows]);
+    if (!changed && key === this._arrangement) return;
+    this._arrangement = key;
+    const focused = this.shadowRoot.activeElement;
+    this._tree.style.setProperty("--columns", Math.max(columns, 1));
+    shown.forEach((branch, index) => {
+      branch.style.setProperty("--span", spans[index]);
+      branch.style.gridColumn = columns < shown.length ? "" : `span ${spans[index]}`;
+    });
+    if (columns >= shown.length) {
+      this._tree.replaceChildren(...shown);
+    } else {
+      const places = spread(rows.map((count) => count * 30 + 60), columns);
+      this._tree.replaceChildren(
+        ...Array.from({ length: columns }, (_, column) =>
+          el("div", { className: "column" }, ...shown.filter((_branch, index) => places[index] === column)),
+        ),
+      );
+    }
+    if (focused !== this.shadowRoot.activeElement) focused?.focus({ preventScroll: true });
   }
 
   _controller(controller, words) {
-    const { device_id: id, groups, online } = controller;
+    const { entry_id: id, groups, online } = controller;
     const total = sum(groups ?? [], groupPixels);
     const found = (groups ?? [])
       .map((group) => ({
         group,
-        ports: group.ports.map((port) => this._port(port, words)).filter(Boolean),
+        ports: group.ports.map((port) => this._port(controller, port, words)).filter(Boolean),
       }))
       .filter(({ ports }) => ports.length);
     if (words && !found.length) return undefined;
@@ -3486,18 +3630,29 @@ class FppPortsCard extends HTMLElement {
       words,
       [controller.name, controller.board],
       groups?.length ? this._pixels(total) : "",
+      groups?.length && { controller, ports: [], inside: groups.flatMap(({ ports }) => ports), name: controller.name },
       note ? el("p", {}, note) : "",
-      ...found.map(({ group, ports }) =>
-        plain
-          ? el("ul", {}, ...ports)
-          : this._branch(
-              "group",
-              `${id}/${group.first ?? group.title ?? ""}/${group.receiver ?? ""}`,
-              words,
-              this._groupName(group),
-              this._pixels(groupPixels(group)),
-              el("ul", {}, ...ports),
-            ),
+      el(
+        "div",
+        { className: "inside" },
+        ...found.map(({ group, ports }) =>
+          plain
+            ? el("ul", { className: "ports" }, ...ports)
+            : this._branch(
+                "group",
+                `${id}/${group.first ?? group.title ?? ""}/${group.receiver ?? ""}`,
+                words,
+                this._groupName(group),
+                this._pixels(groupPixels(group)),
+                {
+                  controller,
+                  ports: group.ports.map(({ name }) => name),
+                  inside: group.ports,
+                  name: `${this._groupName(group)[0]} of ${controller.name}`,
+                },
+                el("ul", { className: "ports" }, ...ports),
+              ),
+        ),
       ),
     );
   }
@@ -3509,7 +3664,9 @@ class FppPortsCard extends HTMLElement {
   }
 
   /** Something that opens and closes. While searching, all is open. */
-  _branch(kind, key, words, [name, more], pixels, ...children) {
+  _branch(kind, key, words, [name, more], pixels, target, ...children) {
+    const amps = el("span", { className: "amps" });
+    const buttons = target ? this._buttons({ kind, amps, ...target }) : "";
     const branch = el(
       "details",
       { className: kind, open: Boolean(words) || !this._closed.has(key) },
@@ -3517,7 +3674,9 @@ class FppPortsCard extends HTMLElement {
         "summary",
         {},
         el("span", {}, name, more ? el("small", {}, more) : ""),
+        amps,
         el("span", { className: "pixels" }, pixels),
+        buttons,
       ),
       ...children,
     );
@@ -3528,23 +3687,28 @@ class FppPortsCard extends HTMLElement {
       if (branch.open) this._closed.delete(key);
       else this._closed.add(key);
       this._remember();
+      setText(this._all, this._anyOpen() ? "Close all" : "Open all");
+      this._arrange();
     });
     return branch;
   }
 
-  _port({ name, label, props }, words) {
+  _port(controller, port, words) {
+    const { name, label, props } = port;
     const title = `Port ${name}`;
     // "45", "port 45" and "45a" find the port, anything else its props.
     const wanted = words.replace(/^port\s*/, "");
     const names = [name, name.replace(/[A-F]$/, ""), label ?? ""].map((text) => text.toLowerCase());
     const whole = !words || (wanted && names.includes(wanted));
-    const shown = whole ? props : props.filter((prop) => prop.name?.toLowerCase().includes(words));
+    const shown = props
+      .map((prop, index) => ({ ...prop, index }))
+      .filter((prop) => whole || prop.name?.toLowerCase().includes(words));
     if (!shown.length) return undefined;
     const text = (prop) => {
       const string = stringOf(prop.name);
       const all = string && this._wholes.get(string.whole);
-      const name = (all ? string.whole : prop.name) || "No name";
-      const parts = [el("span", {}, ...marked(name, whole ? "" : words))];
+      const called = (all ? string.whole : prop.name) || "No name";
+      const parts = [el("span", {}, ...marked(called, whole ? "" : words))];
       if (all?.strings > 1) {
         let more = `string ${string.number} of ${all.strings}`;
         if (string.number === all.first) more += `, ${this._pixels(all.pixels)} in all`;
@@ -3553,39 +3717,278 @@ class FppPortsCard extends HTMLElement {
       return el("span", { className: "prop" }, ...parts);
     };
     const pixels = (value) => el("span", { className: "pixels" }, this._number(value));
-    const port = el("div", {}, title, label ? el("small", {}, label) : "");
-    const total = pixels(portPixels({ props }));
-    if (props.length === 1) return el("li", { className: "port" }, port, text(props[0]), total);
+    const line = (what, first, ...rest) => {
+      const node = el("div", { className: "line" }, first, ...rest);
+      node.append(this._buttons({ controller, ports: [name], inside: [port], line: node, ...what }));
+      return node;
+    };
+    const amps = el("span", { className: "amps" });
     return el(
       "li",
       { className: "port" },
-      port,
-      el("span", { className: "count" }, `${props.length} props`),
-      total,
+      line(
+        { kind: "port", amps, name: `${title} of ${controller.name}` },
+        el("span", {}, el("span", {}, title), label ? el("small", {}, ` ${label}`) : ""),
+        amps,
+        pixels(portPixels(port)),
+      ),
       el(
         "ul",
         { className: "props" },
-        ...shown.map((prop) => el("li", {}, text(prop), pixels(prop.pixels))),
+        ...shown.map((prop) =>
+          el(
+            "li",
+            {},
+            line({ kind: "prop", prop: prop.index, name: sayProp(prop.name) }, text(prop), pixels(prop.pixels)),
+          ),
+        ),
       ),
     );
   }
 
+  // Testing and turning off
+
+  /** The buttons at the end of a line. Without them, the card is only a map. */
+  _buttons(line) {
+    this._lines.push(line);
+    if (this._config.controls === false) return "";
+    const button = (onclick) =>
+      el(
+        "button",
+        {
+          type: "button",
+          onclick: (event) => {
+            event.preventDefault(); // It can be on a title that opens and closes.
+            onclick();
+          },
+        },
+        el("ha-icon"),
+      );
+    line.test = button(() => this._test(line));
+    if (line.kind === "port" || line.kind === "prop") line.power = button(() => this._turn(line));
+    return el("span", { className: "buttons" }, line.test, line.power ?? el("i"));
+  }
+
+  _state(controller, name) {
+    return this._hass?.states[this._devices?.get(controller.device_id)?.ids[name]];
+  }
+
+  /** What the board measures on its ports, by their names. */
+  _measured(controller) {
+    const amps = new Map();
+    for (const id of this._devices?.get(controller.device_id)?.ports ?? []) {
+      const state = this._hass.states[id];
+      if (!id.startsWith("sensor.") || missing(state)) continue;
+      const parts = state.attributes.unit_of_measurement === "mA" ? 1000 : 1;
+      amps.set(state.attributes.port, Number(state.state) / parts);
+    }
+    const tripped = this._state(controller, "binary_sensor.port_fuses")?.attributes.tripped_ports ?? [];
+    // With one smart receiver, FPP names its ports without the letter.
+    const names = ({ name }) => [`Port ${name}`, `Port ${name.replace(/A$/, "")}`];
+    return {
+      amps: (port) => names(port).map((name) => amps.get(name)).find(Number.isFinite),
+      tripped: (port) => names(port).some((name) => tripped.includes(name)),
+    };
+  }
+
+  /** Bring everything up to date that is not about the setup. */
+  _live() {
+    if (!this._lines || !this._hass) return;
+    const now = new Map((this._controllers ?? []).map((item) => [item.entry_id, item]));
+    const measured = new Map();
+    let off = 0;
+    for (const line of this._lines) {
+      const controller = now.get(line.controller.entry_id);
+      if (!controller) continue;
+      const { online, test, testing } = controller;
+      if (!measured.has(controller)) measured.set(controller, this._measured(controller));
+      const ports = measured.get(controller);
+      line.now = controller;
+
+      const dark = (port, index) => controller.off.some(([name, at]) => name === port && at === index);
+      const { kind, inside } = line;
+      line.off =
+        kind === "prop"
+          ? dark(line.ports[0], line.prop)
+          : kind === "port" && inside[0].props.every((_prop, index) => dark(inside[0].name, index));
+      if (kind === "prop" && line.off) off += 1;
+      line.line?.classList.toggle("off", line.off);
+
+      line.tripped = kind === "port" && ports.tripped(inside[0]);
+      if (line.amps) {
+        const known = inside.map(ports.amps).filter(Number.isFinite);
+        const total = sum(known, (value) => value);
+        setText(line.amps, line.tripped ? "Fuse tripped" : known.length && online ? this._ampere(total) : "");
+        line.amps.classList.toggle("bad", line.tripped);
+        line.amps.classList.toggle("some", total >= 0.005);
+      }
+
+      if (!line.test) continue;
+      line.on =
+        testing &&
+        (test
+          ? (test.prop ?? null) === (line.prop ?? null) && test.ports.join() === line.ports.join()
+          : kind === "controller");
+      const busy = this._busy === line;
+      this._dress(line.test, {
+        icon: line.on ? "mdi:lightbulb-on" : "mdi:lightbulb-outline",
+        label: line.on ? `Stop testing ${line.name}` : `Test ${line.name}`,
+        disabled: !online || busy,
+        testing: line.on,
+      });
+      if (line.power) {
+        this._dress(line.power, {
+          icon: "mdi:power",
+          label: line.tripped
+            ? `Reset the fuse of ${line.name}`
+            : `Turn ${line.name} ${line.off ? "on" : "off"}`,
+          disabled: !online || busy,
+          off: line.off || line.tripped,
+        });
+        line.power.setAttribute("aria-pressed", String(!line.off));
+      }
+    }
+    setText(this._totals, this._counts + (off ? `. ${this._number(off)} turned off` : ""));
+    this._updateBar();
+  }
+
+  _dress(button, { icon, label, disabled, testing = false, off = false }) {
+    const picture = button.firstChild;
+    if (picture.getAttribute("icon") !== icon) picture.setAttribute("icon", icon);
+    if (button.title !== label) {
+      button.title = label;
+      button.setAttribute("aria-label", label);
+    }
+    button.disabled = disabled;
+    button.classList.toggle("testing", testing);
+    button.classList.toggle("off", off);
+  }
+
+  _ampere(value) {
+    const digits = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+    return `${value.toLocaleString(this._hass.locale?.language, digits)}\u00a0A`;
+  }
+
+  /** What is tested now, and how it looks. */
+  _updateBar() {
+    const on = this._lines.filter((line) => line.on);
+    const elsewhere = !on.length && this._chosen().find(({ testing }) => testing);
+    this._tested = on[0];
+    let text = this._message ?? "";
+    if (!text && on.length) text = `Testing ${on.map(({ name }) => name).join(" and ")}`;
+    if (!text && elsewhere) text = `Testing lights of ${elsewhere.name}`;
+    setText(this._doing, text);
+    setHidden(this._bar, !text);
+    const running = on.length > 0 || Boolean(elsewhere);
+    setHidden(this._walkBox, !running);
+    for (const step of this._steps) step.disabled = !on.length || Boolean(this._busy);
+    this._pattern.value = this._look.pattern;
+    if (this.shadowRoot.activeElement !== this._brightness) this._brightness.value = this._look.brightness;
+    setText(this._percent, `${this._brightness.value}%`);
+  }
+
+  _say(message, seconds = 6) {
+    this._message = message;
+    clearTimeout(this._quiet);
+    this._quiet = setTimeout(() => {
+      this._message = undefined;
+      this._sure = undefined;
+      this._updateBar();
+    }, seconds * 1000);
+    this._updateBar();
+  }
+
+  async _send(kind, line, data = {}) {
+    this._busy = line;
+    this._message = undefined;
+    this._live();
+    try {
+      await this._hass.callWS({ type: `${PLATFORM}/wiring/${kind}`, ...data });
+    } catch (error) {
+      this._say(error?.message || "The controller did not answer.", 10);
+    }
+    this._busy = undefined;
+    this._live();
+  }
+
+  _test(line) {
+    if (line.on) return this._send("stop");
+    // Visitors would see it.
+    const playing = [...(this._devices?.values() ?? [])].some(({ ids }) =>
+      ["playing", "paused"].includes(this._hass.states[ids["media_player.player"]]?.state),
+    );
+    if (playing && !this._tested && this._sure !== line) {
+      this._say("A show is running, and visitors would see the test. Press again to test anyway.");
+      this._sure = line;
+      return undefined;
+    }
+    this._sure = undefined;
+    return this._start(line);
+  }
+
+  _start(line) {
+    return this._send("test", line, {
+      entry_id: line.controller.entry_id,
+      ports: line.ports,
+      prop: line.prop ?? null,
+      ...this._look,
+    });
+  }
+
+  /** Test the next one of the same kind that is shown. */
+  _walk(step) {
+    const line = this._tested;
+    if (!line) return;
+    const same = this._lines.filter(({ kind, now }) => kind === line.kind && now?.online);
+    const next = same[(same.indexOf(line) + step + same.length) % same.length];
+    next.test.scrollIntoView({ block: "center", behavior: "smooth" });
+    this._start(next);
+  }
+
+  /** Another pattern or brightness, also for the test that runs. */
+  _restyle(look) {
+    Object.assign(this._look, look);
+    this._remember();
+    if (this._tested) this._start(this._tested);
+    else this._updateBar();
+  }
+
+  _turn(line) {
+    const { controller, ports, prop, off, tripped } = line;
+    return this._send("turn", line, {
+      entry_id: controller.entry_id,
+      port: ports[0],
+      prop: prop ?? null,
+      on: Boolean(off || tripped),
+    });
+  }
+
+  // What this browser remembers
+
   _anyOpen() {
-    return [...this._tree.children].some((branch) => branch.open);
+    return this._shown.some((branch) => branch.open);
   }
 
   /** Close the controllers, or open everything. */
   _toggleAll() {
-    const keys = [...this._tree.children].map((branch) => branch.dataset.key);
+    const keys = this._shown.map((branch) => branch.dataset.key);
     this._closed = this._anyOpen() ? new Set([...this._closed, ...keys]) : new Set();
     this._remember();
     this._show();
   }
 
-  _remember() {
-    setText(this._all, this._anyOpen() ? "Close all" : "Open all");
+  _recall() {
     try {
-      localStorage.setItem(this._memory, JSON.stringify([...this._closed]));
+      const known = JSON.parse(localStorage.getItem(this._memory));
+      return Array.isArray(known) ? { closed: known } : (known ?? {});
+    } catch {
+      return {};
+    }
+  }
+
+  _remember() {
+    try {
+      localStorage.setItem(this._memory, JSON.stringify({ closed: [...this._closed], look: this._look }));
     } catch {
       // Private windows can refuse. Then it is only for now.
     }
@@ -3623,14 +4026,16 @@ class FppPortsCardEditor extends HTMLElement {
             name: "controllers",
             selector: { device: { multiple: true, filter: { integration: PLATFORM } } },
           },
+          { name: "controls", selector: { boolean: {} } },
         ],
-        computeLabel: ({ name }) => ({ name: "Name", controllers: "Controllers" })[name],
+        computeLabel: ({ name }) =>
+          ({ name: "Name", controllers: "Controllers", controls: "Buttons to test and turn off" })[name],
         computeHelper: ({ name }) => (name === "controllers" ? "Leave empty to show all of them" : undefined),
       });
       this._form.addEventListener("value-changed", (event) => {
         event.stopPropagation();
         const config = Object.fromEntries(
-          Object.entries(event.detail.value).filter(([, value]) => value?.length),
+          Object.entries(event.detail.value).filter(([, value]) => value?.length || value === false),
         );
         this._config = config;
         this.dispatchEvent(
@@ -3640,7 +4045,7 @@ class FppPortsCardEditor extends HTMLElement {
       this.append(this._form);
     }
     this._form.hass = this._hass;
-    this._form.data = this._config;
+    this._form.data = { controls: true, ...this._config };
   }
 }
 
@@ -3660,7 +4065,7 @@ if (!window.customCards.some((card) => card.type === "fpp-card")) {
   window.customCards.push({
     type: "fpp-ports-card",
     name: "Falcon Player ports",
-    description: "What is plugged in where: every controller, port, receiver and prop, with pixel counts",
+    description: "What is plugged in where, with pixels and current, and buttons to test each port and prop",
     preview: true,
     documentationURL: "https://github.com/pdobrien/FalconPlayer-HA#ports-card",
   });

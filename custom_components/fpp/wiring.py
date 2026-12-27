@@ -1,23 +1,59 @@
-"""Remembers what is plugged in where, because controllers are often off."""
+"""What is plugged in where: remembered, turned off, and tested."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import asyncio
+from collections import defaultdict
+from collections.abc import Callable, Iterator
+from datetime import datetime, timedelta
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
-from .const import DOMAIN
+from .api import FppError, FppLights, FppPort
+from .const import CMD_PORT, DOMAIN, LOGGER
 from .coordinator import FppConfigEntry
 
 SAVE_DELAY = 10
+# FPP forgets what is turned off when it restarts, so tell it again.
+REMIND_INTERVAL = timedelta(seconds=60)
+# FPP gives all ports power when it starts to send data, which happens when
+# something is kept dark. Only after that, the power of a port can be cut.
+OUTPUT_DELAY = 1
+
+type Range = tuple[int, int]
+
+
+def _ports(wiring: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    for group in wiring["groups"]:
+        yield from group["ports"]
+
+
+def _ranges(props: list[dict[str, Any]]) -> list[Range]:
+    return [(first, last) for prop in props for first, last in prop.get("ranges", [])]
+
+
+def _fuse(entry: FppConfigEntry, name: str) -> FppPort | None:
+    """Return the electronic fuse of a port, on boards that have them.
+
+    With one smart receiver, FPP names its ports without the letter.
+    """
+    ports = entry.runtime_data.hardware.data.ports
+    fuse = ports.get(f"Port {name}") or ports.get(f"Port {name.removesuffix('A')}")
+    return fuse if fuse and fuse.enabled is not None else None
 
 
 class WiringStore:
-    """The ports of all controllers, also over restarts."""
+    """The ports of all controllers, also over restarts.
+
+    Controllers are often off. What someone turned off stays off.
+    """
 
     def __init__(self, hass: HomeAssistant) -> None:
         """Initialize."""
@@ -26,6 +62,7 @@ class WiringStore:
         self._known: dict[str, dict[str, Any]] = {}
         self._online: set[str] = set()
         self._listeners: list[Callable[[], None]] = []
+        self._locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def async_load(self) -> None:
         """Read what is known."""
@@ -33,22 +70,77 @@ class WiringStore:
             if self._hass.config_entries.async_get_entry(entry_id):
                 self._known[entry_id] = wiring
 
+    # What is off: a list of port, position on the port, and name
+
+    def _props_off(self, entry: FppConfigEntry) -> list[dict[str, Any]]:
+        """Return the props that are off, with their channels."""
+        wiring = self._known.get(entry.entry_id)
+        if not wiring or not (off := wiring.get("off")):
+            return []
+        chosen = {(port, index) for port, index, _ in off}
+        return [
+            prop
+            for port in _ports(wiring)
+            for index, prop in enumerate(port["props"])
+            if (port["name"], index) in chosen
+        ]
+
+    def off(self, entry: FppConfigEntry) -> list[str]:
+        """Return the names of what is off."""
+        wiring = self._known.get(entry.entry_id)
+        if not wiring or not (off := wiring.get("off")):
+            return []
+        names: list[str] = []
+        for port in _ports(wiring):
+            found = [name for number, _, name in off if number == port["name"]]
+            if len(found) > 1 and len(found) == len(port["props"]):
+                names.append(f"Port {port['name']}")
+            else:
+                names += [name or f"Port {port['name']}" for name in found]
+        return names
+
+    @staticmethod
+    def _match_off(wiring: dict[str, Any], off: list[list[Any]]) -> list[list[Any]]:
+        """Find what was off in a new setup, by port and name."""
+        found: list[list[Any]] = []
+        for port in _ports(wiring):
+            wanted = [item for item in off if item[0] == port["name"]]
+            for index, prop in enumerate(port["props"]):
+                same = [item for item in wanted if item[2] == prop["name"]]
+                exact = [item for item in same if item[1] == index]
+                if match := (exact or same)[:1]:
+                    wanted.remove(match[0])
+                    found.append([port["name"], index, prop["name"]])
+        return found
+
+    # Keeping up with a controller
+
     @callback
     def async_follow(self, entry: FppConfigEntry) -> CALLBACK_TYPE:
         """Keep up with a controller for as long as it is loaded."""
         system = entry.runtime_data.system
+        status = entry.runtime_data.status
+        tester = entry.runtime_data.tester
         key = entry.entry_id
+        ready = testing = False
+        shown: Any = None
 
         @callback
         def update() -> None:
             found = system.data.wiring
             wiring = {"board": found.board, "groups": found.groups}
             online = system.last_update_success
-            if self._known.get(key) == wiring and online is (key in self._online):
+            old = self._known.get(key, {})
+            changed = any(old.get(name) != value for name, value in wiring.items())
+            if not changed and online is (key in self._online):
                 return
-            if self._known.get(key) != wiring:
+            if changed:
+                before = _ranges(self._props_off(entry))
+                wiring["off"] = self._match_off(wiring, old.get("off", []))
                 self._known[key] = wiring
                 self._save()
+                if before:
+                    remind(let_go=before)
             if online:
                 self._online.add(key)
             else:
@@ -56,15 +148,161 @@ class WiringStore:
             self._tell()
 
         @callback
+        def remind(now: datetime | None = None, let_go: list[Range] = []) -> None:  # noqa: B006
+            if ready and (let_go or self._props_off(entry)):
+                entry.async_create_background_task(
+                    self._hass,
+                    self._async_remind(entry, let_go),
+                    f"fpp dark {entry.title}",
+                )
+
+        @callback
+        def watch() -> None:
+            nonlocal ready, testing, shown
+            was_ready, ready = ready, status.answers and status.data.running
+            if ready and not was_ready:
+                remind()
+            if testing and not status.data.testing:
+                tester.wired = None  # Someone may have stopped it in FPP.
+            testing = status.data.testing
+            if (now := (testing, tester.wired)) != shown:
+                shown = now
+                self._tell()
+
+        @callback
         def stop() -> None:
-            remove()
+            for remove in removers:
+                remove()
             if key in self._online:
                 self._online.remove(key)
                 self._tell()
 
-        remove = system.async_add_listener(update)
+        removers = [
+            system.async_add_listener(update),
+            status.async_add_listener(watch),
+            async_track_time_interval(self._hass, remind, REMIND_INTERVAL),
+        ]
+        watch()
         update()
         return stop
+
+    async def _async_remind(self, entry: FppConfigEntry, let_go: list[Range]) -> None:
+        """Tell FPP again what to keep dark, and what no longer."""
+        async with self._locks[entry.entry_id]:
+            dark = _ranges(self._props_off(entry))
+            client = entry.runtime_data.client
+            try:
+                if old := [item for item in let_go if item not in dark]:
+                    await client.set_dark(old, False)
+                if dark:
+                    await client.set_dark(dark, True)
+            except FppError as err:
+                LOGGER.debug("Could not keep lights of %s dark: %s", entry.title, err)
+
+    # What people do on the card
+
+    def _find(
+        self, entry: FppConfigEntry, name: str, index: int | None
+    ) -> tuple[dict[str, Any], list[int]]:
+        """Return a port, and the positions of one or all of its props."""
+        for port in _ports(self._known.get(entry.entry_id, {"groups": []})):
+            if port["name"] == name:
+                every = list(range(len(port["props"])))
+                if index is None:
+                    return port, every
+                if index in every:
+                    return port, [index]
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="unknown_port",
+            translation_placeholders={"name": name},
+        )
+
+    def _is_dark(self, entry: FppConfigEntry, port: dict[str, Any]) -> bool:
+        """Return whether all of a port is off."""
+        off = self._known[entry.entry_id].get("off", [])
+        return sum(item[0] == port["name"] for item in off) == len(port["props"])
+
+    async def async_turn(
+        self, entry: FppConfigEntry, name: str, index: int | None, on: bool
+    ) -> None:
+        """Turn a port or one of its props off, also for the show, or on again."""
+        data = entry.runtime_data
+        async with self._locks[entry.entry_id]:
+            port, chosen = self._find(entry, name, index)
+            was_dark = self._is_dark(entry, port)
+            ranges = _ranges([port["props"][i] for i in chosen])
+            if ranges:
+                await data.status.async_set_dark(ranges, not on)
+            wiring = self._known[entry.entry_id]
+            off = [
+                item
+                for item in wiring.get("off", [])
+                if item[0] != name or item[1] not in chosen
+            ]
+            if not on:
+                off += [[name, i, port["props"][i]["name"]] for i in chosen]
+            wiring["off"] = off
+            self._save()
+            self._tell()
+
+            # Boards with electronic fuses can also cut the power.
+            if not (fuse := _fuse(entry, name)):
+                return
+            if (on and (index is None or was_dark)) or (not on and index is None):
+                if not on:
+                    await asyncio.sleep(OUTPUT_DELAY)
+                await data.status.async_command(CMD_PORT, fuse.name, on)
+                await data.hardware.async_request_refresh()
+
+    async def async_test(
+        self,
+        entry: FppConfigEntry,
+        names: list[str],
+        index: int | None,
+        pattern: str,
+        brightness: int,
+    ) -> None:
+        """Test ports, one prop, or everything. It also lights what is off."""
+        data = entry.runtime_data
+        lights: list[FppLights] = []
+        for name in names:
+            port, chosen = self._find(entry, name, index)
+            lights += [
+                FppLights(name, tuple(ranges), prop["channels"])
+                for prop in (port["props"][i] for i in chosen)
+                if (ranges := _ranges([prop]))
+            ]
+            fuse = _fuse(entry, name)
+            if fuse and not fuse.enabled and self._is_dark(entry, port):
+                await data.status.async_command(CMD_PORT, fuse.name, True)
+        if names and not lights:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_port",
+                translation_placeholders={"name": names[0]},
+            )
+        await self.async_stop_tests(entry)
+        await data.tester.async_start_lights(
+            lights or None,
+            pattern,
+            brightness,
+            wired={"ports": names, "prop": index},
+        )
+        # From one test to the next, the status stays the same.
+        self._tell()
+
+    async def async_stop_tests(self, but: FppConfigEntry | None = None) -> None:
+        """Stop the tests. When another one starts, only those of the card."""
+        entries: list[FppConfigEntry] = self._hass.config_entries.async_entries(DOMAIN)
+        for entry in entries:
+            if entry is but or entry.state is not ConfigEntryState.LOADED:
+                continue
+            data = entry.runtime_data
+            if data.tester.wired or (but is None and data.status.data.testing):
+                await data.tester.async_stop()
+
+    # For the dashboard card
 
     @callback
     def async_describe(self, entry: FppConfigEntry) -> dict[str, Any]:
@@ -72,15 +310,21 @@ class WiringStore:
         devices = dr.async_entries_for_config_entry(
             dr.async_get(self._hass), entry.entry_id
         )
-        wiring = self._known.get(entry.entry_id)
+        wiring = self._known.get(entry.entry_id) or {}
+        loaded = entry.state is ConfigEntryState.LOADED
+        testing = loaded and entry.runtime_data.status.data.testing
         return {
+            "entry_id": entry.entry_id,
             "device_id": devices[0].id if devices else None,
             "name": (devices and (devices[0].name_by_user or devices[0].name))
             or entry.title,
             "online": entry.entry_id in self._online,
             # Without groups, nobody has seen this controller on yet.
-            "board": wiring["board"] if wiring else None,
-            "groups": wiring["groups"] if wiring else None,
+            "board": wiring.get("board"),
+            "groups": wiring.get("groups"),
+            "off": [item[:2] for item in wiring.get("off", [])],
+            "testing": testing,
+            "test": entry.runtime_data.tester.wired if testing else None,
         }
 
     @callback

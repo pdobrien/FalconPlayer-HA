@@ -35,6 +35,7 @@ from .const import (
 )
 from .coordinator import FppConfigEntry
 from .entity import device_id, is_remote
+from .wiring import DATA_WIRING
 
 CHECKING = "checking"
 READY = "ready"
@@ -209,6 +210,8 @@ def controller_problems(
         info = data.system.data.info
         if (wifi := data.system.data.wifi) and wifi.quality == WIFI_WEAK:
             notes.append(f"The Wi-Fi of {name} is weak ({wifi.signal} dBm)")
+        if off := data.status.hass.data[DATA_WIRING].off(entry):
+            notes.append(f"Turned off on {name}: {_list(off)}")
         if info.restart_needed or info.reboot_needed:
             notes.append(f"{name} wants a restart to apply changed settings")
     return problems, notes, there

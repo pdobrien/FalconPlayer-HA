@@ -26,6 +26,7 @@ from .const import (
 from .coordinator import FppConfigEntry
 from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
 from .plugins import next_request
+from .testing import PATTERNS
 from .wiring import DATA_WIRING
 
 # Lists of other commands or conditions. FPP's own page is the place for those.
@@ -53,6 +54,9 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_ports)
     websocket_api.async_register_command(hass, ws_ignore_warning)
     websocket_api.async_register_command(hass, ws_wiring)
+    websocket_api.async_register_command(hass, ws_turn)
+    websocket_api.async_register_command(hass, ws_test)
+    websocket_api.async_register_command(hass, ws_stop_tests)
 
 
 @callback
@@ -429,3 +433,92 @@ def ws_wiring(
     connection.subscriptions[msg["id"]] = store.async_listen(send)
     connection.send_result(msg["id"])
     send()
+
+
+@callback
+def _async_get_controller(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> FppConfigEntry | None:
+    """Return a controller that this person may control, or answer why not."""
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    if (
+        entry is None
+        or entry.domain != DOMAIN
+        or entry.state is not ConfigEntryState.LOADED
+    ):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "This controller is not loaded"
+        )
+        return None
+    _check_control(hass, connection, entry)
+    return entry
+
+
+@callback
+def _check_control(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    entry: FppConfigEntry,
+) -> None:
+    for entity in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id):
+        if not connection.user.permissions.check_entity(
+            entity.entity_id, POLICY_CONTROL
+        ):
+            raise Unauthorized(entity_id=entity.entity_id)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/wiring/turn",
+        vol.Required("entry_id"): str,
+        vol.Required("port"): str,
+        # Its position on the port. Without it, this is about the whole port.
+        vol.Optional("prop"): vol.Any(None, cv.positive_int),
+        vol.Required("on"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_turn(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Turn a port or prop off, or on again."""
+    if entry := _async_get_controller(hass, connection, msg):
+        await hass.data[DATA_WIRING].async_turn(
+            entry, msg["port"], msg.get("prop"), msg["on"]
+        )
+        connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/wiring/test",
+        vol.Required("entry_id"): str,
+        # None are all lights of the controller.
+        vol.Required("ports"): [str],
+        vol.Optional("prop"): vol.Any(None, cv.positive_int),
+        vol.Required("pattern"): vol.In(list(PATTERNS)),
+        vol.Required("brightness"): vol.All(int, vol.Range(min=1, max=100)),
+    }
+)
+@websocket_api.async_response
+async def ws_test(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Test ports, one prop, or a whole controller."""
+    if entry := _async_get_controller(hass, connection, msg):
+        await hass.data[DATA_WIRING].async_test(
+            entry, msg["ports"], msg.get("prop"), msg["pattern"], msg["brightness"]
+        )
+        connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "fpp/wiring/stop"})
+@websocket_api.async_response
+async def ws_stop_tests(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Stop the tests on all controllers."""
+    for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+        _check_control(hass, connection, entry)
+    await hass.data[DATA_WIRING].async_stop_tests()
+    connection.send_result(msg["id"])

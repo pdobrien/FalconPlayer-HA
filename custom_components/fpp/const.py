@@ -49,6 +49,8 @@ MIN_SCAN_INTERVAL: Final = 2
 MAX_SCAN_INTERVAL: Final = 300
 
 SYSTEM_SCAN_INTERVAL: Final = timedelta(seconds=60)
+# How often to read the current of the ports during a light test
+TEST_SCAN_INTERVAL: Final = timedelta(seconds=2)
 
 # Fired with the result of a check before a show
 EVENT_SHOW_CHECK: Final = f"{DOMAIN}_show_check"

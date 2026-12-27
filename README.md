@@ -5,7 +5,7 @@ Run your [Falcon Player](https://github.com/FalconChristmas/fpp) light show from
 ![The dashboard card during a show, on a computer and on a phone](docs/card.png)
 
 - **A dashboard card that comes with it.** The song and its progress, what is up next, volume and brightness, your power switches, automations and cameras, and the health of every controller. It fits a phone and fills a wide screen, and you choose what is on it. There is nothing else to install.
-- **A map of your wiring.** A second card shows every controller, port and receiver with the props that are plugged in there, and counts the pixels.
+- **A map of your wiring.** A second card shows every controller, port and receiver with the props that are plugged in there, their pixels and their current. Test or turn off any of them right there.
 - **Full control.** Start playlists or single sequences, repeat, pause, skip, or stop after the current song. Press your command presets, or run any FPP command with a form that lists the choices.
 - **Light testing.** Test all lights, one port or one model, and step through them with your phone outside.
 - **Problems you would miss from inside.** Tripped fuses, remotes that do not play along, FPP's own warnings, and pending restarts and updates, next to the temperature and voltage of each controller.
@@ -154,17 +154,28 @@ levels: true  # volume and brightness
 
 ## Ports card
 
-A second card, **Falcon Player ports**, shows what is plugged in where: every controller, its ports, and the props on each port in the order FPP has them, with the number of pixels of each prop, port and controller.
+A second card, **Falcon Player ports**, shows what is plugged in where: every controller, its ports, and the props on each port in the order FPP has them, with the number of pixels of each prop, port and controller. It is also made for setting up and finding faults, on your phone next to the controller.
 
-![Three controllers with their ports and receivers, and the props that are plugged in there](docs/ports.png)
+![Three controllers with their ports, receivers and props, while one port is tested](docs/ports.png)
 
-- Ports on receivers, also called remotes, are grouped by receiver. When several smart receivers share a cable, each has its own letter, as in FPP: port 45B is the first port of receiver B on the cable of ports 45 to 48.
+- **Test** any prop, port, receiver or whole controller with the light bulb next to it. A bar at the bottom has the pattern and brightness, which you can change during the test, and arrows that go to the next prop or port. One test runs at a time. During a show, the card asks again first.
+- **Turn off** a port or prop with the power button, for example when a prop is damaged. It stays dark during the show, while everything else on the port plays on, until you turn it on again. A test still lights it.
+- **Current** is shown for each port, receiver and controller, on boards that measure it. During a test it is read every 2 seconds. When a fuse trips, the power button of that port resets it.
 - **Find a prop or port** shows only what fits, for example `arch` or `port 45`.
+- Ports on receivers, also called remotes, are grouped by receiver. When several smart receivers share a cable, each has its own letter, as in FPP: port 45B is the first port of receiver B on the cable of ports 45 to 48.
 - A large prop with several strings, which xLights names *Tree-str-1*, *Tree-str-2* and so on, counts as one prop. Its first string tells how many pixels it has in all.
-- Controllers that are off are there too, as they were the last time. So you can look something up while you put up your lights. A new controller has to be on once.
-- Your browser remembers what you closed.
+- Controllers that are off are there too, as they were the last time. A new controller has to be on once.
 
 The names and pixels come from the string setup in FPP, which xLights fills in when you upload the outputs. LED panels, DMX and other outputs are not shown.
+
+The card uses all the width it gets, with one column on a phone and more on a wide screen. When there is room for more columns than you have controllers, the longest ones get several. In a dashboard with sections, edit the section and make it wider.
+
+What to know about turning things off:
+
+- Home Assistant remembers it and tells FPP again when a controller restarts. This can take a minute after a controller starts.
+- The check before the show mentions what is off.
+- A dark prop still has power. On boards with electronic fuses, turning off a whole port also cuts its power, but FPP turns that on again when the lights start. The port then stays dark. So unplug the power supply before you work on the wiring.
+- While something is off, FPP keeps sending data, also when nothing plays.
 
 In YAML, everything is optional:
 
@@ -173,6 +184,7 @@ type: custom:fpp-ports-card
 name: Ports and props
 controllers:  # device IDs, easier to pick in the card's settings; all of them when left out
   - 0123456789abcdef0123456789abcdef
+controls: true  # the buttons to test and turn off
 ```
 
 ## Check before the show
@@ -191,7 +203,7 @@ It starts 30 minutes before the show. Change that in the options of your player'
 
 The controllers can be off the rest of the time. Home Assistant remembers the schedule, so it also notices when the player does not turn on. After changing the schedule in FPP, leave the player on for a minute.
 
-FPP's own warnings, weak Wi-Fi, a weak power supply and a needed restart are mentioned, but do not count as a problem. Shows that follow each other count as one.
+FPP's own warnings, weak Wi-Fi, a weak power supply, a needed restart and ports or props that you turned off are mentioned, but do not count as a problem. Shows that follow each other count as one.
 
 **Show check** is *Ready*, *Not ready* or *Checking*, with the details in its attributes. Each result worth a message is also the event `fpp_show_check`. It can also send [messages to your phone](#messages-on-your-phone).
 
