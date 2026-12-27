@@ -760,6 +760,25 @@ async def test_most_requested(
     assert store.get(entry).as_dict()["season"] == {}
 
 
+async def test_new_artwork(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    """Artwork that someone adds in Remote Falcon shows up by itself."""
+    at = dt_util.utcnow().timestamp()
+    fpp.listener = listener(lastInsert={"at": at, "ok": True, "sequence": "Old"})
+    fpp.show_details = details() | {"sequences": [offered("Snow", imageUrl=None)]}
+    entry = await set_up_api(hass, fpp)
+    fpp.listener = listener(lastInsert={"at": at + 9, "ok": True, "sequence": "Snow"})
+    await update(hass, entry)
+
+    def image() -> str | None:
+        top = hass.states.get("sensor.fpp_most_requested_song")
+        return top.attributes["season"][0]["image"]
+
+    assert image() is None
+    fpp.show_details["sequences"] = [offered("Snow")]
+    await update(hass, entry)
+    assert image() == "https://example.com/Snow.png"
+
+
 async def test_api_down(hass: HomeAssistant, fpp: FakeFpp) -> None:
     """The controller works without Remote Falcon."""
     fpp.show_status = 503

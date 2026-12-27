@@ -495,6 +495,9 @@ class FppMostRequested(FppEntity[FppPluginCoordinator], SensorEntity):
         self.async_on_remove(
             self._favorites.async_add_listener(self._entry, self.async_write_ha_state)
         )
+        if show := self._entry.runtime_data.show:
+            # Names and artwork can change there. The same again is no news.
+            self.async_on_remove(show.async_add_listener(self.async_write_ha_state))
 
         @callback
         def new_day(_: datetime) -> None:
