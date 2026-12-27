@@ -179,6 +179,14 @@ class FppLights:
 
 
 @dataclass(frozen=True, slots=True)
+class FppWiring:
+    """What is plugged in where. See parse_wiring for the groups."""
+
+    board: str | None = None
+    groups: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
 class FppPort:
     """What the controller can measure or switch on one output port."""
 
@@ -278,6 +286,135 @@ def parse_strings(data: dict[str, Any]) -> list[FppLights]:
                         )
                     )
     return ports
+
+
+def receiver_kind(kind: int) -> str | None:
+    """Return the protocol of the smart receivers, from FPP's differentialType."""
+    if kind <= 0:
+        return None
+    if kind <= 3:
+        return "Smart v1"
+    if kind <= 9:
+        return "Smart v2"
+    return "Falcon v5" if kind <= 15 else "Falcon v4"
+
+
+def _cables(ports: dict[int, dict[str, Any]], cape: dict[str, Any]) -> dict[int, int]:
+    """Return the ports that go to a receiver, with the first port of their cable.
+
+    A cable carries four ports. The description of the board has them. Without
+    it, only smart receivers can be told apart from the board's own ports.
+    """
+    found: dict[int, int] = {}
+    for group in cape.get("groups") or []:
+        group = _dict(group)
+        start = _int(group.get("start"))
+        if start is None:
+            continue
+        kind = group.get("type")
+        if kind == "differential" or (
+            # A board that is plugged in, which can be for receivers or not
+            kind == "expansion" and _int(ports.get(start, {}).get("expansionType")) == 1
+        ):
+            count = _int(group.get("count")) or (16 if kind == "expansion" else 4)
+            for number in range(start, start + count):
+                found[number] = number - (number - start) % 4
+    for number, port in ports.items():
+        if number not in found and (
+            _int(port.get("differentialType"))
+            or any(port.get(f"virtualStrings{letter}") for letter in "BCDEF")
+        ):
+            first = number - (number - 1) % 4
+            found.update(dict.fromkeys(range(first, first + 4), first))
+    return found
+
+
+def _port_label(cape: dict[str, Any], number: int) -> str | None:
+    """Return what the board calls a port, when that is not its number."""
+    outputs = cape.get("outputs") or []
+    label = None
+    if number <= len(outputs):
+        label = _str(_dict(outputs[number - 1]).get("label"))
+    if label is None:
+        for group in cape.get("groups") or []:
+            group = _dict(group)
+            start = _int(group.get("start"))
+            if start is None or not (
+                start <= number < start + (_int(group.get("count")) or 0)
+            ):
+                continue
+            first = _int(group.get("portStart")) or start
+            label = f"{group.get('portPrefix') or ''}{first + number - start}"
+    return label if label != str(number) else None
+
+
+def parse_wiring(output: dict[str, Any], cape: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return what is plugged in where: the board's own ports, then each receiver.
+
+    This goes to the dashboard card and to disk, so it is made of plain types.
+    """
+    ports = {
+        number + 1: port
+        for port in map(_dict, output.get("outputs") or [])
+        if (number := _int(port.get("portNumber"))) is not None
+    }
+    cables = _cables(ports, cape)
+    titles = {
+        start: _str(group.get("label"))
+        for group in map(_dict, cape.get("groups") or [])
+        if (start := _int(group.get("start"))) is not None
+    }
+    groups: dict[tuple[int, str], dict[str, Any]] = {}
+    title = None
+    for number in sorted(ports):
+        first = cables.get(number, 0)
+        title = titles.get(number, title)
+        cable = [ports.get(first + i, {}) for i in range(4)] if first else []
+        kind = receiver_kind(
+            max((_int(port.get("differentialType")) or 0 for port in cable), default=0)
+        )
+        smart = kind is not None or any(
+            port.get(f"virtualStrings{letter}") for port in cable for letter in "BCDEF"
+        )
+        for letter in "ABCDEF":
+            suffix = "" if letter == "A" else letter
+            props: list[dict[str, Any]] = []
+            for string in ports[number].get(f"virtualStrings{suffix}") or []:
+                string = _dict(string)
+                pixels = _int(string.get("pixelCount")) or 0
+                if pixels <= 0:
+                    continue
+                name = _str(string.get("description"))
+                if name and props and props[-1]["name"] == name:
+                    # One prop, for example with a part that is less bright
+                    props[-1]["pixels"] += pixels
+                else:
+                    props.append({"name": name, "pixels": pixels})
+            if not props:
+                continue
+            key = (first, letter if first else title or "")
+            group = groups.setdefault(
+                key,
+                {
+                    "title": title,
+                    "receiver": letter if smart else "" if first else None,
+                    "kind": kind,
+                    "first": first or None,
+                    "last": first + 3 if first else None,
+                    "ports": [],
+                },
+            )
+            group["ports"].append(
+                {
+                    "name": f"{number}{letter if smart else ''}",
+                    "label": _port_label(cape, number),
+                    "props": props,
+                }
+            )
+    return sorted(
+        groups.values(),
+        key=lambda group: (group["first"] or 0, group["receiver"] or ""),
+    )
 
 
 def parse_ports(data: Any) -> list[FppPort]:
@@ -651,6 +788,7 @@ class FppClient:
         self._session = session
         self._address = address
         self._headers: dict[str, str] = {}
+        self._capes: dict[tuple[str, str | None], dict[str, Any]] = {}
         if password:
             login = f"{username or 'admin'}:{password}".encode()
             self._headers["Authorization"] = f"Basic {b64encode(login).decode()}"
@@ -1013,16 +1151,51 @@ class FppClient:
             if uuid not in local  # it can hear itself on another interface
         ]
 
-    async def get_test_ports(self) -> list[FppLights]:
-        """List the pixel ports that have strings configured."""
+    async def get_test_ports(self) -> tuple[list[FppLights], FppWiring]:
+        """List the pixel ports that have strings, and what is plugged in where."""
         ports: list[FppLights] = []
+        boards: list[str] = []
+        groups: list[dict[str, Any]] = []
         for name in ("co-bbbStrings", "co-pixelStrings"):
             try:
-                data = await self._get(f"channel/output/{name}")
+                data = _dict(await self._get(f"channel/output/{name}"))
             except FppResponseError:
                 continue  # This board does not have that kind of output.
-            ports.extend(parse_strings(_dict(data)))
-        return ports
+            ports.extend(parse_strings(data))
+            for output in map(_dict, data.get("channelOutputs") or []):
+                if not output.get("enabled") or not output.get("outputs"):
+                    continue
+                board = _str(output.get("subType")) or ""
+                cape = await self._get_cape(board, _str(output.get("pinoutVersion")))
+                if found := parse_wiring(output, cape):
+                    groups.extend(found)
+                    if board:
+                        boards.append(board)
+        return ports, FppWiring(", ".join(dict.fromkeys(boards)) or None, groups)
+
+    async def _get_cape(self, board: str, version: str | None) -> dict[str, Any]:
+        """Return FPP's description of a board. It never changes, so ask once."""
+        key = (board, version)
+        if key not in self._capes:
+            cape: dict[str, Any] = {}
+            try:
+                known = [str(name) for name in await self._get("cape/strings") or []]
+                # The same choice as on FPP's own page
+                suffixes = ("-v3", "-v2", "")[
+                    {"3.x": 0, "2.x": 1}.get(version or "", 2) :
+                ]
+                names = [f"{board}{suffix}" for suffix in suffixes]
+                if not board:
+                    names = known[:1]
+                for name in names:
+                    if name in known:
+                        path = f"cape/strings/{quote(name, safe='')}"
+                        cape = _dict(await self._get(path))
+                        break
+            except (FppResponseError, TypeError):
+                pass  # Then only smart receivers can be recognized.
+            self._capes[key] = cape
+        return self._capes[key]
 
     async def get_models(self) -> tuple[list[FppLights], dict[str, FppModelState]]:
         """List the models with their channels, and what overlays do on them."""

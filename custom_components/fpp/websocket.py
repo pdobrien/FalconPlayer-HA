@@ -7,7 +7,7 @@ from base64 import b64encode
 from dataclasses import asdict
 from typing import Any
 
-from homeassistant.auth.permissions.const import POLICY_CONTROL
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
@@ -26,6 +26,7 @@ from .const import (
 from .coordinator import FppConfigEntry
 from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
 from .plugins import next_request
+from .wiring import DATA_WIRING
 
 # Lists of other commands or conditions. FPP's own page is the place for those.
 NESTED_TYPES = frozenset({"commandlist", "conditionlist"})
@@ -51,6 +52,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_logs)
     websocket_api.async_register_command(hass, ws_ports)
     websocket_api.async_register_command(hass, ws_ignore_warning)
+    websocket_api.async_register_command(hass, ws_wiring)
 
 
 @callback
@@ -391,3 +393,39 @@ def ws_ignore_warning(
     if entry := _async_get_entry(hass, connection, msg):
         entry.runtime_data.status.async_ignore(msg["warning"], msg["ignore"])
         connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "fpp/wiring"})
+@callback
+def ws_wiring(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send what is plugged in where on all controllers, and again when it changes.
+
+    Controllers that are off are part of it, as they were the last time.
+    """
+    store = hass.data[DATA_WIRING]
+    registry = er.async_get(hass)
+
+    def may_see(entry: FppConfigEntry) -> bool:
+        return any(
+            connection.user.permissions.check_entity(entity.entity_id, POLICY_READ)
+            for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
+        )
+
+    @callback
+    def send() -> None:
+        connection.send_event(
+            msg["id"],
+            [
+                store.async_describe(entry)
+                for entry in hass.config_entries.async_entries(
+                    DOMAIN, include_ignore=False, include_disabled=False
+                )
+                if may_see(entry)
+            ],
+        )
+
+    connection.subscriptions[msg["id"]] = store.async_listen(send)
+    connection.send_result(msg["id"])
+    send()

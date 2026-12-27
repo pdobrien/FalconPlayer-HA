@@ -22,7 +22,9 @@ async def test_card(
     client = await hass_client_no_auth()
     response = await client.get(url)
     assert response.status == 200
-    assert 'customElements.define("fpp-card"' in await response.text()
+    text = await response.text()
+    assert 'customElements.define("fpp-card"' in text
+    assert 'customElements.define("fpp-ports-card"' in text
     # Kept out of long-term caches, or an update would not arrive
     assert "max-age" not in response.headers.get("Cache-Control", "")
 

@@ -1,5 +1,5 @@
 /**
- * Dashboard card for the Falcon Player (FPP) integration.
+ * Dashboard cards for the Falcon Player (FPP) integration: the show, and the ports.
  *
  * Plain JavaScript without a build step. Home Assistant provides <ha-card> and
  * <ha-icon>; everything else is standard HTML, so the card follows the theme
@@ -570,6 +570,13 @@ const STYLE = `
   }
 `;
 
+/** Home Assistant only loads its form together with one of its own editors. */
+async function loadForm() {
+  if (customElements.get("ha-form")) return;
+  const { createCardElement } = await window.loadCardHelpers();
+  await createCardElement({ type: "entities", entities: [] }).constructor.getConfigElement();
+}
+
 class FppCard extends HTMLElement {
   static getStubConfig(hass) {
     const entity = findPlayer(hass);
@@ -577,11 +584,7 @@ class FppCard extends HTMLElement {
   }
 
   static async getConfigElement() {
-    // Home Assistant only loads its form together with one of its own editors.
-    if (!customElements.get("ha-form")) {
-      const { createCardElement } = await window.loadCardHelpers();
-      await createCardElement({ type: "entities", entities: [] }).constructor.getConfigElement();
-    }
+    await loadForm();
     return document.createElement("fpp-card-editor");
   }
 
@@ -3221,6 +3224,388 @@ class FppCardEditor extends HTMLElement {
   }
 }
 
+const PORTS_STYLE = `
+  :host { display: block; }
+  ha-card { display: block; box-sizing: border-box; padding: 16px; container-type: inline-size;
+    color: var(--primary-text-color); font-size: 14px; line-height: 1.4; }
+  header { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 8px; }
+  header > div { flex: 1 1 200px; }
+  h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
+  p { margin: 0; color: var(--secondary-text-color); }
+  .find { display: flex; flex: 1 1 280px; gap: 8px; max-width: 460px; }
+  input, button { box-sizing: border-box; min-height: 44px; border-radius: 12px; font: inherit;
+    color: var(--primary-text-color); }
+  input { flex: 1; min-width: 0; padding: 0 12px; border: 1px solid var(--divider-color); font-size: 16px;
+    background: var(--card-background-color, #fff); }
+  input::placeholder { color: var(--secondary-text-color); opacity: 1; }
+  button { flex: none; padding: 0 14px; border: 0; font-weight: 500; cursor: pointer;
+    background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
+  button:hover { background: color-mix(in srgb, var(--primary-text-color) 14%, transparent); }
+  button:disabled { opacity: .4; cursor: default; }
+  :is(button, input, summary):focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px;
+    border-radius: 8px; }
+  .tree { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    gap: 8px 36px; align-items: start; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  summary { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 0 10px; align-items: center;
+    min-height: 40px; cursor: pointer; list-style: none; font-weight: 500; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: ""; width: 7px; height: 7px; margin-left: 1px; border: solid var(--secondary-text-color);
+    border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+  details[open] > summary::before { transform: rotate(45deg); margin-top: -4px; }
+  summary small { display: inline-block; margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--secondary-text-color); }
+  .controller > summary { min-height: 48px; font-size: 17px; font-weight: 600;
+    border-bottom: 1px solid var(--divider-color); }
+  .controller > p { padding: 8px 0 4px 22px; }
+  .controller > ul, .group > ul { padding: 4px 0 8px 22px; }
+  .group > ul { padding-top: 0; }
+  .controller > .group { margin-left: 22px; }
+  .pixels { font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; text-align: right; }
+  .controller > summary .pixels { font-weight: 600; }
+  .port { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto; gap: 0 10px; padding: 5px 0; }
+  .port small { display: block; font-size: 13px; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+  .prop { overflow-wrap: anywhere; }
+  .count { color: var(--secondary-text-color); }
+  .props { grid-column: 2 / -1; }
+  .props li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px;
+    padding: 2px 0 2px 18px; }
+  .props li::before { content: ""; position: absolute; left: 4px; top: 0; width: 8px; height: 12px;
+    border: solid color-mix(in srgb, var(--secondary-text-color) 60%, transparent); border-width: 0 0 1px 1px; }
+  .props li:not(:last-child)::before { border-left-color: transparent; }
+  .props li:not(:last-child)::after { content: ""; position: absolute; left: 4px; top: 0; bottom: 0;
+    border-left: 1px solid color-mix(in srgb, var(--secondary-text-color) 60%, transparent); }
+  .props .pixels { color: var(--secondary-text-color); }
+  mark { background: color-mix(in srgb, var(--primary-color) 28%, transparent); color: inherit; border-radius: 3px; }
+  [hidden] { display: none !important; }
+`;
+
+const sum = (items, count) => items.reduce((total, item) => total + count(item), 0);
+const portPixels = (port) => sum(port.props, ({ pixels }) => pixels);
+const groupPixels = (group) => sum(group.ports, portPixels);
+
+/** What is plugged in where: controllers, their ports and receivers, and the props. */
+class FppPortsCard extends HTMLElement {
+  static getStubConfig() {
+    return {};
+  }
+
+  static async getConfigElement() {
+    await loadForm();
+    return document.createElement("fpp-ports-card-editor");
+  }
+
+  setConfig(config) {
+    this._config = config;
+    this._memory = `fpp-ports-card/${list(config.controllers).join(",")}`;
+    try {
+      this._closed = new Set(JSON.parse(localStorage.getItem(this._memory)) ?? []);
+    } catch {
+      this._closed = new Set();
+    }
+    if (!this._tree) this._build();
+    this._show();
+  }
+
+  getCardSize() {
+    return 10;
+  }
+
+  getGridOptions() {
+    return { columns: "full", min_columns: 6, rows: "auto" };
+  }
+
+  set hass(hass) {
+    const old = this._hass;
+    this._hass = hass;
+    this._follow();
+    // Names of controllers, and how numbers are written
+    if (old && (old.devices !== hass.devices || old.locale !== hass.locale)) this._show();
+  }
+
+  connectedCallback() {
+    this._follow();
+  }
+
+  disconnectedCallback() {
+    this._stop?.then((stop) => stop()).catch(() => undefined);
+    this._stop = undefined;
+  }
+
+  _follow() {
+    if (this._stop || !this._hass || !this.isConnected) return;
+    const stop = (this._stop = this._hass.connection.subscribeMessage(
+      (controllers) => {
+        if (stop !== this._stop) return;
+        this._error = undefined;
+        this._controllers = controllers;
+        this._show();
+      },
+      { type: `${PLATFORM}/wiring` },
+    ));
+    stop.catch((error) => {
+      if (stop !== this._stop) return;
+      this._error =
+        error?.code === "unknown_command"
+          ? "Restart Home Assistant to see the ports."
+          : `Could not get the ports: ${error?.message || "no answer"}`;
+      this._show();
+    });
+  }
+
+  _build() {
+    this._title = el("h2");
+    this._totals = el("p");
+    this._search = el("input", {
+      type: "search",
+      placeholder: "Find a prop or port",
+      "aria-label": "Find a prop or port",
+      oninput: () => this._show(),
+    });
+    this._all = el("button", { type: "button", onclick: () => this._toggleAll() });
+    this._note = el("p", { role: "status" });
+    this._tree = el("div", { className: "tree" });
+    this.attachShadow({ mode: "open" }).append(
+      el("style", {}, PORTS_STYLE),
+      el(
+        "ha-card",
+        {},
+        el(
+          "header",
+          {},
+          el("div", {}, this._title, this._totals),
+          (this._find = el("div", { className: "find" }, this._search, this._all)),
+        ),
+        this._note,
+        this._tree,
+      ),
+    );
+  }
+
+  _number(value) {
+    return value.toLocaleString(this._hass?.locale?.language);
+  }
+
+  _pixels(value) {
+    return `${this._number(value)} ${value === 1 ? "pixel" : "pixels"}`;
+  }
+
+  /** The chosen controllers, by name. */
+  _chosen() {
+    const wanted = list(this._config.controllers);
+    return (this._controllers ?? [])
+      .filter(({ device_id: id }) => !wanted.length || wanted.includes(id))
+      .map((controller) => {
+        const device = this._hass?.devices?.[controller.device_id];
+        return { ...controller, name: device?.name_by_user || device?.name || controller.name };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  }
+
+  _show() {
+    if (!this._config || !this._tree) return;
+    setText(this._title, this._config.name || "Ports and props");
+    const controllers = this._chosen();
+    const groups = controllers.flatMap((controller) => controller.groups ?? []);
+    const ports = groups.flatMap((group) => group.ports);
+    const count = (number, one, many) => `${this._number(number)} ${number === 1 ? one : many}`;
+    setText(
+      this._totals,
+      ports.length
+        ? [
+            count(controllers.length, "controller", "controllers"),
+            count(ports.length, "port", "ports"),
+            count(sum(ports, ({ props }) => props.length), "prop", "props"),
+            this._pixels(sum(ports, portPixels)),
+          ].join(", ")
+        : "",
+    );
+    setHidden(this._find, !ports.length);
+
+    const words = this._search.value.trim().toLowerCase();
+    const shown = controllers
+      .map((controller) => this._controller(controller, words))
+      .filter(Boolean);
+    this._tree.replaceChildren(...shown);
+    let note = this._error ?? "";
+    if (!note && this._controllers && !controllers.length) note = "No FPP controllers found.";
+    if (!note && words && !shown.length) note = `Nothing is called “${this._search.value.trim()}”.`;
+    setText(this._note, note);
+    setHidden(this._note, !note);
+    this._all.disabled = Boolean(words);
+    setText(this._all, this._anyOpen() ? "Close all" : "Open all");
+  }
+
+  _controller(controller, words) {
+    const { device_id: id, groups, online } = controller;
+    const total = sum(groups ?? [], groupPixels);
+    const found = (groups ?? [])
+      .map((group) => ({
+        group,
+        ports: group.ports.map((port) => this._port(port, words)).filter(Boolean),
+      }))
+      .filter(({ ports }) => ports.length);
+    if (words && !found.length) return undefined;
+    let note;
+    if (!groups) note = "Not seen yet. Its ports appear the next time it is on.";
+    else if (!groups.length) note = "No pixel ports are set up in FPP.";
+    else if (!online) note = "Off or not reachable. This is how it was set up the last time.";
+    // A board without receivers needs no level in between.
+    const [only] = groups?.length === 1 ? groups : [];
+    const plain = only && only.receiver === null && !only.title;
+    return this._branch(
+      "controller",
+      id,
+      words,
+      [controller.name, controller.board],
+      groups?.length ? this._pixels(total) : "",
+      note ? el("p", {}, note) : "",
+      ...found.map(({ group, ports }) =>
+        plain
+          ? el("ul", {}, ...ports)
+          : this._branch(
+              "group",
+              `${id}/${group.first ?? group.title ?? ""}/${group.receiver ?? ""}`,
+              words,
+              this._groupName(group),
+              this._pixels(groupPixels(group)),
+              el("ul", {}, ...ports),
+            ),
+      ),
+    );
+  }
+
+  _groupName({ title, receiver, first, last, kind }) {
+    if (receiver === null) return [title || "On the board"];
+    const name = receiver ? `Receiver ${receiver}` : "Receiver";
+    return [`${name}, ports ${first}–${last}`, [title, kind].filter(Boolean).join(", ")];
+  }
+
+  /** Something that opens and closes. While searching, all is open. */
+  _branch(kind, key, words, [name, more], pixels, ...children) {
+    const branch = el(
+      "details",
+      { className: kind, open: Boolean(words) || !this._closed.has(key) },
+      el(
+        "summary",
+        {},
+        el("span", {}, name, more ? el("small", {}, more) : ""),
+        el("span", { className: "pixels" }, pixels),
+      ),
+      ...children,
+    );
+    branch.dataset.key = key;
+    branch.addEventListener("toggle", () => {
+      if (!branch.isConnected || this._search.value.trim()) return;
+      if (branch.open === !this._closed.has(key)) return;
+      if (branch.open) this._closed.delete(key);
+      else this._closed.add(key);
+      this._remember();
+    });
+    return branch;
+  }
+
+  _port({ name, label, props }, words) {
+    const title = `Port ${name}`;
+    // "45", "port 45" and "45a" find the port, anything else its props.
+    const wanted = words.replace(/^port\s*/, "");
+    const names = [name, name.replace(/[A-F]$/, ""), label ?? ""].map((text) => text.toLowerCase());
+    const whole = !words || (wanted && names.includes(wanted));
+    const shown = whole ? props : props.filter((prop) => prop.name?.toLowerCase().includes(words));
+    if (!shown.length) return undefined;
+    const text = (prop) =>
+      el("span", { className: "prop" }, ...(prop.name ? marked(prop.name, whole ? "" : words) : ["No name"]));
+    const pixels = (value) => el("span", { className: "pixels" }, this._number(value));
+    const port = el("div", {}, title, label ? el("small", {}, label) : "");
+    const total = pixels(portPixels({ props }));
+    if (props.length === 1) return el("li", { className: "port" }, port, text(props[0]), total);
+    return el(
+      "li",
+      { className: "port" },
+      port,
+      el("span", { className: "count" }, `${props.length} props`),
+      total,
+      el(
+        "ul",
+        { className: "props" },
+        ...shown.map((prop) => el("li", {}, text(prop), pixels(prop.pixels))),
+      ),
+    );
+  }
+
+  _anyOpen() {
+    return [...this._tree.children].some((branch) => branch.open);
+  }
+
+  /** Close the controllers, or open everything. */
+  _toggleAll() {
+    const keys = [...this._tree.children].map((branch) => branch.dataset.key);
+    this._closed = this._anyOpen() ? new Set([...this._closed, ...keys]) : new Set();
+    this._remember();
+    this._show();
+  }
+
+  _remember() {
+    setText(this._all, this._anyOpen() ? "Close all" : "Open all");
+    try {
+      localStorage.setItem(this._memory, JSON.stringify([...this._closed]));
+    } catch {
+      // Private windows can refuse. Then it is only for now.
+    }
+  }
+}
+
+/** A name with the part that was searched for. */
+function marked(name, words) {
+  const at = words ? name.toLowerCase().indexOf(words) : -1;
+  if (at < 0) return [name];
+  const end = at + words.length;
+  return [name.slice(0, at), el("mark", {}, name.slice(at, end)), name.slice(end)];
+}
+
+/** The settings of the card with the ports. */
+class FppPortsCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = config;
+    this._update();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._update();
+  }
+
+  _update() {
+    if (!this._config || !this._hass) return;
+    if (!this._form) {
+      this._form = el("ha-form");
+      Object.assign(this._form, {
+        schema: [
+          { name: "name", selector: { text: {} } },
+          {
+            name: "controllers",
+            selector: { device: { multiple: true, filter: { integration: PLATFORM } } },
+          },
+        ],
+        computeLabel: ({ name }) => ({ name: "Name", controllers: "Controllers" })[name],
+        computeHelper: ({ name }) => (name === "controllers" ? "Leave empty to show all of them" : undefined),
+      });
+      this._form.addEventListener("value-changed", (event) => {
+        event.stopPropagation();
+        const config = Object.fromEntries(
+          Object.entries(event.detail.value).filter(([, value]) => value?.length),
+        );
+        this._config = config;
+        this.dispatchEvent(
+          new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }),
+        );
+      });
+      this.append(this._form);
+    }
+    this._form.hass = this._hass;
+    this._form.data = this._config;
+  }
+}
+
 window.customCards = window.customCards || [];
 if (!window.customCards.some((card) => card.type === "fpp-card")) {
   window.customCards.push({
@@ -3234,6 +3619,13 @@ if (!window.customCards.some((card) => card.type === "fpp-card")) {
         ? { config: { type: "custom:fpp-card", entity: entityId } }
         : null,
   });
+  window.customCards.push({
+    type: "fpp-ports-card",
+    name: "Falcon Player ports",
+    description: "What is plugged in where: every controller, port, receiver and prop, with pixel counts",
+    preview: true,
+    documentationURL: "https://github.com/pdobrien/FalconPlayer-HA#ports-card",
+  });
 }
 
 // While it starts, Home Assistant replaces window.customElements. This file can
@@ -3243,5 +3635,7 @@ customElements.whenDefined("home-assistant").then(() => {
   if (!window.customElements.get("fpp-card")) {
     window.customElements.define("fpp-card-editor", FppCardEditor);
     window.customElements.define("fpp-card", FppCard);
+    window.customElements.define("fpp-ports-card-editor", FppPortsCardEditor);
+    window.customElements.define("fpp-ports-card", FppPortsCard);
   }
 });

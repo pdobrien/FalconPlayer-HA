@@ -5,6 +5,7 @@ Run your [Falcon Player](https://github.com/FalconChristmas/fpp) light show from
 ![The dashboard card during a show, on a computer and on a phone](docs/card.png)
 
 - **A dashboard card that comes with it.** The song and its progress, what is up next, volume and brightness, your power switches, automations and cameras, and the health of every controller. It fits a phone and fills a wide screen, and you choose what is on it. There is nothing else to install.
+- **A map of your wiring.** A second card shows every controller, port and receiver with the props that are plugged in there, and counts the pixels.
 - **Full control.** Start playlists or single sequences, repeat, pause, skip, or stop after the current song. Press your command presets, or run any FPP command with a form that lists the choices.
 - **Light testing.** Test all lights, one port or one model, and step through them with your phone outside.
 - **Problems you would miss from inside.** Tripped fuses, remotes that do not play along, FPP's own warnings, and pending restarts and updates, next to the temperature and voltage of each controller.
@@ -149,6 +150,28 @@ check: true  # whether everything is ready for it
 playlists: true  # start playlists and sequences
 presets: true
 levels: true  # volume and brightness
+```
+
+## Ports card
+
+A second card, **Falcon Player ports**, shows what is plugged in where: every controller, its ports, and the props on each port in the order FPP has them, with the number of pixels of each prop, port and controller.
+
+![Three controllers with their ports and receivers, and the props that are plugged in there](docs/ports.png)
+
+- Ports on receivers, also called remotes, are grouped by receiver. When several smart receivers share a cable, each has its own letter, as in FPP: port 45B is the first port of receiver B on the cable of ports 45 to 48.
+- **Find a prop or port** shows only what fits, for example `arch` or `port 45`.
+- Controllers that are off are there too, as they were the last time. So you can look something up while you put up your lights. A new controller has to be on once.
+- Your browser remembers what you closed.
+
+The names and pixels come from the string setup in FPP, which xLights fills in when you upload the outputs. LED panels, DMX and other outputs are not shown.
+
+In YAML, everything is optional:
+
+```yaml
+type: custom:fpp-ports-card
+name: Ports and props
+controllers:  # device IDs, easier to pick in the card's settings; all of them when left out
+  - 0123456789abcdef0123456789abcdef
 ```
 
 ## Check before the show

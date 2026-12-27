@@ -180,6 +180,8 @@ class FakeFpp:
         self.playlists = ["Christmas Show", "Halloween"]
         self.sequences = ["Carol of the Bells", "Wizards"]
         self.frames = {"Carol of the Bells": 6644}
+        self.strings: dict[str, Any] = STRINGS
+        self.capes: dict[str, dict[str, Any]] = {}
         self.presets: list[str] | None = ["Garage On", "Lights: 50%"]
         self.extra_commands: list[str] = []
         self.peers: list[dict[str, Any]] = []
@@ -322,7 +324,11 @@ class FakeFpp:
                 [{"name": name, "args": args} for name, args in commands.items()]
             )
         if path == "channel/output/co-bbbStrings" and get:
-            return web.json_response(STRINGS)
+            return web.json_response(self.strings)
+        if path == "cape/strings" and get and self.capes:
+            return web.json_response(list(self.capes))
+        if path.startswith("cape/strings/") and get:
+            return web.json_response(self.capes[path.rsplit("/", 1)[1]])
         if path == "channel/output/co-pixelStrings" and get:
             return web.json_response({"status": "ERROR: File not found"}, status=404)
         if path == "overlays/models" and get:

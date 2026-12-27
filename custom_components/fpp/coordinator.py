@@ -30,6 +30,7 @@ from .api import (
     FppShow,
     FppStatus,
     FppWifi,
+    FppWiring,
     warning_key,
 )
 from .const import (
@@ -96,6 +97,7 @@ class FppSystemData:
     # Name -> FPP's description, with the arguments
     commands: dict[str, dict[str, Any]] = field(default_factory=dict)
     test_ports: tuple[FppLights, ...] = ()
+    wiring: FppWiring = field(default_factory=FppWiring)
     wifi: FppWifi | None = None
     models: tuple[FppLights, ...] = ()
 
@@ -321,7 +323,7 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
         info = await self.client.get_system()
         playlists = await self.client.get_playlists()
         sequences = await self.client.get_sequences()
-        test_ports = await self.client.get_test_ports()
+        test_ports, wiring = await self.client.get_test_ports()
         wifi = await self.client.get_wifi(old.wifi if old else None)
 
         # These are answered by fppd rather than the web server. Keep what is
@@ -364,6 +366,7 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
             schedule_known=schedule_known,
             commands=commands,
             test_ports=tuple(test_ports),
+            wiring=wiring,
             wifi=wifi,
             models=models,
         )

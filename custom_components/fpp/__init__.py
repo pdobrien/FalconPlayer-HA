@@ -45,6 +45,7 @@ from .songs import FppFiles, FppSongs
 from .testing import FppTester
 from .watch import async_watch_show
 from .websocket import async_setup_websocket
+from .wiring import DATA_WIRING, WiringStore
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -58,6 +59,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await async_setup_journals(hass)
     favorites = hass.data[DATA_FAVORITES] = FavoritesStore(hass)
     await favorites.async_load()
+    wiring = hass.data[DATA_WIRING] = WiringStore(hass)
+    await wiring.async_load()
     return True
 
 
@@ -120,6 +123,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
 
     count_requests()
     entry.async_on_unload(plugins.async_add_listener(count_requests))
+    entry.async_on_unload(hass.data[DATA_WIRING].async_follow(entry))
     if show:
         # A request changes what comes next.
         entry.async_on_unload(show.async_add_listener(status.async_update_listeners))
@@ -185,6 +189,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         favorites.async_forget(entry)
     if journals := hass.data.get(DATA_JOURNALS):
         journals.async_forget(entry)
+    if wiring := hass.data.get(DATA_WIRING):
+        wiring.async_forget(entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
