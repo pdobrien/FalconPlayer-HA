@@ -83,6 +83,7 @@ function modernize({ camera, controllers, services, test, commands, ...config })
 }
 const PULSEMESH_STATS = "https://pulsemesh.io/dashboard";
 const DAY = 864e5;
+const WIFI = { excellent: 4, good: 3, fair: 2, weak: 1 }; // bars
 
 const SVG = "http://www.w3.org/2000/svg";
 const missing = (state) =>
@@ -431,6 +432,9 @@ const STYLE = `
   .controllers .what a:focus-visible { outline: 2px solid var(--primary-color); border-radius: 6px; }
   .more .problems { list-style: none; margin: 0; padding: 0; font-size: 14px; line-height: 1.45; color: var(--primary-text-color); }
   .more .problems:empty { display: none; }
+  .controllers:not(.services) .problems li { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 3px 0; }
+  .problems li.ignored { color: var(--secondary-text-color); }
+  .problems button { flex: none; min-height: 36px; padding: 0 12px; border-radius: 10px; font-size: 13px; }
   .more { display: grid; gap: 12px; padding: 4px 0 14px 22px; }
   .services summary { grid-template-columns: 10px 26px 1fr auto 12px; }
   .services summary::after { grid-area: 1 / 5; }
@@ -446,6 +450,7 @@ const STYLE = `
   .nodes p:last-child { display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--secondary-text-color); }
   .nodes p a { color: var(--primary-color); }
   .health { font-variant-numeric: tabular-nums; }
+  .health ha-icon { --mdc-icon-size: 16px; margin-left: 8px; vertical-align: -1px; }
   .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 8px 12px; margin: 0; }
   .facts.wide-facts { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
   .facts dt { font-size: 13px; color: var(--secondary-text-color); }
@@ -453,6 +458,9 @@ const STYLE = `
   .ports { list-style: none; margin: 0; padding: 0; }
   .ports li { display: grid; grid-template-columns: 1fr auto 44px; gap: 0 12px; align-items: center;
     min-height: 44px; font-size: 14px; }
+  .ports li.map { grid-template-columns: 1fr auto; align-items: baseline; min-height: 0; padding: 5px 0; line-height: 1.35; }
+  .ports li.map > div:first-child { overflow-wrap: anywhere; }
+  .ports li.map div span { color: var(--secondary-text-color); margin-left: 8px; }
   .ports .head { min-height: 26px; font-size: 13px; color: var(--secondary-text-color); }
   .ports .head span:last-child { text-align: center; }
   .more .note { margin: 0; font-size: 14px; line-height: 1.4; color: var(--secondary-text-color); }
@@ -1890,7 +1898,7 @@ class FppCard extends HTMLElement {
       {},
       el(
         "details",
-        {},
+        { ontoggle: () => row.controller && this._updatePorts(row) },
         part(
           "summary",
           el(
@@ -1912,7 +1920,12 @@ class FppCard extends HTMLElement {
                 ),
               ),
             ),
-            part("health", el("span", { className: "health muted" })),
+            el(
+              "span",
+              { className: "health muted" },
+              part("health", el("span")),
+              part("wifiIcon", el("ha-icon")),
+            ),
           ),
         ),
         el(
@@ -1923,6 +1936,7 @@ class FppCard extends HTMLElement {
           el(
             "dl",
             { className: "facts" },
+            fact("wifi", "Wi-Fi"),
             fact("cpu", "CPU"),
             fact("memory", "Memory"),
             fact("disk_used", "Storage"),
@@ -1962,10 +1976,16 @@ class FppCard extends HTMLElement {
       ].filter(Boolean).join(", "),
     );
     setText(row.health, this._health(controller));
-    const key = JSON.stringify(problems);
-    if (key !== row.problems) {
-      row.problems = key;
-      row.problemList.replaceChildren(...problems.map((text) => el("li", {}, text)));
+    this._updateProblems(row, problems);
+    const wifi = this._state(controller, "sensor.wifi_signal");
+    const { quality } = (missing(wifi) ? undefined : wifi.attributes) ?? {};
+    setHidden(row.wifi, !quality);
+    setHidden(row.wifiIcon, !quality);
+    if (quality) {
+      const signal = this._hass.formatEntityState(wifi);
+      setText(row.wifi.lastChild, signal);
+      row.wifi.title = row.wifiIcon.title = `Wi-Fi: ${signal}, ${quality}`;
+      row.wifiIcon.setAttribute("icon", `mdi:wifi-strength-${WIFI[quality] ?? "outline"}`);
     }
     for (const name of ["cpu", "memory", "disk_used"]) {
       const state = this._state(controller, `sensor.${name}`);
@@ -1985,6 +2005,85 @@ class FppCard extends HTMLElement {
     this._updatePorts(row);
   }
 
+  /** What is wrong with a controller. Someone may know that a warning is harmless. */
+  _updateProblems(row, problems) {
+    const { warnings = [], ignored = [] } =
+      this._state(row.controller, "binary_sensor.warnings")?.attributes ?? {};
+    const shown = missing(this._state(row.controller, "media_player.player")) ? [] : ignored;
+    const key = JSON.stringify([problems, shown]);
+    if (key === row.problems) return;
+    row.problems = key;
+    const line = (warning, ignore) => {
+      const choose = () => {
+        button.disabled = true;
+        this._hass
+          .callWS({
+            type: `${PLATFORM}/ignore_warning`,
+            entity_id: row.controller.ids["media_player.player"],
+            warning,
+            ignore,
+          })
+          .catch(() => (button.disabled = false));
+      };
+      const button = el(
+        "button",
+        {
+          type: "button",
+          title: ignore ? "Do not count this warning as a problem" : "Count this warning as a problem again",
+          onclick: choose,
+        },
+        ignore ? "Ignore" : "Stop ignoring",
+      );
+      return el("li", { className: ignore ? "" : "ignored" }, el("span", {}, warning), button);
+    };
+    row.problemList.replaceChildren(
+      ...problems.map((text) => (warnings.includes(text) ? line(text, true) : el("li", {}, el("span", {}, text)))),
+      ...shown.map((text) => line(text, false)),
+    );
+  }
+
+  /** What is plugged in where, which only changes when someone sets up FPP. */
+  async _loadPorts(row, lights) {
+    const { controller } = row;
+    const key = JSON.stringify([controller.id, lights]);
+    if (key === row.mapKey) return;
+    row.mapKey = key;
+    let ports;
+    try {
+      ports = await this._hass.callWS({
+        type: `${PLATFORM}/ports`,
+        entity_id: controller.ids["media_player.player"],
+      });
+    } catch {
+      ports = []; // The next change tries again.
+    }
+    if (key !== row.mapKey) return;
+    row.map = new Map(ports.map((port) => [`Port ${port.name}`, port]));
+    this._updatePorts(row);
+  }
+
+  /** The ports of a board that does not measure them. */
+  _showMap(row) {
+    const ports = [...(row.map?.entries() ?? [])];
+    setHidden(row.portList, !ports.length);
+    setHidden(row.note, true);
+    const key = JSON.stringify(ports);
+    if (key === row.portNames) return;
+    row.portNames = key;
+    row.ports = new Map();
+    row.portList.replaceChildren(
+      el("li", { className: "map head" }, el("span", {}, "Port"), el("span", {}, "Pixels")),
+      ...ports.map(([name, { props, pixels }]) =>
+        el(
+          "li",
+          { className: "map" },
+          el("div", {}, name, el("span", {}, props.join(", "))),
+          el("div", { className: "amps" }, pixels ? String(pixels) : ""),
+        ),
+      ),
+    );
+  }
+
   /** The current of each port next to its switch. */
   _updatePorts(row) {
     const { controller } = row;
@@ -1995,6 +2094,12 @@ class FppCard extends HTMLElement {
       if (!name || state.state === "unavailable") continue;
       if (!ports.has(name)) ports.set(name, {});
       ports.get(name)[id.split(".")[0]] = state;
+    }
+    const lights = this._state(controller, "select.test_lights")?.attributes.options ?? [];
+    if (lights.length && row.item.firstChild.open) this._loadPorts(row, lights);
+    if (!controller.ports.length) {
+      this._showMap(row);
+      return;
     }
     const names = [...ports.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     setHidden(row.portList, !names.length);
@@ -2019,14 +2124,14 @@ class FppCard extends HTMLElement {
     const most = Math.max(1, ...names.map((name) => amps(ports.get(name).sensor)));
     const tripped =
       this._state(controller, "binary_sensor.port_fuses")?.attributes.tripped_ports ?? [];
-    const lights = this._state(controller, "select.test_lights")?.attributes.options ?? [];
     for (const name of names) {
       const { sensor, switch: power } = ports.get(name);
       const port = row.ports.get(name);
       // With one smart receiver, FPP names its lights without the letter.
       const starts = [`${name}: `, `${name.replace(/A$/, "")}: `];
       const found = lights.find((option) => starts.some((start) => option.startsWith(start)));
-      const props = found?.slice(found.indexOf(": ") + 2) ?? "";
+      const known = row.map?.get(name) ?? row.map?.get(name.replace(/A$/, ""));
+      const props = known?.props.join(", ") || (found?.slice(found.indexOf(": ") + 2) ?? "");
       setText(port.props, props);
       port.where.title = props ? `${name}: ${props}` : name;
       const fuse = tripped.includes(name);
@@ -2546,6 +2651,10 @@ class FppCard extends HTMLElement {
       );
     }
     if (this._is(controller, "binary_sensor.power")) problems.push("Power supply is too weak");
+    const wifi = this._state(controller, "sensor.wifi_signal");
+    if (!missing(wifi) && wifi.attributes.quality === "weak") {
+      problems.push(`Wi-Fi is weak (${this._hass.formatEntityState(wifi)})`);
+    }
     const warnings = this._state(controller, "binary_sensor.warnings");
     if (warnings?.state === "on") problems.push(...(warnings.attributes.warnings ?? []));
     let restart;

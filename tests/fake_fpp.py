@@ -227,6 +227,7 @@ class FakeFpp:
         self.tailscale: dict[str, Any] | None = None
         self.tailscale_asked = 0
         self.logs: dict[str, list[str]] = {}
+        self.wifi: list[dict[str, Any]] = []
         self.icons: dict[str, bytes] = {}
         self.show_details: dict[str, Any] | None = None
         self.show_status = 200
@@ -389,6 +390,8 @@ class FakeFpp:
                     "scripts": [],
                 }[path]
             )
+        if path == "network/wifi/strength" and get:
+            return web.json_response(self.wifi)
         if path == "files/Logs" and get:
             files = [
                 {"name": name, "sizeBytes": sum(len(line) + 1 for line in lines)}

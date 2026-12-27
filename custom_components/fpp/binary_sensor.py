@@ -75,7 +75,10 @@ BINARY_SENSORS = (
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
         is_on_fn=lambda status: bool(status.warnings) if status.running else None,
-        attributes_fn=lambda status: {"warnings": list(status.warnings)},
+        attributes_fn=lambda status: {
+            "warnings": list(status.warnings),
+            "ignored": list(status.ignored_warnings),
+        },
     ),
     FppBinarySensorDescription(
         key="power",

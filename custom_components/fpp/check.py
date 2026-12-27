@@ -31,6 +31,7 @@ from .const import (
     DOMAIN,
     EVENT_SHOW_CHECK,
     LOGGER,
+    WIFI_WEAK,
 )
 from .coordinator import FppConfigEntry
 from .entity import device_id, is_remote
@@ -206,6 +207,8 @@ def controller_problems(
             notes.append(f"The power supply of {name} is weak")
         notes += [f"{name}: {warning}" for warning in status.warnings]
         info = data.system.data.info
+        if (wifi := data.system.data.wifi) and wifi.quality == WIFI_WEAK:
+            notes.append(f"The Wi-Fi of {name} is weak ({wifi.signal} dBm)")
         if info.restart_needed or info.reboot_needed:
             notes.append(f"{name} wants a restart to apply changed settings")
     return problems, notes, there

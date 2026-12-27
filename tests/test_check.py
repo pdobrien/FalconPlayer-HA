@@ -327,3 +327,16 @@ async def test_alert(hass: HomeAssistant, phone) -> None:  # noqa: F811
     )
     await hass.async_block_till_done()
     assert sent.pop()["title"] == "Ready for the show"
+
+
+async def test_weak_wifi(hass: HomeAssistant, fpp: FakeFpp, told) -> None:
+    """It may still work, so it is no more than good to know."""
+    fpp.restart_flag = 0
+    fpp.wifi = [{"interface": "wlan0", "level": -84, "unit": "dBm", "desc": "weak"}]
+    fpp.warnings = ["Something harmless"]
+    await add(hass, fpp, options={"ignored_warnings": ["Something harmless"]})
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.fpp_check_show_now"}, blocking=True
+    )
+    assert told[0]["ready"] is True
+    assert told[0]["notes"] == ["The Wi-Fi of FPP is weak (-84 dBm)"]

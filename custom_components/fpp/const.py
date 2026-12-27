@@ -33,6 +33,7 @@ CONF_ALERT_REQUESTS: Final = "alert_requests"
 CONF_CHECK_MINUTES: Final = "check_minutes"
 CONF_NOTIFY: Final = "notify"
 CONF_REQUEST_PAUSE: Final = "request_pause"
+CONF_IGNORED_WARNINGS: Final = "ignored_warnings"
 CONF_MODEL_LIGHTS: Final = "model_lights"
 CONF_MQTT_TOPIC: Final = "mqtt_topic"
 CONF_USE_MQTT: Final = "use_mqtt"
@@ -53,6 +54,13 @@ SYSTEM_SCAN_INTERVAL: Final = timedelta(seconds=60)
 EVENT_SHOW_CHECK: Final = f"{DOMAIN}_show_check"
 # Fired when something goes wrong during a show, and when it is solved
 EVENT_SHOW_PROBLEM: Final = f"{DOMAIN}_show_problem"
+
+# How well the Wi-Fi of a controller works, in the words that FPP uses
+WIFI_EXCELLENT: Final = "excellent"
+WIFI_GOOD: Final = "good"
+WIFI_FAIR: Final = "fair"
+WIFI_WEAK: Final = "weak"
+WIFI_QUALITIES: Final = [WIFI_EXCELLENT, WIFI_GOOD, WIFI_FAIR, WIFI_WEAK]
 
 # FPP publishes under <prefix>/falcon/player/<HostName>/...
 MQTT_BASE: Final = "falcon/player"

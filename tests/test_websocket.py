@@ -126,3 +126,10 @@ async def test_port_attributes(hass: HomeAssistant, fpp: FakeFpp) -> None:
         if item.translation_key in ("port", "port_current")
     ]
     assert ports == ["Port 2", "Port 2"]
+
+
+async def test_ports(ask) -> None:
+    """A map of what is plugged in where, also without a measured current."""
+    ports = (await ask("ports"))["result"]
+    assert ports[0] == {"name": "2", "props": ["Window", "Wreath"], "pixels": 30}
+    assert [port["name"] for port in ports] == ["2", "3", "4", "45A", "45B"]

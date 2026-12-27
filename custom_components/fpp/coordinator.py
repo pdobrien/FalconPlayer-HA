@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_SCAN_INTERVAL
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.debounce import Debouncer
@@ -29,8 +29,11 @@ from .api import (
     FppQueue,
     FppShow,
     FppStatus,
+    FppWifi,
+    warning_key,
 )
 from .const import (
+    CONF_IGNORED_WARNINGS,
     CONF_MODEL_LIGHTS,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
@@ -93,6 +96,7 @@ class FppSystemData:
     # Name -> FPP's description, with the arguments
     commands: dict[str, dict[str, Any]] = field(default_factory=dict)
     test_ports: tuple[FppLights, ...] = ()
+    wifi: FppWifi | None = None
     models: tuple[FppLights, ...] = ()
 
 
@@ -196,8 +200,39 @@ class FppStatusCoordinator(FppCoordinator[FppStatus]):
         self._queue_of: tuple[Any, ...] | None = None
 
     async def _async_read(self) -> FppStatus:
-        status = await self.client.get_status()
+        status = self._leave_out(await self.client.get_status())
         return replace(status, queue=await self._async_get_queue(status))
+
+    def _leave_out(self, status: FppStatus) -> FppStatus:
+        """Set the warnings apart that someone chose not to see."""
+        keys = {
+            warning_key(warning)
+            for warning in self.config_entry.options.get(CONF_IGNORED_WARNINGS, [])
+        }
+        every = status.warnings + status.ignored_warnings
+        return replace(
+            status,
+            warnings=tuple(w for w in every if warning_key(w) not in keys),
+            ignored_warnings=tuple(w for w in every if warning_key(w) in keys),
+        )
+
+    @callback
+    def async_ignore(self, warning: str, ignore: bool) -> None:
+        """Choose whether a warning counts, from now on."""
+        options = dict(self.config_entry.options)
+        key = warning_key(warning)
+        ignored = [
+            other
+            for other in options.pop(CONF_IGNORED_WARNINGS, [])
+            if warning_key(other) != key
+        ]
+        if ignore:
+            ignored.append(warning)
+        if ignored:
+            options[CONF_IGNORED_WARNINGS] = ignored
+        self.hass.config_entries.async_update_entry(self.config_entry, options=options)
+        if self.answers:
+            self.async_set_updated_data(self._leave_out(self.data))
 
     async def _async_get_queue(self, status: FppStatus) -> FppQueue | None:
         """Read the running playlist once for each item it plays.
@@ -287,6 +322,7 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
         playlists = await self.client.get_playlists()
         sequences = await self.client.get_sequences()
         test_ports = await self.client.get_test_ports()
+        wifi = await self.client.get_wifi(old.wifi if old else None)
 
         # These are answered by fppd rather than the web server. Keep what is
         # known while it restarts.
@@ -328,6 +364,7 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
             schedule_known=schedule_known,
             commands=commands,
             test_ports=tuple(test_ports),
+            wifi=wifi,
             models=models,
         )
 

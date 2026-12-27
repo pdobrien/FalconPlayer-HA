@@ -404,3 +404,88 @@ async def test_remote_with_fppd_down(hass: HomeAssistant, second: FakeFpp) -> No
     await later(hass, 11)
     assert hass.states.get("sensor.garage_playlist") is None
     assert state(hass, "media_player.garage") == "idle"
+
+
+async def test_wifi(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    signal = "sensor.fpp_wi_fi_signal"
+    entry = await add(hass, fpp)
+    assert hass.states.get(signal) is None  # It uses a cable.
+
+    async def become(*levels: int, unit: str = "dBm") -> tuple[str, str | None]:
+        fpp.wifi = [{"interface": "x", "level": n, "unit": unit} for n in levels]
+        await entry.runtime_data.system.async_refresh()
+        await hass.async_block_till_done()
+        found = hass.states.get(signal)
+        return found.state, found.attributes["quality"]
+
+    assert await become(-58) == ("-58", "good")
+    assert await become(-45) == ("-45", "excellent")
+    assert await become(-69) == ("-69", "fair")
+    assert await become(-70) == ("-70", "weak")
+    # A little better is not yet good news.
+    assert await become(-68) == ("-68", "weak")
+    assert await become(-66) == ("-66", "fair")
+    # Not connected, and a second one that is
+    assert await become(0, -55) == ("-55", "good")
+    assert await become(60, unit="pct") == ("-70", "weak")
+    assert await become() == ("unknown", None)
+
+
+async def test_ignored_warnings(
+    hass: HomeAssistant, fpp: FakeFpp, hass_ws_client
+) -> None:
+    """Someone knows better than FPP that it is harmless."""
+    rate = "Sequence frame rate ({} fps) is higher than the pixels can show (~{} fps)"
+    ping = "Cannot ping 10.0.0.{}"
+    fpp.warnings = [rate.format(40, 38.2), ping.format(14)]
+    entry = await add(hass, fpp)
+    entity_id = "binary_sensor.fpp_warnings"
+    client = await hass_ws_client(hass)
+
+    async def ignore(warning: str, value: bool) -> tuple[str, list[str], list[str]]:
+        await client.send_json_auto_id(
+            {
+                "type": "fpp/ignore_warning",
+                "entity_id": "media_player.fpp",
+                "warning": warning,
+                "ignore": value,
+            }
+        )
+        assert (await client.receive_json())["success"]
+        return look()
+
+    def look() -> tuple[str, list[str], list[str]]:
+        found = hass.states.get(entity_id)
+        return (
+            found.state,
+            found.attributes["warnings"],
+            found.attributes["ignored"],
+        )
+
+    first, second = fpp.warnings
+    assert look() == ("on", [first, second], [])
+    assert await ignore(first, True) == ("on", [second], [first])
+    assert entry.state is ConfigEntryState.LOADED
+    assert await ignore(second, True) == ("off", [], [second, first])
+    # The measured numbers differ each time, but another address is another problem.
+    fpp.warnings = [rate.format(50, 41), ping.format(15)]
+    await entry.runtime_data.status.async_refresh()
+    await hass.async_block_till_done()
+    assert look() == ("on", [ping.format(15)], [rate.format(50, 41)])
+
+    # The options can also take it back, when the warning is not there.
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"next_step_id": "general"}
+    )
+    options = flow["data_schema"].schema["ignored_warnings"].config["options"]
+    assert options == [first, second, ping.format(15)]
+    await hass.config_entries.options.async_configure(
+        flow["flow_id"],
+        {"scan_interval": 10, "use_mqtt": True, "ignored_warnings": [second]},
+    )
+    await hass.async_block_till_done()
+    assert look()[0] == "on"
+    assert len(look()[1]) == 2
+    await ignore(second, False)
+    assert "ignored_warnings" not in entry.options

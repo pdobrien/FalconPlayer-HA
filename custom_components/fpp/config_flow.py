@@ -29,6 +29,8 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorConfig,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -52,6 +54,7 @@ from .const import (
     CONF_ALERT_READY,
     CONF_ALERT_REQUESTS,
     CONF_CHECK_MINUTES,
+    CONF_IGNORED_WARNINGS,
     CONF_MODEL_LIGHTS,
     CONF_MQTT_TOPIC,
     CONF_NOTIFY,
@@ -420,14 +423,23 @@ class FppOptionsFlow(OptionsFlowWithReload):
     ) -> ConfigFlowResult:
         """Polling, MQTT and lights."""
         errors: dict[str, str] = {}
+        schema = GENERAL_SCHEMA
+        if warnings := self._warnings:
+            schema = schema.extend(
+                {
+                    vol.Optional(CONF_IGNORED_WARNINGS): SelectSelector(
+                        SelectSelectorConfig(options=warnings, multiple=True)
+                    )
+                }
+            )
         if user_input is not None:
             topic = user_input.pop(CONF_MQTT_TOPIC, "").strip().strip("/")
             if topic:
                 user_input[CONF_MQTT_TOPIC] = topic
             if "#" not in topic and "+" not in topic:
-                return self._async_save(GENERAL_SCHEMA, user_input)
+                return self._async_save(schema, user_input)
             errors[CONF_MQTT_TOPIC] = "invalid_topic"
-        return self._async_form("general", GENERAL_SCHEMA, user_input, errors)
+        return self._async_form("general", schema, user_input, errors)
 
     async def async_step_show(
         self, user_input: dict[str, Any] | None = None
@@ -456,6 +468,15 @@ class FppOptionsFlow(OptionsFlowWithReload):
             errors,
             account_url="https://remotefalcon.com/control-panel",
         )
+
+    @property
+    def _warnings(self) -> list[str]:
+        """Return the warnings that are ignored, or can be."""
+        entry: FppConfigEntry = self.config_entry
+        warnings = list(entry.options.get(CONF_IGNORED_WARNINGS, []))
+        if entry.state is ConfigEntryState.LOADED:
+            warnings += entry.runtime_data.status.data.warnings
+        return warnings
 
     @property
     def _has_remote_falcon(self) -> bool:

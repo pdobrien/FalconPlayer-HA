@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 import json
+import re
 from typing import Any, Protocol
 from urllib.parse import quote
 
@@ -31,6 +32,10 @@ from .const import (
     STATE_STOPPING_LOOP,
     STATE_STOPPING_NOW,
     STATE_TESTING,
+    WIFI_EXCELLENT,
+    WIFI_FAIR,
+    WIFI_GOOD,
+    WIFI_WEAK,
 )
 
 TIMEOUT = aiohttp.ClientTimeout(total=10, connect=5)
@@ -165,6 +170,7 @@ class FppLights:
     ranges: tuple[tuple[int, int], ...]
     channels_per_node: int = 3
     props: tuple[str, ...] = ()
+    pixels: int | None = None
 
     @property
     def channel_set(self) -> str:
@@ -190,6 +196,43 @@ class FppModelState:
     effect: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class FppWifi:
+    """How well a controller receives its Wi-Fi."""
+
+    signal: int  # dBm
+    quality: str
+
+
+def parse_wifi(data: Any, before: FppWifi | None = None) -> FppWifi | None:
+    """Parse the signal of the Wi-Fi in use, or of the best if there are more."""
+    signals = []
+    for item in map(_dict, data if isinstance(data, list) else []):
+        level = _int(item.get("level"))
+        # Without a connection it is 0. Old drivers only know a percentage.
+        if level and item.get("unit") == "pct":
+            level = round(level / 2) - 100
+        if level and level < 0:
+            signals.append(level)
+    if not signals:
+        return None
+    signal = max(signals)
+    # It always varies a bit. That is no reason to go back and forth.
+    weak = -67 if before and before.quality == WIFI_WEAK else -70
+    if signal > -50:
+        quality = WIFI_EXCELLENT
+    elif signal > -60:
+        quality = WIFI_GOOD
+    else:
+        quality = WIFI_FAIR if signal > weak else WIFI_WEAK
+    return FppWifi(signal, quality)
+
+
+def warning_key(warning: str) -> str:
+    """Return a warning without measured values, which differ each time."""
+    return re.sub(r"\s*\(~?\d[\d.]* ?[a-z%]+\)", "", warning)
+
+
 def parse_strings(data: dict[str, Any]) -> list[FppLights]:
     """Parse a pixel string output file into the ports that have pixels."""
     ports: list[FppLights] = []
@@ -208,6 +251,7 @@ def parse_strings(data: dict[str, Any]) -> list[FppLights]:
                 ranges: list[tuple[int, int]] = []
                 props: list[str] = []
                 sizes: set[int] = set()
+                total = 0
                 for string in port.get(f"virtualStrings{letter}") or []:
                     string = _dict(string)
                     pixels = _int(string.get("pixelCount")) or 0
@@ -218,6 +262,7 @@ def parse_strings(data: dict[str, Any]) -> list[FppLights]:
                     size = len(str(string.get("colorOrder") or "RGB"))
                     nodes = (pixels + group - 1) // group
                     ranges.append((start + 1, start + nodes * size))
+                    total += pixels
                     sizes.add(size)
                     if name := _str(string.get("description")):
                         props.append(name)
@@ -229,6 +274,7 @@ def parse_strings(data: dict[str, Any]) -> list[FppLights]:
                             ranges=tuple(ranges),
                             channels_per_node=sizes.pop() if len(sizes) == 1 else 3,
                             props=tuple(props),
+                            pixels=total,
                         )
                     )
     return ports
@@ -371,6 +417,8 @@ class FppStatus:
     next_playlist: str | None = None
     next_start: datetime | None = None
     warnings: tuple[str, ...] = ()
+    # Those that someone chose not to see
+    ignored_warnings: tuple[str, ...] = ()
     power_bad: bool | None = None
     mqtt_configured: bool = False
     mqtt_connected: bool = False
@@ -661,6 +709,13 @@ class FppClient:
         # Unknown query options are ignored by releases that lack them.
         data = _dict(await self._get("system/status?nonetwork=1&noplugins=1"))
         return FppInfo.from_json(_dict(data.get("advancedView")), data)
+
+    async def get_wifi(self, before: FppWifi | None) -> FppWifi | None:
+        """Get the signal, if the controller uses Wi-Fi."""
+        try:
+            return parse_wifi(await self._get("network/wifi/strength"), before)
+        except FppResponseError:
+            return None
 
     async def get_status(self) -> FppStatus:
         """Get the player status."""

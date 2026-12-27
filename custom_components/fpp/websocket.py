@@ -49,6 +49,8 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_library)
     websocket_api.async_register_command(hass, ws_plugin_icon)
     websocket_api.async_register_command(hass, ws_logs)
+    websocket_api.async_register_command(hass, ws_ports)
+    websocket_api.async_register_command(hass, ws_ignore_warning)
 
 
 @callback
@@ -353,3 +355,39 @@ def ws_logs(
     connection.send_result(msg["id"])
     journal = journals.get(entry)
     send(journal, journal.happenings, True)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "fpp/ports", vol.Required("entity_id"): cv.entity_id}
+)
+@callback
+def ws_ports(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """List the ports with what is plugged in there."""
+    if entry := _async_get_entry(hass, connection, msg):
+        connection.send_result(
+            msg["id"],
+            [
+                {"name": port.name, "props": port.props, "pixels": port.pixels}
+                for port in entry.runtime_data.system.data.test_ports
+            ],
+        )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/ignore_warning",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("warning"): str,
+        vol.Required("ignore"): bool,
+    }
+)
+@callback
+def ws_ignore_warning(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Choose whether a warning of FPP counts as a problem."""
+    if entry := _async_get_entry(hass, connection, msg):
+        entry.runtime_data.status.async_ignore(msg["warning"], msg["ignore"])
+        connection.send_result(msg["id"])

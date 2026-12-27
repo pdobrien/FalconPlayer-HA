@@ -69,6 +69,7 @@ Each controller is one device.
 | Brightness | The level of the `fpp-brightness` plugin, if it is installed |
 | Port fuses, Total current | On boards that measure this. Port fuses lists the ports that tripped |
 | Warnings, Power supply, Restart needed, FPP update, FPP service, Scheduler | Problems and health |
+| Wi-Fi signal | On controllers with Wi-Fi, in dBm. The `quality` attribute has FPP's word for it: excellent, good, fair or weak |
 | Storage used, CPU temperature, and what your cape measures | Diagnostics, with long-term statistics |
 | Restart FPP service | Restarts the player. This stops a running show |
 | Reboot, Start next scheduled item, CPU usage, Memory usage, MQTT | MQTT shows whether FPP reaches its broker, and is unknown when FPP does not use one |
@@ -106,7 +107,7 @@ The card is made of blocks. Each has a title that opens and closes it, with a sh
 - **Switches** are the switches and lights you choose, such as those of your power supplies.
 - **Automations** are the ones you choose. Turn them on or off, and see when they last ran. **Run now** also works while one is disabled, and skips its conditions. During a show it asks again. Turning one off does not stop it when it is already running.
 - **Cameras** shows as many cameras and image entities as you like. The pictures are new every 10 seconds, or every 3 seconds while lights are on. Select one for the live view. With an odd number, the first one is large.
-- **Controllers** lists each one with its highest temperature, lowest voltage and total current. **Open FPP** opens its own page in a new tab. Open a controller for its problems, a restart button when FPP needs one, and its processor, memory and storage use. On boards that measure it, you also see the current of each port, with a switch for its power. FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. Switching a port with a tripped fuse on resets the fuse.
+- **Controllers** lists each one with its highest temperature, lowest voltage, total current and Wi-Fi signal. A weak signal, -70 dBm or lower, is a problem. **Open FPP** opens its own page in a new tab. Open a controller for its problems, a restart button when FPP needs one, and its processor, memory and storage use. Below that are the ports with the props that are plugged in there. On boards that measure it, you also see the current of each port, with a switch for its power, and on others the number of pixels. FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. Switching a port with a tripped fuse on resets the fuse. When you know that a warning of FPP is harmless, choose **Ignore** next to it. It no longer counts as a problem on that controller, also when the numbers in it change. To take that back, choose **Stop ignoring**, or use the options of that controller's integration entry.
 - **Plugins** has Remote Falcon, PulseMesh and Tailscale, if they are installed. Open Remote Falcon to see what waits and what visitors choose most, allow or stop requests, clear them, or restart the listener.
 - **Test lights** has arrows that walk along the ports and models, which is handy outside with a phone.
 - **Run command** has all commands of a controller, also those of its plugins, with a form for each. It shows what FPP answers. The only exceptions are commands made of other commands, such as *If*.
@@ -166,7 +167,7 @@ It starts 30 minutes before the show. Change that in the options of your player'
 
 The controllers can be off the rest of the time. Home Assistant remembers the schedule, so it also notices when the player does not turn on. After changing the schedule in FPP, leave the player on for a minute.
 
-FPP's own warnings, a weak power supply and a needed restart are mentioned, but do not count as a problem. Shows that follow each other count as one.
+FPP's own warnings, weak Wi-Fi, a weak power supply and a needed restart are mentioned, but do not count as a problem. Shows that follow each other count as one.
 
 **Show check** is *Ready*, *Not ready* or *Checking*, with the details in its attributes. Each result worth a message is also the event `fpp_show_check`. It can also send [messages to your phone](#messages-on-your-phone).
 

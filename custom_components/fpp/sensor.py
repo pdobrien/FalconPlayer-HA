@@ -19,6 +19,7 @@ from homeassistant.const import (
     MAX_LENGTH_STATE_STATE,
     PERCENTAGE,
     REVOLUTIONS_PER_MINUTE,
+    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     EntityCategory,
     Platform,
     UnitOfElectricCurrent,
@@ -208,6 +209,13 @@ async def async_setup_entry(
     async_add_entities(
         [FppSystemSensor(entry, description) for description in SYSTEM_SENSORS]
     )
+    async_add_as_found(
+        entry,
+        data.system,
+        async_add_entities,
+        lambda: ["wifi"] if data.system.data.wifi else [],
+        lambda _: [FppWifiSensor(entry)],
+    )
     if data.show:
         async_add_entities([FppRequestsSensor(entry, data.show)])
     async_add_as_found(
@@ -357,6 +365,32 @@ class FppSystemSensor(FppEntity[FppSystemCoordinator], SensorEntity):
     def native_value(self) -> float | None:
         """Return the value."""
         return self.entity_description.value_fn(self.coordinator.data.info)
+
+
+class FppWifiSensor(FppEntity[FppSystemCoordinator], SensorEntity):
+    """How well the controller receives its Wi-Fi."""
+
+    _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_translation_key = "wifi_signal"
+
+    def __init__(self, entry: FppConfigEntry) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.system, "wifi_signal")
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the signal."""
+        wifi = self.coordinator.data.wifi
+        return wifi.signal if wifi else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return what to think of it."""
+        wifi = self.coordinator.data.wifi
+        return {"quality": wifi.quality if wifi else None}
 
 
 class FppHardwareSensor(FppEntity[FppStatusCoordinator], SensorEntity):

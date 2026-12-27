@@ -156,7 +156,15 @@
         "name": "FPP update"
       },
       "warnings": {
-        "name": "Warnings"
+        "name": "Warnings",
+        "state_attributes": {
+          "ignored": {
+            "name": "Ignored"
+          },
+          "warnings": {
+            "name": "Warnings"
+          }
+        }
       }
     },
     "button": {
@@ -328,6 +336,20 @@
       },
       "total_current": {
         "name": "Total current"
+      },
+      "wifi_signal": {
+        "name": "Wi-Fi signal",
+        "state_attributes": {
+          "quality": {
+            "name": "Quality",
+            "state": {
+              "excellent": "Excellent",
+              "fair": "Fair",
+              "good": "Good",
+              "weak": "Weak"
+            }
+          }
+        }
       }
     },
     "switch": {
@@ -397,12 +419,14 @@
     "step": {
       "general": {
         "data": {
+          "ignored_warnings": "Ignored warnings",
           "model_lights": "Add a light for each model",
           "mqtt_topic": "MQTT topic",
           "scan_interval": "Update interval",
           "use_mqtt": "Use MQTT for instant updates"
         },
         "data_description": {
+          "ignored_warnings": "FPP warnings that do not count as a problem. You can also choose them on the dashboard card",
           "model_lights": "Control each model by itself, with colors and effects. This can add many lights",
           "mqtt_topic": "Leave empty to detect it. It looks like falcon/player/FPP",
           "scan_interval": "How often to ask the controller for its status",
