@@ -40,6 +40,16 @@ CONF_LIGHT: Final = "daylight_light"
 CONF_LIGHT_BRIGHTNESS: Final = "daylight_light_brightness"
 CONF_NOTIFY: Final = "notify"
 CONF_REQUEST_PAUSE: Final = "request_pause"
+CONF_WEATHER: Final = "weather"
+CONF_WEATHER_NOTIFY: Final = "weather_notify"
+CONF_WEATHER_QUIET: Final = "weather_quiet"
+CONF_WEATHER_RAIN: Final = "weather_rain"
+CONF_WEATHER_RAIN_CHANCE: Final = "weather_rain_chance"
+CONF_WEATHER_SNOW: Final = "weather_snow"
+CONF_WEATHER_SNOW_CHANCE: Final = "weather_snow_chance"
+CONF_WEATHER_SOURCES: Final = "weather_sources"
+CONF_WEATHER_WIND: Final = "weather_wind"
+CONF_WEATHER_WIND_SPEED: Final = "weather_wind_speed"
 CONF_IGNORED_WARNINGS: Final = "ignored_warnings"
 CONF_MODEL_LIGHTS: Final = "model_lights"
 CONF_MQTT_TOPIC: Final = "mqtt_topic"
@@ -63,6 +73,8 @@ TEST_SCAN_INTERVAL: Final = timedelta(seconds=2)
 EVENT_SHOW_CHECK: Final = f"{DOMAIN}_show_check"
 # Fired when something goes wrong during a show, and when it is solved
 EVENT_SHOW_PROBLEM: Final = f"{DOMAIN}_show_problem"
+# Fired when rain, snow or wind is on its way
+EVENT_WEATHER_ALERT: Final = f"{DOMAIN}_weather_alert"
 
 # How well the Wi-Fi of a controller works, in the words that FPP uses
 WIFI_EXCELLENT: Final = "excellent"

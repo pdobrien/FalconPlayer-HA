@@ -41,6 +41,7 @@ from .favorites import DATA_FAVORITES, FavoritesStore
 from .journal import DATA_JOURNALS, async_setup_journals
 from .levels import DATA_LEVELS, LevelStore
 from .names import async_get_local_name
+from .outlook import DATA_OUTLOOKS, async_setup_outlooks
 from .pixels import DATA_PIXELS, PixelCounts
 from .plugins import FppPluginCoordinator, RemoteFalconCoordinator
 from .push import FppPush
@@ -72,6 +73,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     daylight = hass.data[DATA_DAYLIGHT] = DaylightStore(hass)
     await daylight.async_load()
     await async_setup_extensions(hass)
+    await async_setup_outlooks(hass)
     return True
 
 
@@ -80,6 +82,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     checks = hass.data[DATA_CHECKS]
     # Options may have changed, also when the controller is off.
     checks.async_reschedule(entry)
+    hass.data[DATA_OUTLOOKS].async_reschedule(entry)
     session = async_get_clientsession(hass)
     url = entry.data[CONF_URL]
     login = entry.data.get(CONF_USERNAME), entry.data.get(CONF_PASSWORD)
@@ -216,6 +219,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         levels.async_forget(entry)
     if daylight := hass.data.get(DATA_DAYLIGHT):
         daylight.async_forget(entry)
+    if outlooks := hass.data.get(DATA_OUTLOOKS):
+        outlooks.async_forget(entry)
     if extensions := hass.data.get(DATA_EXTENSIONS):
         await extensions.async_forget(entry)
 

@@ -10,6 +10,7 @@
 - [Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone)
 - [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show)
 - [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness)
+- [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts)
 - [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs)
 - [Remote Falcon and other plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins)
 

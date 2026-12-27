@@ -24,6 +24,10 @@ Always on top. It has the song, the string of lights that shows how far it is, a
 
 Whether the brightness follows the light outside, and what it is doing now. Open it for all settings. Only an administrator can change them. It is there when the player has the `fpp-brightness` plugin. See [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#brightness-by-daylight).
 
+## Weather alerts
+
+Rain, snow and wind that are expected in the next 24 hours, and whether you get a message about them. Open it for all settings. Only an administrator can change them. It is there when you have a weather integration with a forecast by the hour. See [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts).
+
 ## Switches
 
 The switches and lights you choose, such as those of your power supplies.
@@ -87,6 +91,7 @@ blocks:  # in this order; all of them when left out. New blocks do not appear by
   - show
   - play
   - daylight
+  - alerts
   - switches
   - automations
   - cameras

@@ -32,6 +32,9 @@ const WEATHER = {
   partlycloudy: "weather-partly-cloudy",
   "snowy-rainy": "weather-snowy-rainy",
 };
+const EXPECTED = { rain: "mdi:weather-pouring", snow: "mdi:weather-snowy-heavy", wind: "mdi:weather-windy" };
+// What a forecast can tell
+const GIVES = { chance: "chance of rain", amount: "amount of rain", speed: "wind", gust: "gusts" };
 // Shown until the plugin's own picture is there
 const PLUGIN_ICONS = { remote_falcon: "mdi:bird", pulsemesh: "mdi:cast-audio", tailscale: "mdi:vpn" };
 
@@ -40,6 +43,7 @@ const BLOCKS = {
   show: "Show and problems",
   play: "Play",
   daylight: "Brightness by daylight",
+  alerts: "Weather alerts",
   switches: "Switches",
   automations: "Automations",
   cameras: "Cameras",
@@ -49,7 +53,7 @@ const BLOCKS = {
   commands: "Run command",
   logs: "Logs",
 };
-const CLOSED = ["daylight", "test", "commands", "logs"]; // until someone opens them
+const CLOSED = ["daylight", "alerts", "test", "commands", "logs"]; // until someone opens them
 const OTHER = "other"; // no entity ID
 const LOG_SOURCES = {
   fpp: "FPP",
@@ -447,6 +451,19 @@ const STYLE = `
   .unit span { position: absolute; right: 12px; top: 0; line-height: 44px; pointer-events: none; }
   .daylight small { font-size: 13px; line-height: 1.45; color: var(--secondary-text-color); }
   .daylight .wrong { margin: 0; font-size: 14px; color: var(--error-color, #e5383b); }
+  .expected { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.4; }
+  .expected li { display: grid; grid-template-columns: 22px 1fr; gap: 10px; --mdc-icon-size: 22px; }
+  .kinds { display: grid; gap: 6px; }
+  .kinds > div { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 96px; gap: 10px; align-items: center;
+    min-height: 44px; font-size: 15px; }
+  .kinds small { text-align: right; }
+  .kinds .unit input { padding-right: 46px; }
+  .tick { display: grid; gap: 2px; margin: 0; padding: 0; border: 0; min-width: 0; }
+  .tick legend { padding: 0 0 2px; font-size: 14px; color: var(--secondary-text-color); }
+  .tick label { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 12px; align-items: center;
+    min-height: 44px; padding: 4px 0; box-sizing: border-box; font-size: 15px; cursor: pointer; overflow-wrap: anywhere; }
+  .tick input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
+  .tick small { display: block; }
   .controllers { list-style: none; margin: 0; padding: 0; }
   .controllers summary { display: grid; grid-template-columns: 10px 1fr auto 12px; gap: 2px 12px;
     align-items: center; align-content: center; min-height: 44px; padding: 6px 0;
@@ -690,6 +707,7 @@ class FppCard extends HTMLElement {
     this._followForecast(undefined);
     this._followLogs();
     this._followDaylight();
+    this._followAlerts();
   }
 
   // Building the page, once
@@ -1022,6 +1040,7 @@ class FppCard extends HTMLElement {
     );
     block("play", transport, stopChoices, longerBox, start, presets, levels);
     this._buildDaylight(ref, pick, toggle, block);
+    this._buildAlerts(ref, toggle, block);
     block("switches", ref("power", el("div", { className: "tiles" })));
     block("automations", ref("automations", el("ul", { className: "automations" })));
     block("cameras", ref("cameras", el("div", { className: "cameras" })));
@@ -1077,6 +1096,7 @@ class FppCard extends HTMLElement {
     if (open && name === "cameras") this._tick();
     if (name === "logs") this._followLogs();
     if (open && name === "daylight") this._showDaylight();
+    if (open && name === "alerts") this._showAlerts();
   }
 
   _showOpen(name) {
@@ -1124,6 +1144,7 @@ class FppCard extends HTMLElement {
     const heights = {
       play: 190 + (config.presets && this._main?.presets.length ? 58 : 0) + (config.levels ? 64 : 0),
       daylight: 420,
+      alerts: 560,
       switches: rows(config.power.length, 144, 52),
       automations: config.automations.length * 48,
       cameras: pictures(config.cameras.length),
@@ -1291,6 +1312,7 @@ class FppCard extends HTMLElement {
     this._setLevel("volume", Math.round((volume ?? 0) * 100));
     this._setLevel("brightness", Number(brightness?.state));
     this._updateDaylight();
+    this._updateAlerts();
 
     this._updateCheck(active);
     this._updateQueue(usable && active && !testing);
@@ -2328,6 +2350,356 @@ class FppCard extends HTMLElement {
     const on = daylightSwitch.getAttribute("aria-checked") !== "true";
     daylightSwitch.setAttribute("aria-checked", String(on));
     this._call("switch", on ? "turn_on" : "turn_off", this._main?.ids["switch.daylight"]);
+  }
+
+  // Messages about the weather that is coming
+
+  _buildAlerts(ref, toggle, block) {
+    const kind = (name, label, words, field, extra) => {
+      const input = ref(
+        field,
+        el("input", {
+          type: "number",
+          inputMode: "numeric",
+          min: 1,
+          "aria-label": `${label}, ${words}`,
+          oninput: () => this._editAlerts({ [field]: input.value }),
+          ...extra,
+        }),
+      );
+      return el(
+        "div",
+        {},
+        ref(
+          name,
+          toggle(label, () => this._editAlerts({ [name]: refs()[name].getAttribute("aria-checked") !== "true" })),
+        ),
+        el("span", {}, label),
+        el("small", {}, words),
+        el("span", { className: "unit" }, input, ref(`${field}_unit`, el("span", {}, "%"))),
+      );
+    };
+    const refs = () => this._refs;
+    const percent = { step: 1, max: 100 };
+    block(
+      "alerts",
+      el(
+        "div",
+        { className: "daylight" },
+        ref(
+          "alertsRow",
+          el(
+            "div",
+            { className: "repeat" },
+            ref("alertsSwitch", toggle("Weather alerts", () => this._toggleAlerts())),
+            ref("alertsText", el("span", { role: "status" })),
+          ),
+        ),
+        ref("expected", el("ul", { className: "expected", "aria-label": "Expected" })),
+        ref(
+          "alertsForm",
+          el(
+            "form",
+            {
+              className: "fields",
+              noValidate: true,
+              onsubmit: (event) => {
+                event.preventDefault();
+                this._saveAlerts();
+              },
+            },
+            el(
+              "div",
+              { className: "kinds" },
+              kind("weather_rain", "Rain", "chance from", "weather_rain_chance", percent),
+              kind("weather_snow", "Snow", "chance from", "weather_snow_chance", percent),
+              kind("weather_wind", "Wind", "or gusts from", "weather_wind_speed", { step: "any", inputMode: "decimal" }),
+            ),
+            ref("weather_sources", el("fieldset", { className: "tick" })),
+            ref("gustHint", el("small")),
+            ref("weather_notify", el("fieldset", { className: "tick" })),
+            el(
+              "div",
+              { className: "repeat" },
+              ref(
+                "weather_quiet",
+                toggle("No messages at night", () =>
+                  this._editAlerts({ weather_quiet: refs().weather_quiet.getAttribute("aria-checked") !== "true" }),
+                ),
+              ),
+              el("span", {}, "No messages between 10 PM and 7 AM. What is still coming then is told at 7 AM."),
+            ),
+            ref("alertsError", el("p", { className: "wrong", role: "alert", hidden: true })),
+            ref(
+              "alertsButtons",
+              el(
+                "div",
+                { className: "row", hidden: true },
+                ref("alertsSave", el("button", { type: "submit", className: "grow main" }, "Save")),
+                el(
+                  "button",
+                  { type: "button", className: "grow", onclick: () => this._editAlerts(undefined) },
+                  "Undo changes",
+                ),
+              ),
+            ),
+            ref(
+              "alertsTest",
+              el("button", { type: "button", onclick: () => this._testAlerts() }, "Send a test message"),
+            ),
+            ref("alertsAdmin", el("small", {}, "Only an administrator can change this.")),
+          ),
+        ),
+      ),
+    );
+  }
+
+  _updateAlerts() {
+    const hourly = Object.values(this._hass.states).some(
+      ({ entity_id: id, attributes }) =>
+        id.startsWith("weather.") && (attributes.supported_features ?? 0) & HOURLY_FORECAST,
+    );
+    this._offer("alerts", this._entity && hourly);
+    this._followAlerts();
+    this._showAlerts();
+  }
+
+  /** Hear what is coming for as long as the block is there, also while it is closed. */
+  _followAlerts() {
+    const wanted = this.isConnected && this._blocks.alerts.shown ? this._entity : undefined;
+    if (wanted === this._alertsOf) return;
+    this._alertsOf = wanted;
+    this._stopAlerts?.then((stop) => stop()).catch(() => undefined);
+    this._stopAlerts = undefined;
+    this._alerts = undefined;
+    this._alertsDraft = undefined;
+    this._alertsProblem = "";
+    if (!wanted) return;
+    this._stopAlerts = this._hass.connection.subscribeMessage(
+      (now) => {
+        if (wanted !== this._alertsOf) return;
+        this._alerts = now;
+        this._showAlerts();
+      },
+      { type: `${PLATFORM}/weather`, entity_id: wanted },
+    );
+    this._stopAlerts.catch((error) => {
+      if (wanted !== this._alertsOf) return;
+      this._alertsProblem =
+        error?.code === "unknown_command"
+          ? "Restart Home Assistant to use this."
+          : `Could not get this: ${error?.message || "no answer"}`;
+      this._showAlerts();
+    });
+  }
+
+  _showAlerts() {
+    const { _refs: refs, _alerts: now } = this;
+    if (!now) {
+      for (const name of ["alertsForm", "alertsSwitch", "expected"]) setHidden(refs[name], true);
+      setHidden(refs.alertsRow, !this._alertsProblem);
+      setText(refs.alertsText, this._alertsProblem);
+      this._summarize("alerts", "");
+      return;
+    }
+    const { options, expected } = now;
+    const on = options.weather;
+    const items = (on && expected) || [];
+    const names = items.map(({ kind }) => kind).join(", ");
+    this._summarize(
+      "alerts",
+      !on ? "Off" : !expected ? "No forecast" : names ? `${names[0].toUpperCase()}${names.slice(1)} expected` : "Nothing expected",
+      on && (!expected || Boolean(names)),
+    );
+    setHidden(refs.alertsRow, false);
+    setHidden(refs.alertsSwitch, false);
+    refs.alertsSwitch.setAttribute("aria-checked", String(Boolean(on || this._alertsDraft)));
+    refs.alertsSwitch.disabled = this._hass.user?.is_admin === false;
+    setText(
+      refs.alertsText,
+      !on && this._alertsDraft
+        ? "Choose what you want to hear about, and select Save."
+        : !on
+          ? "Sends a message to your phone when rain, snow or strong wind is in the forecast for the next 24 hours."
+          : !expected
+            ? "None of your forecasts answers. This looks again every 15 minutes."
+            : names
+              ? "In the next 24 hours:"
+              : "Nothing to worry about in the next 24 hours.",
+    );
+    setHidden(refs.expected, !items.length);
+    const key = JSON.stringify(items);
+    if (refs.expected.dataset.key !== key) {
+      refs.expected.dataset.key = key;
+      refs.expected.replaceChildren(
+        ...items.map(({ kind, text }) => el("li", {}, el("ha-icon", { icon: EXPECTED[kind] }), el("span", {}, text))),
+      );
+    }
+    if (this._opened.alerts) this._showAlertsForm();
+  }
+
+  _savedAlerts() {
+    const { options, sources } = this._alerts;
+    const phones = this._phones().map(({ entity_id: id }) => id);
+    return {
+      ...options,
+      weather_sources: options.weather_sources ?? sources.map(({ entity_id: id }) => id),
+      // With one phone, there is nothing to choose.
+      weather_notify: options.weather_notify ?? (phones.length === 1 ? phones : []),
+    };
+  }
+
+  _phones() {
+    return Object.values(this._hass.states)
+      .filter(({ entity_id: id }) => id.startsWith("notify."))
+      .sort((a, b) => a.entity_id.localeCompare(b.entity_id));
+  }
+
+  /** Change something in the form. Nothing happens before it is saved. */
+  _editAlerts(change) {
+    this._alertsError = "";
+    this._alertsDraft = change && { ...(this._alertsDraft ?? this._savedAlerts()), weather: true, ...change };
+    this._showAlerts();
+  }
+
+  /** Show boxes to tick, and keep them while someone uses them. */
+  _showTicks(name, title, items, chosen, nothing) {
+    const box = this._refs[name];
+    const key = JSON.stringify(items);
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.replaceChildren(
+        el("legend", {}, title),
+        ...items.map(([id, label, more]) =>
+          el(
+            "label",
+            {},
+            el("input", {
+              type: "checkbox",
+              value: id,
+              onchange: () =>
+                this._editAlerts({ [name]: [...box.querySelectorAll("input:checked")].map(({ value }) => value) }),
+            }),
+            el("span", {}, label, ...(more ? [el("small", {}, more)] : [])),
+          ),
+        ),
+        ...(items.length ? [] : [el("small", {}, nothing)]),
+      );
+    }
+    for (const input of box.querySelectorAll("input")) input.checked = chosen.includes(input.value);
+  }
+
+  _showAlertsForm() {
+    const { _refs: refs, _hass: hass, _alerts: now, _alertsDraft: draft } = this;
+    setHidden(refs.alertsForm, !now.options.weather && !draft);
+    if (refs.alertsForm.hidden) return;
+    const form = draft ?? this._savedAlerts();
+    const admin = hass.user?.is_admin !== false;
+    for (const name of ["weather_rain", "weather_snow", "weather_wind", "weather_quiet"]) {
+      refs[name].setAttribute("aria-checked", String(Boolean(form[name])));
+      refs[name].disabled = !admin;
+    }
+    const numbers = ["weather_rain_chance", "weather_snow_chance", "weather_wind_speed"];
+    for (const name of numbers) {
+      const value = String(form[name] ?? "");
+      if (refs[name].value !== value && this.shadowRoot.activeElement !== refs[name]) refs[name].value = value;
+    }
+    setText(refs.weather_wind_speed_unit, now.unit);
+
+    const nameOf = (id) => hass.states[id]?.attributes.friendly_name ?? id;
+    const known = new Map(now.sources.map((source) => [source.entity_id, source]));
+    const more = (ids, all) => [...all, ...ids.filter((id) => !all.includes(id))];
+    this._showTicks(
+      "weather_sources",
+      "Forecasts",
+      more(form.weather_sources, [...known.keys()]).map((id) => {
+        const { name, gives } = known.get(id) ?? { name: nameOf(id) };
+        const words = gives?.map((item) => GIVES[item]).join(", ");
+        return [id, name, words ? words[0].toUpperCase() + words.slice(1) : "No forecast now"];
+      }),
+      form.weather_sources,
+      "No weather integration with a forecast by the hour.",
+    );
+    const chosen = form.weather_sources.map((id) => known.get(id)?.gives).filter(Boolean);
+    const gustless = form.weather_wind && chosen.length && !chosen.some((gives) => gives.includes("gust"));
+    setText(
+      refs.gustHint,
+      gustless
+        ? "These forecasts have no gusts, so only the wind itself counts. Open-Meteo has them, and is free: add it under Settings, Devices & services."
+        : "One forecast is enough for a message. One without chances counts when it expects rain or snow.",
+    );
+    this._showTicks(
+      "weather_notify",
+      "Send messages to",
+      more(
+        form.weather_notify,
+        this._phones().map(({ entity_id: id }) => id),
+      ).map((id) => [id, nameOf(id)]),
+      form.weather_notify,
+      "Install the Home Assistant app on your phone and sign in, and it shows up here.",
+    );
+
+    setText(refs.alertsError, this._alertsError ?? "");
+    setHidden(refs.alertsError, !this._alertsError);
+    setHidden(refs.alertsButtons, !draft);
+    setHidden(refs.alertsTest, Boolean(draft) || !admin);
+    setHidden(refs.alertsAdmin, admin);
+    refs.alertsSave.disabled = Boolean(this._savingAlerts) || !form.weather_sources.length || !form.weather_notify.length ||
+      numbers.some((name) => form[name] === "");
+    for (const input of refs.alertsForm.querySelectorAll("input")) input.disabled = !admin;
+  }
+
+  async _chooseAlerts(options) {
+    this._savingAlerts = true;
+    this._showAlerts();
+    try {
+      await this._hass.callWS({ type: `${PLATFORM}/weather/choose`, entity_id: this._entity, options });
+      this._alertsDraft = undefined;
+      this._alertsError = "";
+    } catch (error) {
+      this._alertsError =
+        error.code === "invalid_format" ? "Enter a chance from 1% to 100%, and a wind of 1 or more." : error.message;
+    }
+    this._savingAlerts = false;
+    this._showAlerts();
+  }
+
+  _saveAlerts() {
+    if (!this._alertsDraft || this._refs.alertsSave.disabled) return;
+    const form = this._alertsDraft;
+    this._chooseAlerts({
+      ...form,
+      weather_rain_chance: Number(form.weather_rain_chance),
+      weather_snow_chance: Number(form.weather_snow_chance),
+      weather_wind_speed: Number(form.weather_wind_speed),
+    });
+  }
+
+  /** Turning it on for the first time only shows what there is to choose. */
+  _toggleAlerts() {
+    const { weather, weather_notify: phones, weather_sources: sources } = this._alerts.options;
+    if (weather) this._chooseAlerts({ weather: false });
+    else if (this._alertsDraft) this._editAlerts(undefined);
+    else {
+      this._editAlerts({});
+      if (phones?.length && sources?.length) this._saveAlerts();
+    }
+  }
+
+  async _testAlerts() {
+    const { alertsTest: button } = this._refs;
+    button.disabled = true;
+    try {
+      await this._hass.callWS({ type: `${PLATFORM}/weather/send`, entity_id: this._entity });
+      setText(button, "Sent");
+    } catch (error) {
+      this._alertsError = error.message;
+      this._showAlerts();
+    }
+    setTimeout(() => {
+      button.disabled = false;
+      setText(button, "Send a test message");
+    }, 4000);
   }
 
   /** Whether one brightness is for the player and its remotes. */

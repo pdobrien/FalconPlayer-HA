@@ -43,6 +43,14 @@
 
 **A moving head moves when the brightness changes.** The `fpp-brightness` plugin changes every channel. [Exclude its channels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#what-you-need).
 
+## Weather alerts
+
+**I hear about rain that does not come.** A forecast without a chance counts as soon as it expects some rain. Only choose forecasts with a chance, or raise the chance. See [which forecasts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts#which-forecasts).
+
+**I do not hear about gusts.** Few forecasts have them. The card tells what each one knows.
+
+**The block is not there.** You need a weather integration with a forecast by the hour. If you have one, your card may have its own list of blocks. Add it in the settings of the card.
+
 ## Remote Falcon
 
 **I hear about requests late.** Without an [API token](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token), the integration only hears about a song a few seconds before it plays.

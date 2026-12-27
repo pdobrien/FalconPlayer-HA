@@ -8,6 +8,7 @@ Run your [Falcon Player](https://github.com/FalconChristmas/fpp) light show from
 - **A map of your wiring.** A second card shows every controller, port and receiver with the props that are plugged in there, their pixels and their current. Test or turn off any of them right there.
 - **Full control.** Start playlists or single sequences, repeat, pause, skip, or stop after the current song. Press your command presets, or run any FPP command with a form that lists the choices.
 - **Brightness that follows the daylight.** Bright while it is still light outside, then gradually dimmer. By the sun, or by your own light sensor.
+- **Weather alerts.** A message on your phone when rain, snow, or wind and gusts above your limit are in the forecast for the next 24 hours.
 - **Light testing.** Test all lights, one port or one model, and step through them with your phone outside.
 - **Problems you would miss from inside.** Tripped fuses, remotes that do not play along, FPP's own warnings, and pending restarts and updates, next to the temperature and voltage of each controller.
 - **Ready before the show starts.** Half an hour before, or whenever you like, it checks that every controller is up and has the files it needs, and tells your phone.
@@ -61,6 +62,7 @@ The second card, **Falcon Player ports**, shows what is plugged in where. Test o
 | [Options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options) | Every setting of the integration |
 | [Check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show) | Know that everything is ready while there is still time to fix it |
 | <a name="messages-on-your-phone"></a>[Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone) | What you can hear about, and blueprints to change it |
+| [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts) | Rain, snow and wind a day ahead, and which forecasts to use |
 | <a name="a-longer-show"></a>[Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show) | Add time tonight, with everything that follows the show |
 | <a name="brightness-of-all-controllers"></a>[Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness) | One slider for all controllers, and lights that dim when it gets dark |
 | [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs) | What happened during the show |

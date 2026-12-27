@@ -116,6 +116,14 @@ response_variable: commands
 | `problems` | A list of texts |
 | `name`, `device_id` | The player |
 
+`fpp_weather_alert` comes with each [weather alert](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts):
+
+| Data | What it is |
+| --- | --- |
+| `alerts` | A list. Each has its `kind` (`rain`, `snow` or `wind`), `start`, `end`, `chance`, `wind_speed`, `wind_gust_speed` and `during_show` |
+| `messages` | The same in words |
+| `name`, `device_id` | The player |
+
 The event entity **Song request** has the type `requested` when a visitor asks, which needs a [Remote Falcon API token](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token), and `queued` when the song is about to play. Its attributes have the `title`, `artist` and `sequence`.
 
 ## Examples

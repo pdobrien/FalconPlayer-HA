@@ -71,6 +71,16 @@ from .const import (
     CONF_REMOTE_FALCON_TOKEN,
     CONF_REQUEST_PAUSE,
     CONF_USE_MQTT,
+    CONF_WEATHER,
+    CONF_WEATHER_NOTIFY,
+    CONF_WEATHER_QUIET,
+    CONF_WEATHER_RAIN,
+    CONF_WEATHER_RAIN_CHANCE,
+    CONF_WEATHER_SNOW,
+    CONF_WEATHER_SNOW_CHANCE,
+    CONF_WEATHER_SOURCES,
+    CONF_WEATHER_WIND,
+    CONF_WEATHER_WIND_SPEED,
     DAYLIGHT_OFF,
     DAYLIGHT_SENSOR,
     DAYLIGHT_SUN,
@@ -88,6 +98,7 @@ from .const import (
 from .coordinator import FppConfigEntry
 from .daylight import is_lux, levels_problem, source_problem, sun_height
 from .extend import async_without_time
+from .outlook import usual_options, weather_problem, wind_unit
 from .plugins import (
     RemoteFalconAuthError,
     RemoteFalconBlockedError,
@@ -184,6 +195,42 @@ def _daylight_levels(unit: str | None) -> vol.Schema:
             vol.Required(CONF_DARK_BRIGHTNESS, default=40): brightness,
             vol.Required(CONF_LIGHT): NumberSelector(light),
             vol.Required(CONF_LIGHT_BRIGHTNESS, default=100): brightness,
+        }
+    )
+
+
+def _weather(unit: str) -> vol.Schema:
+    chance = vol.All(
+        NumberSelector(
+            NumberSelectorConfig(
+                min=1, max=100, unit_of_measurement="%", mode=NumberSelectorMode.BOX
+            )
+        ),
+        vol.Coerce(int),
+    )
+    speed = NumberSelectorConfig(
+        min=1,
+        max=500,
+        step="any",
+        unit_of_measurement=unit,
+        mode=NumberSelectorMode.BOX,
+    )
+    return vol.Schema(
+        {
+            vol.Required(CONF_WEATHER, default=False): BooleanSelector(),
+            vol.Optional(CONF_WEATHER_SOURCES): EntitySelector(
+                EntitySelectorConfig(domain="weather", multiple=True)
+            ),
+            vol.Optional(CONF_WEATHER_NOTIFY): EntitySelector(
+                EntitySelectorConfig(domain="notify", multiple=True)
+            ),
+            vol.Required(CONF_WEATHER_RAIN): BooleanSelector(),
+            vol.Required(CONF_WEATHER_RAIN_CHANCE): chance,
+            vol.Required(CONF_WEATHER_SNOW): BooleanSelector(),
+            vol.Required(CONF_WEATHER_SNOW_CHANCE): chance,
+            vol.Required(CONF_WEATHER_WIND): BooleanSelector(),
+            vol.Required(CONF_WEATHER_WIND_SPEED): NumberSelector(speed),
+            vol.Required(CONF_WEATHER_QUIET): BooleanSelector(),
         }
     )
 
@@ -448,9 +495,9 @@ class FppOptionsFlow(OptionsFlowWithReload):
         """Choose a subject. A remote only has general options."""
         if self.hass.data[DATA_CHECKS].get(self.config_entry).remote:
             return await self.async_step_general()
-        menu = ["show", "daylight", "after_show", "general"]
+        menu = ["show", "daylight", "after_show", "weather", "general"]
         if self._has_remote_falcon:
-            menu.insert(3, "remote_falcon")
+            menu.insert(4, "remote_falcon")
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     @callback
@@ -612,6 +659,23 @@ class FppOptionsFlow(OptionsFlowWithReload):
             errors,
             reading=reading,
             **placeholders,
+        )
+
+    async def async_step_weather(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Messages about rain, snow and wind in the forecast."""
+        errors: dict[str, str] = {}
+        schema = _weather(wind_unit(self.hass))
+        if user_input is not None:
+            if not (problem := weather_problem(self.hass, user_input)):
+                return self._async_save(schema, user_input)
+            errors = dict([problem])
+        return self._async_form(
+            "weather",
+            schema,
+            user_input or usual_options(self.hass) | dict(self.config_entry.options),
+            errors,
         )
 
     async def async_step_remote_falcon(

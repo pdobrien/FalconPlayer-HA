@@ -48,12 +48,19 @@ def async_send(
     lines: Sequence[str],
 ) -> None:
     """Send a message, if wanted."""
-    if not wants(entry, alert):
-        return
+    if wants(entry, alert):
+        async_send_to(hass, entry.options[CONF_NOTIFY], title, lines)
+
+
+@callback
+def async_send_to(
+    hass: HomeAssistant, targets: Sequence[str], title: str, lines: Sequence[str]
+) -> None:
+    """Send a message."""
     if (more := len(lines) - MAX_LINES) > 0:
         lines = [*lines[:MAX_LINES], f"And {more} more"]
     message = "\n".join(lines)
-    for target in entry.options[CONF_NOTIFY]:
+    for target in targets:
         hass.async_create_task(
             _async_send(hass, target, title, message), f"fpp message to {target}"
         )

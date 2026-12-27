@@ -14,6 +14,7 @@ FalconPlayer-HA runs your [Falcon Player](https://github.com/FalconChristmas/fpp
 - [Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone): what you can hear about, and how to change it
 - [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show): add time tonight, with everything that follows the show
 - [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness): one slider for all controllers, and lights that dim when it gets dark
+- [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts): hear about rain, snow and wind a day ahead
 - [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs): what happened during the show
 - [Remote Falcon and other plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins): requests, listeners and remote access
 

@@ -15,6 +15,8 @@ from .const import (
     CONF_NOTIFY,
     CONF_REMOTE_FALCON_SECRET,
     CONF_REMOTE_FALCON_TOKEN,
+    CONF_WEATHER_NOTIFY,
+    CONF_WEATHER_SOURCES,
 )
 from .coordinator import FppConfigEntry
 from .favorites import DATA_FAVORITES
@@ -28,6 +30,8 @@ TO_REDACT = {
     CONF_REMOTE_FALCON_TOKEN,
     CONF_URL,
     CONF_USERNAME,
+    CONF_WEATHER_NOTIFY,
+    CONF_WEATHER_SOURCES,
     "dns_name",
     "host_name",
     "ip",

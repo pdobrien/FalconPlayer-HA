@@ -475,6 +475,15 @@
     },
     "update_failed": {
       "message": "Could not read from the controller: {error}"
+    },
+    "weather_no_phone": {
+      "message": "Choose who gets the messages"
+    },
+    "weather_no_source": {
+      "message": "Choose at least one forecast"
+    },
+    "weather_not_hourly": {
+      "message": "One of these has no forecast by the hour"
     }
   },
   "options": {
@@ -488,7 +497,10 @@
       "remote_falcon_both": "Enter both the token and the secret, or leave both empty",
       "remote_falcon_connect": "Could not reach Remote Falcon",
       "same_light": "Enter two different values",
-      "sun_order": "In daylight, the sun has to be higher than when it is dark"
+      "sun_order": "In daylight, the sun has to be higher than when it is dark",
+      "weather_no_phone": "Choose who gets the messages",
+      "weather_no_source": "Choose at least one forecast",
+      "weather_not_hourly": "One of these has no forecast by the hour"
     },
     "step": {
       "after_show": {
@@ -564,7 +576,8 @@
           "daylight": "Brightness by daylight",
           "general": "Updates, MQTT and lights",
           "remote_falcon": "Remote Falcon",
-          "show": "Show check and messages"
+          "show": "Show check and messages",
+          "weather": "Weather alerts"
         },
         "title": "Options"
       },
@@ -598,6 +611,28 @@
         },
         "description": "Choose a phone, and it gets a message about each subject that is on.",
         "title": "Show check and messages"
+      },
+      "weather": {
+        "title": "Weather alerts",
+        "description": "A message when rain, snow or wind is in the forecast for the next 24 hours. It looks every 15 minutes, all year, whether your controllers are on or not.",
+        "data": {
+          "weather": "Send weather alerts",
+          "weather_sources": "Forecasts",
+          "weather_notify": "Send messages to",
+          "weather_rain": "Rain",
+          "weather_rain_chance": "Least chance of rain",
+          "weather_snow": "Snow",
+          "weather_snow_chance": "Least chance of snow",
+          "weather_wind": "Wind",
+          "weather_wind_speed": "Wind or gusts from",
+          "weather_quiet": "No messages between 10 PM and 7 AM"
+        },
+        "data_description": {
+          "weather_sources": "They need a forecast by the hour. One is enough to get a message. Few know gusts: Open-Meteo does, for example",
+          "weather_rain_chance": "A forecast without chances counts when it expects rain",
+          "weather_snow_chance": "A forecast without chances counts when it expects snow",
+          "weather_quiet": "What is still coming in the morning is told at 7 AM"
+        }
       }
     }
   },

@@ -4,6 +4,8 @@ The integration can send them by itself. Open the options of your player's integ
 - Problems during the show, and when they are solved: tripped fuses, controllers that drop out or do not play along, FPP that stopped, and a lost connection to Remote Falcon or PulseMesh. Only what lasts longer than a minute counts, and turning everything off after the show is no problem. What happens a second time during the same show is told once more, and from then on only when it lasts 10 minutes.
 - Song requests, with a least time between messages. With a Remote Falcon API token, you hear about them when a visitor asks, and otherwise when the song is about to play.
 
+Messages about rain, snow and wind are apart from this. See [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts).
+
 If you hear too much or too little:
 
 - **Too many song requests:** raise the least time between messages.

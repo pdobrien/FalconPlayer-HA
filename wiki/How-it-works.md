@@ -79,6 +79,7 @@ Controllers are often off, so part of what you see comes from Home Assistant's o
 | `fpp.wiring` | Ports and props, and what you turned off |
 | `fpp.pixels` | The last count of pixels, and what you called normal |
 | `fpp.levels`, `fpp.daylight` | The brightness of each controller, and whether the daylight is followed |
+| `fpp.weather` | Which weather you were told about |
 | `fpp.extend` | A show that you extended, so that a restart does not lose it |
 | `fpp.logs` | The last three days of the [logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs), at most 1500 lines for each player |
 | `fpp.favorites` | How often each song was requested |
@@ -102,6 +103,7 @@ All of it is in [custom_components/fpp](https://github.com/pdobrien/FalconPlayer
 | `coordinator.py`, `push.py`, `names.py` | Asking regularly, MQTT, and *.local* names |
 | `check.py`, `watch.py`, `alerts.py` | The check before a show, problems during it, and messages |
 | `extend.py`, `levels.py`, `daylight.py` | Extending, and brightness |
+| `outlook.py` | Weather alerts |
 | `wiring.py`, `pixels.py`, `testing.py` | Ports and props, counting pixels, and light tests |
 | `plugins.py`, `journal.py`, `logs.py` | Plugins, and the logs |
 | `www/fpp-card.js` | Both cards |

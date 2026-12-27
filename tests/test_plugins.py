@@ -720,6 +720,7 @@ async def test_options(hass: HomeAssistant, fpp: FakeFpp) -> None:
         "show",
         "daylight",
         "after_show",
+        "weather",
         "remote_falcon",
         "general",
     ]

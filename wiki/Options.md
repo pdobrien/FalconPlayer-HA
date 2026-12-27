@@ -31,6 +31,20 @@ You can also change these on the [dashboard card](https://github.com/pdobrien/Fa
 | --- | --- | --- |
 | Automations that run later, too | none | The automations that have to wait when you [extend a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show). They need a trigger with a fixed time |
 
+## Weather alerts
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| Send weather alerts | off | A message when rain, snow or wind is in the forecast for the next 24 hours |
+| Forecasts | none | One or more weather entities with a forecast by the hour |
+| Send messages to | nobody | These can be other phones than for the messages about the show |
+| Rain, and its least chance | on, 50% | |
+| Snow, and its least chance | on, 50% | |
+| Wind, and from which speed | on, 25 mph or 40 km/h | Gusts count too |
+| No messages between 10 PM and 7 AM | on | |
+
+You can also change these on the [dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#weather-alerts). See [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts).
+
 ## Remote Falcon
 
 Only when the plugin is on the player.
