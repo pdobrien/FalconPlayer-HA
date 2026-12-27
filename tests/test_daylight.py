@@ -164,6 +164,64 @@ async def test_dusk(
     assert told(fpp) == []
 
 
+@pytest.mark.parametrize(
+    ("height", "looks", "lowest", "after"),
+    [
+        # A shadow for two minutes, and for five
+        (3, 4, 86, 86),
+        (3, 10, 56, 86),
+        # After sunset it has to last longer, and what is dimmed stays dimmed.
+        (-1, 10, 86, 86),
+        (-1, 14, 86, 86),
+        (-1, 16, 68, 68),
+        (-1, 20, 56, 56),
+    ],
+)
+async def test_shadow(
+    hass: HomeAssistant,
+    fpp: FakeFpp,
+    sky: Outside,
+    height: float,
+    looks: int,
+    lowest: int,
+    after: int,
+) -> None:
+    fpp.brightness = 100
+    sky.height = height
+    shine(hass, 300)
+    entry = await add(hass, fpp, options=SENSOR)
+    fpp.play("Christmas Show")
+    await refresh(hass, entry)
+    await look(hass, entry, 40)
+    assert fpp.brightness == 86
+    shine(hass, 5)
+    await look(hass, entry, looks)
+    shine(hass, 300)
+    await look(hass, entry, 60)
+    assert (min(told(fpp)), fpp.brightness) == (lowest, after)
+
+
+async def test_more_when_dark(hass: HomeAssistant, fpp: FakeFpp, sky: Outside) -> None:
+    """The other way around works too."""
+    options = SENSOR | {
+        "daylight_dark_brightness": 100,
+        "daylight_light_brightness": 50,
+    }
+    fpp.brightness = 100
+    sky.height = -1
+    shine(hass, 5000)
+    entry = await add(hass, fpp, options=options)
+    fpp.play("Christmas Show")
+    await refresh(hass, entry)
+    assert fpp.brightness == 50
+    shine(hass, 1)
+    await look(hass, entry, 60)
+    assert fpp.brightness == 100
+    shine(hass, 5000)
+    await look(hass, entry, 60)
+    assert fpp.brightness == 100
+
+
 async def test_sun(hass: HomeAssistant, fpp: FakeFpp, sky: Outside, freezer) -> None:
     """Without a sensor, and with nothing but a player."""
     fpp.brightness = 100
@@ -256,6 +314,15 @@ async def test_by_hand(
     sky.height = 20
     await look(hass, entry, 30)
     assert fpp.brightness == 70
+
+
+async def test_stored_by_others(hass: HomeAssistant, hass_storage) -> None:
+    """Something that this version does not know is no reason to fail."""
+    known = {"on": False, "paused": False, "since": None, "level": 5, "share": 0.5}
+    hass_storage["fpp.daylight"] = {"version": 1, "data": {"entry": known}}
+    store = daylight.DaylightStore(hass)
+    await store.async_load()
+    assert store._known["entry"] == daylight.Following(on=False, level=5)
 
 
 async def test_restart(hass: HomeAssistant, fpp: FakeFpp, sky: Outside) -> None:

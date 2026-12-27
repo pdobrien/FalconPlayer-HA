@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict, deque
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timedelta
 from functools import partial
 from math import isfinite, log1p
@@ -57,8 +57,10 @@ OPTIONS = (
     CONF_LIGHT_BRIGHTNESS,
 )
 INTERVAL = timedelta(seconds=30)
-# The middle one of these counts, so headlights and small clouds do not.
+# The middle one of these counts, so headlights and small clouds do not. After
+# sunset the lights do not get brighter again, so then a shadow has to last longer.
 READINGS = 10
+READINGS_NIGHT = 30
 # The most that the brightness changes at a time
 STEP = 3
 # Be ready when a scheduled show starts.
@@ -151,9 +153,8 @@ class Following:
     paused: bool = False
     # When this show started
     since: float | None = None
-    # What was set, and how much daylight that was for
+    # What was set
     level: int | None = None
-    share: float | None = None
 
 
 class Daylight:
@@ -174,7 +175,7 @@ class Daylight:
         self._save = save
         self._saved: dict[str, Any] = {}
         self._notify = notify
-        self._readings: deque[float] = deque(maxlen=READINGS)
+        self._readings: deque[float] = deque(maxlen=READINGS_NIGHT)
         self._lux = False
         self._idle: datetime | None = None
         self._changed = 0
@@ -211,7 +212,7 @@ class Daylight:
         """Return the brightness for the light outside."""
         if not self.wanted or (share := self._share()) is None:
             return None
-        return self._brightness(self._steady(share))
+        return self._steady(self._brightness(share))
 
     @property
     def doing(self) -> str:
@@ -233,7 +234,7 @@ class Daylight:
         return {
             "doing": self.doing if self.wanted else "off",
             "goal": self._goal,
-            "share": None if share is None else round(self._steady(share), 3),
+            "share": None if share is None else round(share, 3),
         }
 
     async def async_options_changed(self) -> None:
@@ -245,7 +246,7 @@ class Daylight:
         """Follow the daylight, or stop it until someone turns it on again."""
         self._known.on = on
         self._known.paused = False
-        self._known.level = self._known.share = None
+        self._known.level = None
         self._changed = 0
         self._tell()
         if on:
@@ -284,28 +285,41 @@ class Daylight:
     def _share(self) -> float | None:
         if not self._readings:
             return None
-        return share_of_day(
-            median(self._readings),
-            self._options[CONF_DARK],
-            self._options[CONF_LIGHT],
-            self._lux,
+        readings = list(self._readings)
+        counts = [READINGS]
+        if sun_height(self._hass) <= 0:
+            # Both have to say that it got darker. The long one leaves out a longer
+            # shadow, and the short one notices when that is gone.
+            counts.append(READINGS_NIGHT)
+        return max(
+            share_of_day(
+                median(readings[-count:]),
+                self._options[CONF_DARK],
+                self._options[CONF_LIGHT],
+                self._lux,
+            )
+            for count in counts
         )
 
     def _brightness(self, share: float) -> int:
         dark = self._options[CONF_DARK_BRIGHTNESS]
         return round(dark + share * (self._options[CONF_LIGHT_BRIGHTNESS] - dark))
 
-    def _steady(self, share: float) -> float:
+    def _steady(self, level: int) -> int:
         """Do not let other lights than the sky make a difference at night."""
-        last = self._known.share
+        last = self._known.level
         now = dt_util.utcnow()
         height = sun_height(self._hass, now)
         if last is None or height > 0:
-            return share
+            return level
         dawn = height > NIGHT and height < sun_height(
             self._hass, now + timedelta(minutes=1)
         )
-        return max(share, last) if dawn else min(share, last)
+        # People can also want more brightness when it is dark.
+        less = (
+            self._options[CONF_DARK_BRIGHTNESS] < self._options[CONF_LIGHT_BRIGHTNESS]
+        )
+        return max(level, last) if dawn is less else min(level, last)
 
     # Doing it
 
@@ -359,7 +373,7 @@ class Daylight:
             self._idle = self._idle or now
             if known.since is not None and now - self._idle >= GAP:
                 followed = self.is_on and known.level is not None
-                known.since = known.level = known.share = None
+                known.since = known.level = None
                 known.paused = False
                 if followed:
                     # So that a test of the lights is as bright as always
@@ -372,7 +386,7 @@ class Daylight:
         ):
             known.since = now.timestamp()
             known.paused = False
-            known.level = known.share = None
+            known.level = None
             self._changed = 0
         if not self.is_on or (share := self._share()) is None:
             return
@@ -382,8 +396,7 @@ class Daylight:
                 self.async_by_hand()
             return
         self._changed = 0
-        known.share = self._steady(share)
-        level = self._brightness(known.share)
+        level = self._steady(self._brightness(share))
         if known.level is not None:
             level = min(max(level, known.level - STEP), known.level + STEP)
         if level != known.level:
@@ -405,7 +418,10 @@ class DaylightStore:
     async def async_load(self) -> None:
         """Read what is known."""
         for entry_id, data in (await self._store.async_load() or {}).items():
-            self._known[entry_id] = Following(**data)
+            known = {item.name for item in fields(Following)}
+            self._known[entry_id] = Following(
+                **{key: value for key, value in data.items() if key in known}
+            )
 
     @callback
     def get(self, entry: FppConfigEntry) -> Daylight | None:

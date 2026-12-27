@@ -12,7 +12,7 @@ A remote that is off gets its level when it is back. The plugin remembers the le
 
 Brighter while it is still light outside, and gradually dimmer as it gets dark. Open **Brightness by daylight** on the dashboard card, choose what to follow, and select **Save**. The same settings are in the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#brightness-by-daylight) of the player. It needs the `fpp-brightness` plugin, and works for the player and its remotes together.
 
-![The block on the card, while the lights are dimming](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/daylight.png)
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/daylight.png" alt="The block on the card, while the lights are dimming" width="390">
 
 You enter two pairs of numbers: how bright the lights are when it is dark, and in daylight. In between, the brightness changes gradually, and beyond them it stays the same. There are two ways to tell how light it is:
 
@@ -28,14 +28,45 @@ While the block is closed, it tells what is going on: *Off*, *Waits for the show
 
 What to know:
 
-- It only works during a show, and from five minutes before one that is scheduled. Five minutes after the show, the brightness goes back to the one for daylight, so that tests are as bright as always.
-- It changes at most 3% every half a minute, except at the start of a show.
-- With a light sensor, the middle one of the readings of the last five minutes counts. So headlights and small clouds make no difference. After sunset, the lights only get dimmer, until dawn. Put the sensor where the show does not shine on it.
+- It only works during a show, and from five minutes before one that is scheduled.
 - For sensors in lux, each time the light halves, the brightness goes down by about the same amount. Otherwise most of the dimming would happen long before sunset, because daylight has thousands of lux and dusk only a few.
 - When the sensor is unavailable, the brightness stays as it is.
+- Put the sensor where the show does not shine on it.
 - The numbers come on top of the brightness and gamma of your strings in FPP, so 40% can be darker than you expect. See [how it adds up](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#how-it-adds-up-with-the-brightness-in-fpp).
 
 When you move the brightness slider during a show, or an automation does, your brightness stays until the show is over. To go on earlier, turn **Brightness by daylight** on again. The switch is in the same block on the card, and is also there for your automations. When you turn it off yourself, it stays off until you turn it on.
+
+### How fast does it change?
+
+Gradually. There is no moment when the brightness suddenly drops. Every 30 seconds, Home Assistant looks how light it is outside, and where that is between dark and daylight. Halfway between them, the brightness is halfway too. When that is another level than now, all controllers get the new one.
+
+- **By the sun,** it takes as long as the sun does. From 5° above the horizon to 6° below takes about an hour in much of the United States, and an hour and a half or more in northern Europe. From 100% to 70% in an hour is 1% every two minutes, which is too little to see.
+- **By a light sensor,** the brightness changes at most 3% every 30 seconds, also when it gets dark quickly. So from 100% to 70% takes at least five minutes.
+
+It only goes to the right level at once when nobody should notice, or when you ask for it:
+
+- five minutes before a scheduled show, while the lights are still off
+- when you start a show by hand
+- when you save other settings, or turn the switch on again
+- five minutes after the show, when it goes back to the brightness for daylight, so that tests are as bright as always
+
+When it is already dark at the start of your show, the brightness is the one for dark all evening, and you do not see it change.
+
+### What about clouds, shadows and headlights?
+
+A light sensor also sees a cloud, a person who stands in front of it, or a car. So one reading does not decide anything. Home Assistant remembers the readings of every 30 seconds, and uses the middle one: half of the readings were lighter, and half were darker. Unlike an average, this does not change at all from a few readings that are very different.
+
+| | Before sunset | After sunset |
+| --- | --- | --- |
+| Which readings count | The last 5 minutes | The last 5 and the last 15 minutes. It only gets dimmer when both say so |
+| A shadow for up to 2 minutes | Nothing happens | Nothing happens |
+| A shadow for up to 7 minutes | The lights dim, and get brighter again after it | Nothing happens |
+| A longer shadow | The lights dim, and get brighter again after it | The lights dim until a few minutes after the shadow is gone, and stay that way |
+| Headlights | Nothing happens, unless they shine on the sensor for minutes | The lights never get brighter |
+
+After sunset, the lights only get dimmer, because light that comes back then is not daylight. From dawn on, it is the other way around. This also means that the brightness follows a few minutes behind the light outside.
+
+Following the sun has none of this, because nothing gets in the way.
 
 ## How it adds up with the brightness in FPP
 
