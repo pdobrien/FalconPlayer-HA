@@ -1,0 +1,50 @@
+## A controller
+
+**It is not discovered.** Discovery needs Home Assistant and the controller on the same network. Select **Add integration**, search for **Falcon Player**, and enter its address. FPP has to run on the controller itself.
+
+**It becomes unavailable now and then.** On Wi-Fi, a missing answer now and then is normal. A controller becomes unavailable when it does not answer for about 30 seconds. If it happens often:
+
+- Look at its *Wi-Fi signal*. -70 dBm or lower is weak. The signal does not show interference, so a good value does not rule out Wi-Fi.
+- Use an IP address instead of a name that ends in *.local*. Select **Reconfigure** in the menu of the controller's entry.
+
+**It is off most of the day.** Turn your controllers off as you like. Home Assistant finds them again within a minute or two after they start.
+
+## The cards
+
+**The card is not in the list, or a new button is missing.** Reload the page without the cache: Ctrl+F5, or Cmd+Shift+R on a Mac. In the Home Assistant app, close it completely and open it again.
+
+**The card stays one column wide.** A card cannot be wider than its section. Edit the section and make it wider.
+
+**The ports card is empty.** A new controller has to be on once. LED panels, DMX and other outputs are not shown.
+
+**There is no current.** Only boards that measure it can show it. Ports that go to a receiver often are not measured.
+
+**The current of some ports no longer changes after stopping Check pixels.** FPP keeps its sensor on a few ports until a count finishes or FPP restarts. Run the check again, or restart FPP when no show is running. The lights are not affected.
+
+## The show
+
+**A playlist starts again after I stop it.** FPP's scheduler keeps running. If it is in a scheduled period, it can start a playlist again after you stop one. 
+
+**A remote is called out of step, but it plays.** It compares the sequence that both report. Look whether the remote has the same sequence file as the player.
+
+**Out of step is unknown.** The player and the remote both have to be in Home Assistant, with an update interval of 30 seconds or less.
+
+**A port that I turned off is on again.** FPP turns the ports on when the lights start. Turn it off on the [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card) instead, which keeps it dark.
+
+**A prop that I turned off lights up when the controller starts.** It can take a minute until Home Assistant tells FPP again.
+
+**I cannot extend the show, or not again.** The card tells why. See the [limits](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show#limits).
+
+## Remote Falcon
+
+**I hear about requests late.** Without an [API token](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token), the integration only hears about a song a few seconds before it plays.
+
+**There is no Viewer control switch.** It needs the API token too.
+
+**There is nothing about Remote Falcon at all.** It can take five minutes after you install the plugin. An old version of the plugin has no status page, so update it.
+
+## Report a problem
+
+Download the diagnostics from the device page and attach them to an [issue](https://github.com/pdobrien/FalconPlayer-HA/issues). The controller's address, password and ID are removed, and so are its address and name in Tailscale, and Remote Falcon's token and secret. Playlist names and warnings are not, so look them over first.
+
+For a problem that you can repeat, select **Enable debug logging** on the integration's page first, let it happen, and turn it off again. Home Assistant then gives you a file. It can contain addresses and names, so look it over before you attach it.

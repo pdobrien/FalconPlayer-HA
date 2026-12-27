@@ -1,0 +1,33 @@
+FalconPlayer-HA runs your [Falcon Player](https://github.com/FalconChristmas/fpp) (FPP) light show from Home Assistant.
+
+![The dashboard card during a show, on a computer and on a phone](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/card.png)
+
+## Start here
+
+1. [Installation](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation): what you need, how to install and update, and how to add your controllers
+2. [Options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options): every setting, and which ones are worth a look
+3. [Dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card): put the show on your dashboard
+
+## During the season
+
+- [Check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show): know that everything is ready while there is still time to fix it
+- [Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone): what you can hear about, and how to change it
+- [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show): add time tonight, with everything that follows the show
+- [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness): one slider for all controllers
+- [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs): what happened during the show
+- [Remote Falcon and other plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins): requests, listeners and remote access
+
+## Setting up and finding faults
+
+- [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card): what is plugged in where, and test or turn off any prop
+- [Check pixels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-pixels): find where a string breaks
+- [Testing lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Testing-lights): by port, by model, or everything
+- [Troubleshooting](https://github.com/pdobrien/FalconPlayer-HA/wiki/Troubleshooting): when something does not work as you expect
+
+## For your automations
+
+- [Entities](https://github.com/pdobrien/FalconPlayer-HA/wiki/Entities): everything you get for each controller
+- [Actions and events](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events): start, stop, extend, test, and run any FPP command
+- [Models as lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Models-as-lights): control one model with a color or an effect
+
+This is an unofficial community project. It is not made or endorsed by the teams of Falcon Player, Remote Falcon, PulseMesh or Tailscale.

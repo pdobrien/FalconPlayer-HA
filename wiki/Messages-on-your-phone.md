@@ -1,0 +1,20 @@
+The integration can send them by itself. Open the options of your player's integration entry, select **Show check and messages**, and choose who gets them: phones with the Home Assistant app, or anything else that Home Assistant can send messages to. Then switch each kind on or off:
+
+- Everything is ready for the show, or something is wrong, from the check before it. **Check show now** sends one right away, which is a good way to try it. While the automatic check is busy, close to the show, only the card shows the result when you select it.
+- Problems during the show, and when they are solved: tripped fuses, controllers that drop out or do not play along, FPP that stopped, and a lost connection to Remote Falcon or PulseMesh. Only what lasts longer than a minute counts, and turning everything off after the show is no problem. What happens a second time during the same show is told once more, and from then on only when it lasts 10 minutes.
+- Song requests, with a least time between messages. With a Remote Falcon API token, you hear about them when a visitor asks, and otherwise when the song is about to play.
+
+If you hear too much or too little:
+
+- **Too many song requests:** raise the least time between messages.
+- **A warning of FPP that is harmless:** these are only mentioned in the message about the check. Choose **Ignore** next to it on the card.
+- **Everything twice:** you use both these messages and a blueprint. Turn off one of them.
+- **Nothing:** choose a phone under **Send messages to**, and try **Check show now**.
+
+## Blueprints
+
+To change the wording, or to do something else than send a message, start from a blueprint. Turn off the same messages in the options then, or you get them twice:
+
+- [Tell me whether the show is ready](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fshow_check.yaml): the result of the check before the show, also when everything is fine, unless you turn that off.
+- [Tell me about problems](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fproblem_alert.yaml): what goes wrong during a show, and when it is solved, unless you turn that off. It uses the event `fpp_show_problem`, with the `problems`, whether they are `solved`, and the `device_id` and `name` of the player. If you imported it before version 0.11.0, import it again: the old one sends a message for each sensor.
+- [Tell me about song requests](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fsong_request.yaml): when a visitor asks, or when the song is about to play, with a least time between messages. If you imported it before version 0.11.0, import it again: the old one misses requests while the player cannot be reached.

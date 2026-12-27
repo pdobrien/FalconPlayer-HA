@@ -1,0 +1,32 @@
+![The check before the show, and Remote Falcon with waiting requests](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/ready.png)
+
+If your player has the plugin of [Remote Falcon](https://remotefalcon.com) or [PulseMesh](https://pulsemesh.io), or a controller has that of [Tailscale](https://github.com/ChonLee/fpp-tailscale), there is nothing to set up. The integration finds it within five minutes and watches:
+
+- **Remote Falcon:** whether the plugin's listener runs, reaches Remote Falcon and can ask for requests, and whether FPP accepted the last song. This needs a version of the plugin with a status page.
+- **PulseMesh:** whether the Connector runs and is connected, and whether MultiSync, which it needs, is on. With version 2 of the Connector, you also see why PulseMesh refuses a connection, whether phones can stay in step, and which songs they cannot play yet. How many people are listening is only on [pulsemesh.io](https://pulsemesh.io/dashboard), because PulseMesh has no way for other programs to ask.
+- **Tailscale:** whether each controller is connected, needs someone to sign in or waits for approval, and whether a route can cut it off from your network. It is checked every minute, and every five minutes during a show. The card links to the name of each controller in Tailscale, which also works away from home. Problems show on the card, but do not count for the check before the show or its messages, because the show runs without it. The link to sign in and the name of your account are never read into Home Assistant.
+
+The pictures of these plugins on the card come from your own controller.
+
+A problem is reported when it is still there at the next check, 10 seconds later during a show and 30 seconds later the rest of the time.
+
+## Add an API token
+
+The plugin asks Remote Falcon for a song a few seconds before the current one ends, so that is when you hear about it. To see requests and votes as visitors make them, add an API token. That also:
+
+- makes **Up next** show the request that plays next, and adds the **Viewer control** switch
+- tells how many requests can wait, how many songs are on offer, and which take a break because they just played
+- shows the artwork of songs that have an image in Remote Falcon
+- warns when the viewer page shows another song than the one that plays, for a minute or longer
+
+To set it up:
+
+1. In the [Remote Falcon control panel](https://remotefalcon.com/control-panel), open **Account Settings**, then **Account**, and request API access.
+2. Copy the access token. The secret key is only shown right after you select **Refresh Secret**, and other things that use the old secret stop working then.
+3. In Home Assistant, open the options of your player's integration entry, select **Remote Falcon**, and enter both.
+
+This is the only part of the integration that uses the internet. It reads your show from Remote Falcon every 10 seconds during a show and every minute the rest of the time. What identifies visitors is not kept. Artwork comes from wherever the image is.
+
+## Most requested songs
+
+The most requested songs count from when you install this, with or without a token. Only songs that played count. After 60 days without requests, a new season starts.

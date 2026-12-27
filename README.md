@@ -85,6 +85,8 @@ uv run --no-project pytest
 
 The tests run against a small server that answers like FPP does, in `tests/fake_fpp.py`.
 
+The pages of the wiki are in the folder `wiki`, and go to the wiki by themselves with each push to `main`. So change them here, because edits on the wiki itself are overwritten.
+
 ## License
 
 [MIT](LICENSE)

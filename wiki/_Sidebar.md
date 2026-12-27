@@ -1,0 +1,25 @@
+**[Home](https://github.com/pdobrien/FalconPlayer-HA/wiki)**
+
+**Start**
+- [Installation](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation)
+- [Options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options)
+- [Dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card)
+
+**The show**
+- [Check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show)
+- [Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone)
+- [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show)
+- [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness)
+- [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs)
+- [Remote Falcon and other plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins)
+
+**Lights and wiring**
+- [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card)
+- [Check pixels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-pixels)
+- [Testing lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Testing-lights)
+- [Models as lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Models-as-lights)
+
+**Reference**
+- [Entities](https://github.com/pdobrien/FalconPlayer-HA/wiki/Entities)
+- [Actions and events](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events)
+- [Troubleshooting](https://github.com/pdobrien/FalconPlayer-HA/wiki/Troubleshooting)

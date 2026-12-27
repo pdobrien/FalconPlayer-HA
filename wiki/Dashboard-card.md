@@ -1,0 +1,106 @@
+Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is not in the list after installing or updating, reload the page in your browser.
+
+![The dashboard card during a show, on a computer and on a phone](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/card.png)
+
+The card is made of blocks. Each has a title that opens and closes it, with a short summary next to it, and your browser remembers which ones you closed.
+
+## Show and problems
+
+Always on top. It has the song, the string of lights that shows how far it is, and everything that is wrong: tripped fuses, warnings, remotes that do not play along, and lost connections. Select a problem to go to its controller.
+
+- **Up next** opens to the running playlist, in the order FPP shuffled it. Songs that visitors request through Remote Falcon only show once FPP plays them, unless you add an [API token](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token).
+- **Next show** opens to the shows of the next seven days. While nothing plays, **Start early** starts the next one now, and it still ends when it was scheduled to.
+- You see whether everything is ready for the next show, and what is not. **Check now** looks right away.
+
+## Play
+
+- Start a playlist or a single sequence, and choose whether it repeats. During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing.
+- **Stop** asks whether to stop now, after this item, or after this loop.
+- **Extend** makes a show of the schedule longer, for tonight only. It is only there while such a show plays. See [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show).
+- Volume, and brightness of all controllers when more than one has the plugin. See [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness).
+- Your command presets, except those that FPP runs by itself, such as *FPPD_STARTED*.
+
+## Switches
+
+The switches and lights you choose, such as those of your power supplies.
+
+## Automations
+
+The ones you choose. Turn them on or off, and see when they last ran. **Run now** also works while one is disabled, and skips its conditions. During a show it asks again. Turning one off does not stop it when it is already running.
+
+## Cameras
+
+As many cameras and image entities as you like. The pictures are new every 10 seconds, or every 3 seconds while lights are on. Select one for the live view. With an odd number, the first one is large.
+
+## Controllers
+
+Each controller with its highest temperature, lowest voltage, total current and Wi-Fi signal. A weak signal, -70 dBm or lower, is a problem. **Open FPP** opens its own page in a new tab.
+
+Open a controller for:
+
+- its problems, and a restart button when FPP needs one
+- its processor, memory and storage use
+- its own brightness, when several controllers have the brightness plugin
+- its ports, with the props that are plugged in there. On boards that measure it, you also see the current of each port, with a switch for its power, and on others the number of pixels. Switching a port with a tripped fuse on resets the fuse
+
+FPP turns the ports on when the lights start and off when they stop, so a port you switch off here comes back with the next show.
+
+When you know that a warning of FPP is harmless, choose **Ignore** next to it. It no longer counts as a problem on that controller, also when the measured values in it change. To take that back, choose **Stop ignoring**, or use the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#updates-mqtt-and-lights) of that controller.
+
+![An opened controller with its ports, a light test, and the form of a command](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/sections.png)
+
+## Plugins
+
+Remote Falcon, PulseMesh and Tailscale, if they are installed. Open Remote Falcon to see what waits and what visitors choose most, allow or stop requests, clear them, or restart the listener. See [Remote Falcon and other plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins).
+
+## Test lights
+
+Has arrows that walk along the ports and models, which is handy outside with a phone. See [Testing lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Testing-lights).
+
+## Run command
+
+All commands of a controller, also those of its plugins, with a form for each. It shows what FPP answers. The only exceptions are commands made of other commands, such as *If*.
+
+## Logs
+
+What happened during the show, the newest first: the songs, what visitors asked for, commands, and everything that went wrong. Choose one source, or only the problems. See [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs).
+
+## Width
+
+The blocks fill up to four columns when the card has the room. In a dashboard with sections, edit the section and make it wider: a card in a section of two columns gets two columns itself. On a phone, everything stays below each other.
+
+## Settings
+
+In the card's settings, choose the switches, automations and cameras, and drag the blocks into the order you like or take some out. You can also add the card more than once, each with other blocks, to put them anywhere on your dashboard. With a weather entity, the card tells the weather, and with hourly forecasts also the chance of rain or snow and the wind during the show.
+
+In YAML, everything is optional:
+
+```yaml
+type: custom:fpp-card
+entity: media_player.fpp  # the player; found by itself when left out
+name: Christmas lights
+blocks:  # in this order; all of them when left out
+  - show
+  - play
+  - switches
+  - automations
+  - cameras
+  - controllers
+  - plugins
+  - test
+  - commands
+  - logs
+power:  # switches and lights
+  - switch.porch_lights
+automations:
+  - automation.turn_on_the_power_supplies
+cameras:  # also image entities, or an address such as /local/yard.jpg
+  - camera.front_yard
+weather: weather.home
+queue: true  # up next
+schedule: true  # next show
+check: true  # whether everything is ready for it
+playlists: true  # start playlists and sequences
+presets: true
+levels: true  # volume and brightness
+```
