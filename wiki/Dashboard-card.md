@@ -26,7 +26,7 @@ Whether the brightness follows the light outside, and what it is doing now. Open
 
 ## Weather alerts
 
-Rain, snow and wind that are expected in the next 24 hours, and whether you get a message about them. Open it for all settings. Only an administrator can change them. It is there when you have a weather integration with a forecast by the hour. See [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts).
+Rain, snow and wind that are expected in the next 24 hours, and whether you get a message about them. Open it to choose the limits, the forecasts, the phones and the quiet hours, and to send a test message. Only an administrator can change them. It is there when you have a weather integration with a forecast by the hour. See [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts).
 
 ## Switches
 

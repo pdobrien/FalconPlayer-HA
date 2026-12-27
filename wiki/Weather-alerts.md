@@ -8,7 +8,7 @@ A message on your phone when rain, snow or strong wind is in the forecast for th
 2. Choose what you want to hear about: rain and snow from a certain chance, and wind from a certain speed. Gusts count as wind.
 3. Choose the forecasts and the phones, and select **Save**.
 
-If something is expected already, you get a message right away. **Send a test message** shows that messages arrive.
+If something is expected already, you get a message right away, unless it is in the quiet hours. **Send a test message** shows that messages arrive.
 
 The same settings are in the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#weather-alerts) of the player. Only an administrator can change them. If the block is missing, your card has its own list of blocks: add it in the settings of the card.
 
@@ -27,6 +27,8 @@ With several forecasts:
 - **One is enough.** You get a message when any of them expects it.
 - **Without a chance,** a forecast counts when it expects at least 0.1 mm in an hour. So a forecast like that can tell about rain while another one gives it 20%. If you hear about rain too often, only choose forecasts with a chance.
 
+The National Weather Service integration puts your coordinates in the name of its entity, and the card shows that name. Rename the entity if you want to share a screenshot.
+
 ## When you get a message
 
 It looks every 15 minutes, all year, whether your controllers are on or not. To stop it after the season, turn it off.
@@ -40,7 +42,13 @@ You hear about each thing once. When the forecast changes a bit, or goes back an
 
 In the **quiet hours** there are no messages. They are from 10 PM until 7 AM, and you can choose other times or turn them off. What is still coming after them is told then, within 15 minutes.
 
-The message tells when it starts and ends, and whether that is during a show. Less than three hours without rain in between counts as one spell.
+A message looks like this:
+
+> **Weather alert**<br>
+> Snow from midnight until 5 AM (60% chance).<br>
+> Wind up to 24 mph, with gusts up to 43 mph from 1 AM until 11 AM (strongest around 6 AM).
+
+It ends with *also during the show* when that is so, and it leaves out the end when that is more than about a day away. Less than three hours without rain in between counts as one spell. The chance is the highest of all hours and forecasts.
 
 ## How it works
 
@@ -48,6 +56,9 @@ Home Assistant's action `weather.get_forecasts` gives the forecast of each integ
 
 - **Rain or snow** comes from the condition of each hour. A forecast has only one condition for an hour, and that can be something else, such as wind. If there is a chance or an amount of rain then, the temperature decides: 1 °C (34 °F) or colder is snow. Rain with snow counts as both.
 - **The amount of rain** is that of the forecast that expects the most. For snow there is none, because forecasts give the water in it, and not how deep it gets.
+- **What you were told** is kept for each kind of weather: when it starts and ends, and how strong the wind is. That is what each new forecast is compared with, also after a restart of Home Assistant. When the forecast takes it back and it returns later, it is still the same.
+- **When a forecast does not answer,** its last one still counts, for as long as it reaches.
+- **During a show** comes from the schedule of FPP, which Home Assistant remembers while the controllers are off.
 - **Units** are converted. The wind is in mph in the United States and the United Kingdom, and in km/h elsewhere.
 
 ## In an automation
