@@ -76,6 +76,30 @@ async def evening(hass: HomeAssistant, fpp: FakeFpp, freezer: FrozenDateTimeFact
                         {"platform": "time", "at": "22:40:00", "weekday": "mon"},
                     ],
                 ),
+                automation("Early", "21:50:00", actions=[]),
+                automation("Late", "23:05:00", actions=[]),
+                automation(
+                    "Both",
+                    None,
+                    triggers=[
+                        {"trigger": "time", "at": "17:15:00", "id": "on"},
+                        {"trigger": "time", "at": "22:15:00", "id": "off"},
+                    ],
+                    actions=[
+                        {
+                            "choose": [
+                                {
+                                    "conditions": {"condition": "trigger", "id": what},
+                                    "sequence": {
+                                        "event": "did",
+                                        "event_data": {"what": what},
+                                    },
+                                }
+                                for what in ("on", "off")
+                            ]
+                        }
+                    ],
+                ),
                 automation(
                     "Sun", None, triggers=[{"trigger": "sun", "event": "sunset"}]
                 ),
@@ -388,7 +412,6 @@ async def test_card(hass: HomeAssistant, fpp: FakeFpp, evening, hass_ws_client) 
 
     result = (await ask(minutes=30))["result"]
     assert result["extended"] == 0
-    assert result["automations"]
     assert [
         (move["name"], move["from"], move["to"], move["automation"])
         for move in result["moves"]
@@ -425,3 +448,55 @@ async def test_options(hass: HomeAssistant, evening) -> None:
     flow = await choose(LIGHTS)
     assert flow["data"]["later_automations"] == [LIGHTS]
     await hass.async_block_till_done()
+
+
+async def test_on_the_card(
+    hass: HomeAssistant, fpp: FakeFpp, evening, hass_ws_client
+) -> None:
+    """Those on the card move, if they run within an hour after the show."""
+    hass.config_entries.async_update_entry(evening.entry, options={})
+    client = await hass_ws_client(hass)
+
+    async def ask(automations: list[str], **more: Any) -> dict[str, Any]:
+        await client.send_json_auto_id(
+            {
+                "type": "fpp/extend",
+                "entity_id": PLAYER,
+                "minutes": 30,
+                "automations": automations,
+                **more,
+            }
+        )
+        return await client.receive_json()
+
+    every = [LIGHTS, OUTLETS, "automation.sun", "automation.late", "automation.early"]
+    moves = (await ask(every))["result"]["moves"]
+    assert [move["name"] for move in moves if move["automation"]] == [
+        "House lights",
+        "Outlets",
+    ]
+    assert not any(m["automation"] for m in (await ask([]))["result"]["moves"])
+    assert (await ask(["light.porch"]))["error"]["code"] == "invalid_format"
+    assert (await ask(every, do=True))["success"]
+    # Again, from somewhere that does not know them
+    await extend(hass, 15)
+    await evening("23:20")
+    assert [item for item in evening.ran if item[0] != "Weekdays"] == [
+        ("Other", "22:20"),
+        ("House lights", "22:46"),
+        ("Outlets", "23:15"),
+    ]
+
+
+async def test_which_trigger(hass: HomeAssistant, evening) -> None:
+    """An automation can do other things at other times."""
+    hass.config_entries.async_update_entry(
+        evening.entry, options={"later_automations": ["automation.both"]}
+    )
+    did: list[str] = []
+    hass.bus.async_listen("did", lambda event: did.append(event.data["what"]))
+    await extend(hass, 30)
+    await evening("22:44")
+    assert did == []
+    await evening("22:50")
+    assert did == ["off"]

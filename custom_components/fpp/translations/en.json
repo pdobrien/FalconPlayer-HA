@@ -509,12 +509,12 @@
     "step": {
       "after_show": {
         "data": {
-          "later_automations": "Automations that run later, too"
+          "later_automations": "Other automations that run later, too"
         },
         "data_description": {
-          "later_automations": "For example those that turn the power of the controllers off, or the lights of the house on. They need a trigger with a fixed time, up to two hours after the show"
+          "later_automations": "They need a trigger with a fixed time, up to two hours after the show. The action Extend show only knows the ones that you choose here"
         },
-        "description": "When you make a show longer, FPP moves the entries of its own schedule. Choose the automations that have to wait just as long. On other evenings they run as always.",
+        "description": "When you make a show longer, FPP moves the entries of its own schedule. The automations on the dashboard card wait just as long, if they run at a fixed time within an hour after the show. Here you can choose others. On other evenings they all run as always.",
         "title": "After the show"
       },
       "daylight": {
@@ -672,7 +672,7 @@
   },
   "services": {
     "extend_show": {
-      "description": "Makes the running show longer, tonight only. What follows it in the schedule of FPP moves too, and so do the automations you chose in the options.",
+      "description": "Makes the running show longer, tonight only. What follows it in the schedule of FPP moves too, and so do the automations you chose in the options. Those on the card only move when you extend the show there.",
       "fields": {
         "minutes": {
           "description": "How much longer. When you do this again, it adds up.",

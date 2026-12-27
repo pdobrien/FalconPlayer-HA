@@ -4027,7 +4027,8 @@ class FppCard extends HTMLElement {
   }
 
   _askLonger(minutes, more = {}) {
-    return this._hass.callWS({ type: `${PLATFORM}/extend`, entity_id: this._entity, minutes, ...more });
+    const automations = this._config.automations.filter((id) => id.startsWith("automation."));
+    return this._hass.callWS({ type: `${PLATFORM}/extend`, entity_id: this._entity, minutes, automations, ...more });
   }
 
   /** What would move. With 0 minutes, this is about whether it moved before. */
@@ -4078,10 +4079,12 @@ class FppCard extends HTMLElement {
         ),
       ),
     );
-    setHidden(refs.longerHint, !moves.length || plan.automations);
+    setHidden(refs.longerHint, !moves.length || moves.some(({ automation }) => automation));
     setText(
       refs.longerHint,
-      "Automations of Home Assistant do not wait for this yet. Choose them in the options of this controller, under After the show.",
+      this._config.automations.length
+        ? "None of the automations on this card runs at a fixed time within an hour after the show."
+        : "Do automations turn off the power of your controllers, or turn on the lights of your house? Add them to this card, and they wait too.",
     );
     setHidden(refs.longerDo, !moves.length);
     setText(refs.longerDo, `Add ${minutes} minutes`);
@@ -4169,7 +4172,8 @@ class FppCardEditor extends HTMLElement {
         entity: "Pick the player. Leave empty to have it found for you",
         blocks: "Drag them into the order you like. Blocks without anything to show stay away",
         power: "For example the smart plugs of your power supplies, and lights that should be off during the show",
-        automations: "To turn them on and off, and see when they last ran",
+        automations:
+          "To turn them on and off, and see when they last ran. Those that run within an hour after the show wait when you extend it",
         weather: "Shows the weather now and during the show",
       };
       this._form = el("ha-form");

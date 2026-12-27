@@ -16,7 +16,7 @@ Always on top. It has the song, the string of lights that shows how far it is, a
 
 - Start a playlist or a single sequence, and choose whether it repeats. During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing.
 - **Stop** asks whether to stop now, after this item, or after this loop.
-- **Extend** makes a show of the schedule longer, for tonight only. It is only there while such a show plays. See [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show).
+- **Extend** makes a show of the schedule longer, for tonight only, and the automations on this card that follow it wait. It is only there while such a show plays. See [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show).
 - Volume, and brightness of all controllers when more than one has the plugin. See [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness).
 - Your command presets, except those that FPP runs by itself, such as *FPPD_STARTED*.
 
@@ -35,6 +35,8 @@ The switches and lights you choose, such as those of your power supplies.
 ## Automations
 
 The ones you choose. Turn them on or off, and see when they last ran. **Run now** also works while one is disabled, and skips its conditions. During a show it asks again. Turning one off does not stop it when it is already running.
+
+Those that run at a fixed time within an hour after the show wait when you [extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show#which-automations-move). So only choose automations that belong to your show.
 
 ## Cameras
 

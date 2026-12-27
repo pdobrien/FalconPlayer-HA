@@ -441,6 +441,8 @@ def ws_ignore_warning(
         vol.Required("minutes"): vol.Any(
             None, vol.All(int, vol.Range(min=0, max=MAX_MINUTES))
         ),
+        # Those on the card, which have to wait if they run soon after the show.
+        vol.Optional("automations", default=[]): [cv.entity_domain("automation")],
         # Without it, this only tells what would happen.
         vol.Optional("do", default=False): bool,
     }
@@ -452,13 +454,18 @@ async def ws_extend(
     """Make the running show longer, with everything that follows it."""
     if not (entry := _async_get_entry(hass, connection, msg)):
         return
+    automations = msg["automations"]
+    for entity_id in automations:
+        if not connection.user.permissions.check_entity(entity_id, POLICY_CONTROL):
+            raise Unauthorized(entity_id=entity_id)
     extensions = hass.data[DATA_EXTENSIONS]
     if msg["do"]:
-        await extensions.async_extend(entry, msg["minutes"])
+        await extensions.async_extend(entry, msg["minutes"], automations)
         connection.send_result(msg["id"])
     else:
         connection.send_result(
-            msg["id"], await extensions.async_preview(entry, msg["minutes"])
+            msg["id"],
+            await extensions.async_preview(entry, msg["minutes"], automations),
         )
 
 

@@ -4,8 +4,10 @@ What follows a show has to wait as well: turning requests off, shutting the
 controllers down, and automations that cut their power or turn the lights of the
 house back on.
 
-FPP moves the entries of its own schedule. An automation that someone picked for
-this is off for a moment around its usual time, and runs later. On every other
+FPP moves the entries of its own schedule. The automations are those on the
+dashboard card that run at a fixed time soon after the show, and those that
+someone picked in the options. All others are left alone. Such an automation is
+off for a moment around its usual time, and runs later. On every other
 evening nothing here touches it, so it does not depend on this integration.
 """
 
@@ -13,7 +15,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, time, timedelta
 from typing import Any
@@ -54,6 +56,8 @@ from .logs import FPP
 MAX_MINUTES = 120
 # What starts this long after a show still belongs to it.
 AFTER = timedelta(hours=2).total_seconds()
+# The same for the automations on the card, which can be there for other reasons
+SOON_AFTER = timedelta(hours=1).total_seconds()
 # FPP needs a moment to load its schedule again.
 MARGIN = 10
 # How much further than the last entry to tell FPP to look
@@ -80,6 +84,8 @@ class Run:
     entity_id: str
     at: float
     state: str = WAITING
+    # Which trigger it is, for an automation that does other things at other times
+    trigger: dict[str, Any] | None = None
 
 
 @dataclass(slots=True)
@@ -151,13 +157,17 @@ def describe(item: FppScheduled) -> str:
     return f"{item.command} (MultiSync)" if item.multisync else item.command
 
 
-def _times(hass: HomeAssistant, entity_id: str) -> Iterator[tuple[time, list[str]]]:
-    """Yield the fixed times at which an automation runs, and on which days."""
+def _times(
+    hass: HomeAssistant, entity_id: str
+) -> Iterator[tuple[time, list[str], dict[str, Any]]]:
+    """Yield the fixed times at which an automation runs, on which days, and why."""
     component = hass.data.get(DATA_COMPONENT)
     automation = component and component.get_entity(entity_id)
     config = (automation and automation.raw_config) or {}
     triggers = config.get("triggers", config.get("trigger")) or []
-    for trigger in triggers if isinstance(triggers, list) else [triggers]:
+    for index, trigger in enumerate(
+        triggers if isinstance(triggers, list) else [triggers]
+    ):
         if (
             not isinstance(trigger, dict)
             or trigger.get("trigger", trigger.get("platform")) != "time"
@@ -172,7 +182,12 @@ def _times(hass: HomeAssistant, entity_id: str) -> Iterator[tuple[time, list[str
             if text.startswith("input_datetime.") and (state := hass.states.get(text)):
                 text = state.state
             if parsed := dt_util.parse_time(text):
-                yield parsed, [days] if isinstance(days, str) else days
+                about = {
+                    "id": str(trigger.get("id", index)),
+                    "idx": str(index),
+                    "alias": trigger.get("alias"),
+                }
+                yield parsed, [days] if isinstance(days, str) else days, about
 
 
 @callback
@@ -182,15 +197,15 @@ def async_without_time(hass: HomeAssistant, entity_ids: list[str]) -> list[str]:
 
 
 def _runs(
-    hass: HomeAssistant, entity_ids: list[str], after: float, until: float
+    hass: HomeAssistant, entity_ids: Iterable[str], after: float, until: float
 ) -> list[Run]:
     """Find when automations run within a time, at most once each."""
     found = []
     for entity_id in entity_ids:
         if not hass.states.is_state(entity_id, STATE_ON):
             continue
-        times = set()
-        for clock, weekdays in _times(hass, entity_id):
+        times: dict[float, dict[str, Any]] = {}
+        for clock, weekdays, about in _times(hass, entity_id):
             for day in (0, 1):
                 at = datetime.combine(
                     _local(after).date() + timedelta(days=day),
@@ -201,8 +216,8 @@ def _runs(
                     after < at.timestamp() <= until
                     and WEEKDAYS[at.weekday()] in weekdays
                 ):
-                    times.add(at.timestamp())
-        found += [Run(entity_id, at) for at in sorted(times)]
+                    times.setdefault(at.timestamp(), about)
+        found += [Run(entity_id, at, trigger=times[at]) for at in sorted(times)]
     return found
 
 
@@ -255,7 +270,9 @@ class Extensions:
 
     # What to do
 
-    async def _async_plan(self, entry: FppConfigEntry, minutes: int | None) -> Plan:
+    async def _async_plan(
+        self, entry: FppConfigEntry, minutes: int | None, on_card: Iterable[str]
+    ) -> Plan:
         """Find out what has to move. None is for back to normal."""
         if entry.state is not ConfigEntryState.LOADED:
             raise _error("not_running")
@@ -321,17 +338,16 @@ class Extensions:
             raise _error("extend_next_show")
 
         runs = [Run(**asdict(run)) for run in old.runs] if old else []
+        chosen = entry.options.get(CONF_LATER_AUTOMATIONS, [])
         listed = {(run.entity_id, run.at) for run in runs}
-        runs += [
-            run
-            for run in _runs(
-                self._hass,
-                entry.options.get(CONF_LATER_AUTOMATIONS, []),
-                now,
-                end + AFTER,
-            )
-            if (run.entity_id, run.at) not in listed
-        ]
+        for run in (
+            *_runs(self._hass, chosen, now, end + AFTER),
+            # Also when it runs at the very moment that the show ends
+            *_runs(self._hass, on_card, max(now, end - 1), end + SOON_AFTER),
+        ):
+            if (run.entity_id, run.at) not in listed:
+                listed.add((run.entity_id, run.at))
+                runs.append(run)
         return Plan(
             known,
             seconds,
@@ -365,11 +381,11 @@ class Extensions:
         return None
 
     async def async_preview(
-        self, entry: FppConfigEntry, minutes: int | None
+        self, entry: FppConfigEntry, minutes: int | None, on_card: Iterable[str] = ()
     ) -> dict[str, Any]:
         """Tell what an extension would do, or why there cannot be one."""
         try:
-            plan = await self._async_plan(entry, minutes)
+            plan = await self._async_plan(entry, minutes, on_card)
         except HomeAssistantError as err:
             return {"problem": str(err)}
         before = plan.known.seconds if plan.known else 0
@@ -392,7 +408,6 @@ class Extensions:
             ],
             # Until when requests that were off are on again
             "requests": plan.requests and max(plan.requests + plan.seconds, now),
-            "automations": bool(entry.options.get(CONF_LATER_AUTOMATIONS)),
         }
 
     def _name(self, entity_id: str) -> str:
@@ -401,10 +416,12 @@ class Extensions:
 
     # Doing it
 
-    async def async_extend(self, entry: FppConfigEntry, minutes: int | None) -> None:
+    async def async_extend(
+        self, entry: FppConfigEntry, minutes: int | None, on_card: Iterable[str] = ()
+    ) -> None:
         """Make the show longer, or let it end at its usual time again."""
         async with self._locks[entry.entry_id]:
-            plan = await self._async_plan(entry, minutes)
+            plan = await self._async_plan(entry, minutes, on_card)
             added = plan.seconds - (plan.known.seconds if plan.known else 0)
             if not added:
                 return
@@ -592,11 +609,29 @@ class Extensions:
                 LOGGER.warning("It is too late to run %s", run.entity_id)
             elif self._hass.states.is_state(run.entity_id, STATE_ON):
                 LOGGER.debug("Running %s now", run.entity_id)
-                await self._hass.services.async_call(
-                    AUTOMATION,
-                    "trigger",
-                    {ATTR_ENTITY_ID: run.entity_id, "skip_condition": False},
-                )
+                self._run(run)
+
+    @callback
+    def _run(self, run: Run) -> None:
+        """Run an automation as if it were its usual time.
+
+        The action for this does not tell which trigger it is, and then an
+        automation that looks at that does nothing.
+        """
+        component = self._hass.data.get(DATA_COMPONENT)
+        if not (automation := component and component.get_entity(run.entity_id)):
+            return
+        about = {
+            **(run.trigger or {}),
+            "platform": "time",
+            "now": dt_util.now(),
+            "description": "time",
+            "entity_id": None,
+        }
+        self._hass.async_create_task(
+            automation.async_trigger({"trigger": about}),
+            f"fpp later {run.entity_id}",
+        )
 
     async def _async_requests_off(self, entry_id: str, known: Extension) -> None:
         if not known.requests or _now() < known.requests + known.seconds:
