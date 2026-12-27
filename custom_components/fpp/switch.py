@@ -6,13 +6,13 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
 from homeassistant.const import EntityCategory, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
 from .const import CMD_PORT, CMD_VIEWER_CONTROL_OFF, CMD_VIEWER_CONTROL_ON
 from .coordinator import FppConfigEntry, FppHardwareCoordinator, FppStatusCoordinator
-from .daylight import DATA_DAYLIGHT, Daylight
+from .daylight import DATA_DAYLIGHT, Daylight, DaylightStore
 from .entity import FppEntity, async_add_as_found, async_remove_entities, is_port_used
 from .plugins import RemoteFalconCoordinator
 
@@ -29,16 +29,24 @@ async def async_setup_entry(
     if show := entry.runtime_data.show:
         async_add_entities([FppViewerControl(entry, show)])
     hardware = entry.runtime_data.hardware
-    if daylight := hass.data[DATA_DAYLIGHT].get(entry):
-        async_add_as_found(
-            entry,
-            hardware,
-            async_add_entities,
-            lambda: ["daylight"] if hardware.data.brightness is not None else [],
-            lambda _: [FppDaylightSwitch(entry, daylight)],
-        )
-    else:
-        async_remove_entities(hass, entry, Platform.SWITCH, ["daylight"])
+    store = hass.data[DATA_DAYLIGHT]
+    daylight = store.get(entry)
+    follows = False
+
+    @callback
+    def update_daylight() -> None:
+        """Have a switch for as long as someone wants to follow the daylight."""
+        nonlocal follows
+        if daylight is None or not daylight.wanted:
+            follows = False
+            async_remove_entities(hass, entry, Platform.SWITCH, ["daylight"])
+        elif not follows and hardware.data.brightness is not None:
+            follows = True
+            async_add_entities([FppDaylightSwitch(entry, daylight, store)])
+
+    update_daylight()
+    entry.async_on_unload(store.async_listen(entry, update_daylight))
+    entry.async_on_unload(hardware.async_add_listener(update_daylight))
     async_add_as_found(
         entry,
         hardware,
@@ -83,15 +91,21 @@ class FppDaylightSwitch(FppEntity[FppHardwareCoordinator], SwitchEntity):
     _attr_translation_key = "daylight"
     _unrecorded_attributes = frozenset({"goal"})
 
-    def __init__(self, entry: FppConfigEntry, daylight: Daylight) -> None:
+    def __init__(
+        self, entry: FppConfigEntry, daylight: Daylight, store: DaylightStore
+    ) -> None:
         """Initialize."""
         super().__init__(entry, entry.runtime_data.hardware, "daylight")
+        self._entry = entry
+        self._store = store
         self._daylight = daylight
 
     async def async_added_to_hass(self) -> None:
         """Follow the changes."""
         await super().async_added_to_hass()
-        self.async_on_remove(self._daylight.async_listen(self.async_write_ha_state))
+        self.async_on_remove(
+            self._store.async_listen(self._entry, self.async_write_ha_state)
+        )
 
     @property
     def available(self) -> bool:

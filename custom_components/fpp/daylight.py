@@ -7,17 +7,23 @@ shortly before one that is scheduled.
 
 from __future__ import annotations
 
-from collections import deque
+from collections import defaultdict, deque
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from math import isfinite, log1p
 from statistics import median
 from typing import Any
 
 from astral import Observer
 from astral.sun import elevation
-from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, LIGHT_LUX
+from homeassistant.const import (
+    ATTR_UNIT_OF_MEASUREMENT,
+    LIGHT_LUX,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
@@ -33,6 +39,7 @@ from .const import (
     CONF_DAYLIGHT_SENSOR,
     CONF_LIGHT,
     CONF_LIGHT_BRIGHTNESS,
+    DAYLIGHT_OFF,
     DAYLIGHT_SENSOR,
     DAYLIGHT_SUN,
     DOMAIN,
@@ -41,6 +48,14 @@ from .const import (
 from .coordinator import FppConfigEntry
 from .levels import DATA_LEVELS
 
+OPTIONS = (
+    CONF_DAYLIGHT,
+    CONF_DAYLIGHT_SENSOR,
+    CONF_DARK,
+    CONF_DARK_BRIGHTNESS,
+    CONF_LIGHT,
+    CONF_LIGHT_BRIGHTNESS,
+)
 INTERVAL = timedelta(seconds=30)
 # The middle one of these counts, so headlights and small clouds do not.
 READINGS = 10
@@ -97,6 +112,36 @@ def share_of_day(value: float, dark: float, light: float, lux: bool) -> float:
     return min(max((value - dark) / (light - dark), 0), 1)
 
 
+def source_problem(
+    hass: HomeAssistant, options: Mapping[str, Any]
+) -> tuple[str, str] | None:
+    """Return which option about the source is wrong, and why."""
+    if options[CONF_DAYLIGHT] != DAYLIGHT_SENSOR:
+        return None
+    if not (sensor := options.get(CONF_DAYLIGHT_SENSOR)):
+        return CONF_DAYLIGHT_SENSOR, "no_light_sensor"
+    state = hass.states.get(sensor)
+    if (
+        state
+        and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+        and read(state) is None
+    ):
+        return CONF_DAYLIGHT_SENSOR, "no_number"
+    return None
+
+
+def levels_problem(options: Mapping[str, Any]) -> tuple[str, str] | None:
+    """Return which option about dark and daylight is wrong, and why."""
+    if options[CONF_DARK] == options[CONF_LIGHT]:
+        return CONF_LIGHT, "same_light"
+    if (
+        options[CONF_DAYLIGHT] == DAYLIGHT_SUN
+        and options[CONF_DARK] > options[CONF_LIGHT]
+    ):
+        return CONF_LIGHT, "sun_order"
+    return None
+
+
 @dataclass
 class Following:
     """What has to outlast a restart."""
@@ -120,6 +165,7 @@ class Daylight:
         entry: FppConfigEntry,
         known: Following,
         save: Callable[[], None],
+        notify: Callable[[], None],
     ) -> None:
         """Initialize."""
         self._hass = hass
@@ -127,15 +173,24 @@ class Daylight:
         self._known = known
         self._save = save
         self._saved: dict[str, Any] = {}
-        self._options: Mapping[str, Any] = entry.options
+        self._notify = notify
         self._readings: deque[float] = deque(maxlen=READINGS)
         self._lux = False
         self._idle: datetime | None = None
         self._changed = 0
         self._busy = False
-        self._listeners: list[Callable[[], None]] = []
 
-    # For the switch
+    @property
+    def _options(self) -> Mapping[str, Any]:
+        # These can change while this runs.
+        return self._entry.options
+
+    @property
+    def wanted(self) -> bool:
+        """Return whether someone chose something to follow."""
+        return self._options.get(CONF_DAYLIGHT) in (DAYLIGHT_SUN, DAYLIGHT_SENSOR)
+
+    # For the switch and the card
 
     @property
     def is_on(self) -> bool:
@@ -145,12 +200,46 @@ class Daylight:
     @property
     def attributes(self) -> dict[str, Any]:
         """Return what else is worth knowing."""
-        share = self._share()
         return {
-            "source": self._options[CONF_DAYLIGHT],
+            "source": self._options.get(CONF_DAYLIGHT),
             "paused": self._known.on and self._known.paused,
-            "goal": None if share is None else self._brightness(share),
+            "goal": self._goal,
         }
+
+    @property
+    def _goal(self) -> int | None:
+        """Return the brightness for the light outside."""
+        if not self.wanted or (share := self._share()) is None:
+            return None
+        return self._brightness(self._steady(share))
+
+    @property
+    def doing(self) -> str:
+        """Return what it is doing now, in a word."""
+        if (
+            not self._entry.runtime_data.status.last_update_success
+            or self._hass.data[DATA_LEVELS].level(self._entry) is None
+        ):
+            return "away"
+        if not self._known.on:
+            return "stopped"
+        if not self._is_show(dt_util.utcnow()):
+            return "waiting"
+        return "paused" if self._known.paused else "following"
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return how it is going, for the card."""
+        share = self._share() if self.wanted else None
+        return {
+            "doing": self.doing if self.wanted else "off",
+            "goal": self._goal,
+            "share": None if share is None else round(self._steady(share), 3),
+        }
+
+    async def async_options_changed(self) -> None:
+        """Work with other options from now on."""
+        self._readings.clear()
+        await self.async_switch(True)
 
     async def async_switch(self, on: bool) -> None:
         """Follow the daylight, or stop it until someone turns it on again."""
@@ -171,18 +260,11 @@ class Daylight:
             self._tell()
 
     @callback
-    def async_listen(self, update: Callable[[], None]) -> CALLBACK_TYPE:
-        """Tell an entity about changes."""
-        self._listeners.append(update)
-        return lambda: self._listeners.remove(update)
-
-    @callback
     def _tell(self) -> None:
         if (now := asdict(self._known)) != self._saved:
             self._saved = now
             self._save()
-        for update in list(self._listeners):
-            update()
+        self._notify()
 
     # How bright it should be
 
@@ -239,11 +321,18 @@ class Daylight:
     @callback
     def async_show_started(self) -> None:
         """Do not wait for the next look when a show starts."""
-        if self._known.since is None and self._is_show(dt_util.utcnow()):
+        if (
+            self.wanted
+            and self._known.since is None
+            and self._is_show(dt_util.utcnow())
+        ):
             self._entry.async_create_task(self._hass, self.async_look())
 
     async def async_look(self, _: datetime | None = None) -> None:
         """Change the brightness if it has to."""
+        if not self.wanted:
+            self._tell()
+            return
         self._async_measure()
         if self._busy:
             return
@@ -311,6 +400,7 @@ class DaylightStore:
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.daylight")
         self._known: dict[str, Following] = {}
         self._running: dict[str, Daylight] = {}
+        self._listeners: dict[str, list[Callable[[], None]]] = defaultdict(list)
 
     async def async_load(self) -> None:
         """Read what is known."""
@@ -319,7 +409,7 @@ class DaylightStore:
 
     @callback
     def get(self, entry: FppConfigEntry) -> Daylight | None:
-        """Return what follows the daylight for a player, if it does."""
+        """Return what follows the daylight for a player that is loaded."""
         return self._running.get(entry.entry_id)
 
     @callback
@@ -329,12 +419,61 @@ class DaylightStore:
             daylight.async_by_hand()
 
     @callback
+    def async_listen(
+        self, entry: FppConfigEntry, update: Callable[[], None]
+    ) -> CALLBACK_TYPE:
+        """Tell an entity or a card about changes, also when a player comes back."""
+        listeners = self._listeners[entry.entry_id]
+        listeners.append(update)
+        return lambda: listeners.remove(update)
+
+    def describe(self, entry: FppConfigEntry) -> dict[str, Any]:
+        """Return the options, and how it is going."""
+        options = {key: entry.options.get(key) for key in OPTIONS}
+        options[CONF_DAYLIGHT] = options[CONF_DAYLIGHT] or DAYLIGHT_OFF
+        daylight = self.get(entry)
+        off = options[CONF_DAYLIGHT] == DAYLIGHT_OFF
+        nothing = {
+            "doing": "off" if off else "away",
+            "goal": None,
+            "share": None,
+        }
+        return {
+            "options": options,
+            "sun": round(sun_height(self._hass), 1),
+            **(daylight.as_dict() if daylight else nothing),
+        }
+
+    async def async_choose(self, entry: FppConfigEntry, new: dict[str, Any]) -> None:
+        """Change the options, without setting up the controller again."""
+        problem = source_problem(self._hass, new)
+        if not problem and new[CONF_DAYLIGHT] != DAYLIGHT_OFF:
+            problem = levels_problem(new)
+        if problem:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key=problem[1]
+            )
+        options = {**entry.options, **new}
+        if new[CONF_DAYLIGHT] == DAYLIGHT_SUN:
+            options.pop(CONF_DAYLIGHT_SENSOR, None)
+        self._hass.config_entries.async_update_entry(entry, options=options)
+        if daylight := self.get(entry):
+            await daylight.async_options_changed()
+        else:
+            self._async_notify(entry)
+
+    @callback
+    def _async_notify(self, entry: FppConfigEntry) -> None:
+        for update in list(self._listeners[entry.entry_id]):
+            update()
+
+    @callback
     def async_follow(self, entry: FppConfigEntry) -> None:
-        """Start for a player, if someone wants that."""
-        if entry.options.get(CONF_DAYLIGHT) not in (DAYLIGHT_SUN, DAYLIGHT_SENSOR):
-            return
+        """Start for a player. It only does something if someone wants that."""
         known = self._known.setdefault(entry.entry_id, Following())
-        daylight = Daylight(self._hass, entry, known, self._save)
+        daylight = Daylight(
+            self._hass, entry, known, self._save, partial(self._async_notify, entry)
+        )
         self._running[entry.entry_id] = daylight
 
         @callback
@@ -344,6 +483,7 @@ class DaylightStore:
         @callback
         def stop() -> None:
             self._running.pop(entry.entry_id, None)
+            self._async_notify(entry)
 
         entry.async_on_unload(
             async_track_time_interval(

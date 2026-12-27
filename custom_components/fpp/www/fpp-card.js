@@ -39,6 +39,7 @@ const PLUGIN_ICONS = { remote_falcon: "mdi:bird", pulsemesh: "mdi:cast-audio", t
 const BLOCKS = {
   show: "Show and problems",
   play: "Play",
+  daylight: "Brightness by daylight",
   switches: "Switches",
   automations: "Automations",
   cameras: "Cameras",
@@ -48,7 +49,8 @@ const BLOCKS = {
   commands: "Run command",
   logs: "Logs",
 };
-const CLOSED = ["test", "commands", "logs"]; // until someone opens them
+const CLOSED = ["daylight", "test", "commands", "logs"]; // until someone opens them
+const OTHER = "other"; // no entity ID
 const LOG_SOURCES = {
   fpp: "FPP",
   remote_falcon: "Remote Falcon",
@@ -423,6 +425,28 @@ const STYLE = `
     border: 0; border-radius: 50%; background: var(--primary-color); }
   .level input::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%;
     background: var(--primary-color); }
+  .daylight { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .daylight .repeat { gap: 12px; font-size: 14px; line-height: 1.4; }
+  .daylight .repeat button { flex: none; }
+  .dusk { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 12px; font-size: 13px;
+    color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .dusk .track { grid-column: 1 / -1; position: relative; height: 12px; border-radius: 6px;
+    background: linear-gradient(to right, #141b3c, #4a3f7a 30%, #d9775c 58%, #f6c667 78%, #a9d8f5); }
+  .dusk .track i { position: absolute; top: -4px; width: 6px; height: 20px; margin-left: -3px; box-sizing: border-box;
+    border-radius: 3px; background: var(--primary-text-color); border: 1px solid var(--card-background-color, #fff);
+    transition: left .6s; }
+  .dusk span:nth-of-type(2) { text-align: center; color: var(--primary-text-color); }
+  .between { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px 10px;
+    align-items: center; font-size: 14px; color: var(--secondary-text-color); }
+  .between > span:nth-child(3n + 1) { color: var(--primary-text-color); }
+  .unit { position: relative; display: block; }
+  .unit input { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 30px 0 12px; border-radius: 12px;
+    border: 1px solid var(--divider-color); font: inherit; font-size: 15px; color: var(--primary-text-color);
+    background: var(--card-background-color, #fff); appearance: textfield; }
+  .unit input::-webkit-inner-spin-button { display: none; }
+  .unit span { position: absolute; right: 12px; top: 0; line-height: 44px; pointer-events: none; }
+  .daylight small { font-size: 13px; line-height: 1.45; color: var(--secondary-text-color); }
+  .daylight .wrong { margin: 0; font-size: 14px; color: var(--error-color, #e5383b); }
   .controllers { list-style: none; margin: 0; padding: 0; }
   .controllers summary { display: grid; grid-template-columns: 10px 1fr auto 12px; gap: 2px 12px;
     align-items: center; align-content: center; min-height: 44px; padding: 6px 0;
@@ -665,6 +689,7 @@ class FppCard extends HTMLElement {
     clearTimeout(this._libraryTimer);
     this._followForecast(undefined);
     this._followLogs();
+    this._followDaylight();
   }
 
   // Building the page, once
@@ -995,16 +1020,8 @@ class FppCard extends HTMLElement {
       ),
       ref("errors", el("ul", { className: "errors", "aria-label": "Problems" })),
     );
-    const daylight = ref(
-      "daylight",
-      el(
-        "div",
-        { className: "repeat daylight", hidden: true },
-        ref("daylightSwitch", toggle("Brightness by daylight", () => this._toggleDaylight())),
-        ref("daylightText", el("span")),
-      ),
-    );
-    block("play", transport, stopChoices, longerBox, start, presets, levels, daylight);
+    block("play", transport, stopChoices, longerBox, start, presets, levels);
+    this._buildDaylight(ref, pick, toggle, block);
     block("switches", ref("power", el("div", { className: "tiles" })));
     block("automations", ref("automations", el("ul", { className: "automations" })));
     block("cameras", ref("cameras", el("div", { className: "cameras" })));
@@ -1059,6 +1076,7 @@ class FppCard extends HTMLElement {
     if (open && name === "commands") this._loadCommands();
     if (open && name === "cameras") this._tick();
     if (name === "logs") this._followLogs();
+    if (open && name === "daylight") this._showDaylight();
   }
 
   _showOpen(name) {
@@ -1105,6 +1123,7 @@ class FppCard extends HTMLElement {
     };
     const heights = {
       play: 190 + (config.presets && this._main?.presets.length ? 58 : 0) + (config.levels ? 64 : 0),
+      daylight: 420,
       switches: rows(config.power.length, 144, 52),
       automations: config.automations.length * 48,
       cameras: pictures(config.cameras.length),
@@ -1924,21 +1943,384 @@ class FppCard extends HTMLElement {
     return `${this._day(date)} at ${this._time(date)}`;
   }
 
-  /** Whether the brightness follows the daylight, for those who chose that. */
+  // Brightness that follows the daylight
+
+  _buildDaylight(ref, pick, toggle, block) {
+    const number = (name, label, extra = {}) => {
+      const input = ref(
+        name,
+        el("input", {
+          type: "number",
+          step: "any",
+          inputMode: "decimal",
+          "aria-label": label,
+          oninput: () => this._editDaylight({ [name]: input.value }),
+          ...extra,
+        }),
+      );
+      return el("span", { className: "unit" }, input, ref(`${name}_unit`, el("span", {}, extra.max ? "%" : "")));
+    };
+    const percent = { step: 1, min: 1, max: 200, inputMode: "numeric" };
+    block(
+      "daylight",
+      el(
+        "div",
+        { className: "daylight" },
+        ref(
+          "daylightRow",
+          el(
+            "div",
+            { className: "repeat" },
+            ref("daylightSwitch", toggle("Follow the light outside", () => this._toggleDaylight())),
+            ref("daylightText", el("span", { role: "status" })),
+          ),
+        ),
+        ref(
+          "dusk",
+          el(
+            "div",
+            { className: "dusk" },
+            el("div", { className: "track" }, ref("duskMark", el("i"))),
+            ref("duskDark", el("span")),
+            ref("duskReading", el("span")),
+            ref("duskLight", el("span")),
+          ),
+        ),
+        ref(
+          "daylightForm",
+          el(
+            "form",
+            {
+              className: "fields",
+              onsubmit: (event) => {
+                event.preventDefault();
+                this._saveDaylight();
+              },
+            },
+            el(
+              "label",
+              { className: "field" },
+              "Follow",
+              pick("daylight", "Follow", () => this._editDaylight({ daylight: this._refs.daylight.value })),
+            ),
+            ref(
+              "sensorField",
+              el(
+                "label",
+                { className: "field" },
+                "Light sensor",
+                pick("daylight_sensor", "Light sensor", () => {
+                  const { value } = this._refs.daylight_sensor;
+                  this._editDaylight(value === OTHER ? { other: true, daylight_sensor: "" } : { daylight_sensor: value });
+                }),
+              ),
+            ),
+            ref(
+              "otherField",
+              el(
+                "label",
+                { className: "field" },
+                "Its entity ID",
+                ref(
+                  "otherSensor",
+                  el("input", {
+                    type: "text",
+                    placeholder: "sensor.…",
+                    autocomplete: "off",
+                    autocapitalize: "none",
+                    spellcheck: false,
+                    list: "numeric-sensors",
+                    onchange: () => this._editDaylight({ daylight_sensor: this._refs.otherSensor.value.trim() }),
+                  }),
+                ),
+                ref("otherList", el("datalist", { id: "numeric-sensors" })),
+              ),
+            ),
+            ref(
+              "daylightLevels",
+              el(
+                "div",
+                { className: "between" },
+                el("span"),
+                ref("lightLabel", el("span")),
+                el("span", {}, "Brightness"),
+                el("span", {}, "When it is dark"),
+                number("daylight_dark", "Light when it is dark"),
+                number("daylight_dark_brightness", "Brightness when it is dark", percent),
+                el("span", {}, "In daylight"),
+                number("daylight_light", "Light in daylight"),
+                number("daylight_light_brightness", "Brightness in daylight", percent),
+              ),
+            ),
+            ref("daylightHint", el("small")),
+            ref("daylightError", el("p", { className: "wrong", role: "alert", hidden: true })),
+            ref(
+              "daylightButtons",
+              el(
+                "div",
+                { className: "row", hidden: true },
+                ref("daylightSave", el("button", { type: "submit", className: "grow main" }, "Save")),
+                el(
+                  "button",
+                  { type: "button", className: "grow", onclick: () => this._editDaylight(undefined) },
+                  "Undo changes",
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   _updateDaylight() {
-    const { _refs: refs } = this;
-    const state = this._state(this._main, "switch.daylight");
-    refs.daylight.hidden = refs.brightnessRow.hidden || refs.levels.hidden || missing(state);
-    if (refs.daylight.hidden) return;
-    const { source, paused } = state.attributes;
-    refs.daylightSwitch.setAttribute("aria-checked", String(state.state === "on"));
-    const what = source === "sun" ? "the sun" : "the light outside";
+    const ids = this._main?.ids ?? {};
+    // Without the plugin, there is no brightness to change.
+    this._offer("daylight", ids["number.brightness"] || ids["switch.daylight"]);
+    this._followDaylight();
+    this._showDaylight();
+  }
+
+  /** Hear how it is going for as long as the block is there, also while it is closed. */
+  _followDaylight() {
+    const wanted = this.isConnected && this._blocks.daylight.shown ? this._entity : undefined;
+    if (wanted === this._daylightOf) return;
+    this._daylightOf = wanted;
+    this._stopDaylight?.then((stop) => stop()).catch(() => undefined);
+    this._stopDaylight = undefined;
+    this._daylight = undefined;
+    this._draft = undefined;
+    this._daylightProblem = "";
+    if (!wanted) return;
+    this._stopDaylight = this._hass.connection.subscribeMessage(
+      (now) => {
+        if (wanted !== this._daylightOf) return;
+        this._daylight = now;
+        this._showDaylight();
+      },
+      { type: `${PLATFORM}/daylight`, entity_id: wanted },
+    );
+    this._stopDaylight.catch((error) => {
+      if (wanted !== this._daylightOf) return;
+      this._daylightProblem =
+        error?.code === "unknown_command"
+          ? "Restart Home Assistant to use this."
+          : `Could not get this: ${error?.message || "no answer"}`;
+      this._showDaylight();
+    });
+  }
+
+  _showDaylight() {
+    const { _refs: refs, _daylight: now } = this;
+    setHidden(refs.daylightForm, !now);
+    setHidden(refs.daylightRow, !now && !this._daylightProblem);
+    if (!now) {
+      setHidden(refs.dusk, true);
+      setHidden(refs.daylightSwitch, true);
+      setText(refs.daylightText, this._daylightProblem);
+      this._summarize("daylight", "");
+      return;
+    }
+    const { doing, goal, share, options } = now;
+    const level = this._levelOf(this._main);
+    const bright = missing(level) ? undefined : Math.round(Number(level.state));
+    const change = bright === undefined || goal === null ? 0 : Math.sign(goal - bright);
+    const at = bright === undefined ? "" : `, ${bright}%`;
+    const sun = options.daylight === "sun";
+    const sensor = this._hass.states[options.daylight_sensor];
+    const dark = options.daylight === "sensor" && missing(sensor);
+    const moving = change < 0 ? "Dimming" : "Getting brighter";
+    this._summarize(
+      "daylight",
+      {
+        off: "Off",
+        stopped: "Off",
+        away: "Waits for the show",
+        waiting: "Waits for the show",
+        paused: `Paused${at}`,
+        following: dark ? "No light sensor" : `${change ? moving : "On"}${at}`,
+      }[doing],
+      doing === "following" && dark,
+    );
+
+    const would = goal === null ? "" : ` For the light outside now, it would be ${goal}%.`;
+    const text = {
+      off: "Bright while it is still light outside, then gradually dimmer. By the sun, or by a light sensor.",
+      stopped: "Turned off. The brightness stays as it is.",
+      away: "Your controllers are off or cannot be reached. This starts with the next show.",
+      waiting: `Starts five minutes before the next show.${would}`,
+      paused: `Someone chose ${bright}%, which stays until the show is over.${would}`,
+      following: change ? `${moving} from ${bright}% to ${goal}%.` : `At ${bright}%, which is right for the light outside.`,
+    }[doing];
     setText(
       refs.daylightText,
-      paused
-        ? "Your brightness, until the show is over"
-        : `Brightness ${state.state === "on" ? "follows" : "does not follow"} ${what}`,
+      dark && doing !== "off" ? `Your light sensor does not answer, so the brightness stays as it is.` : text,
     );
+    setHidden(refs.daylightSwitch, doing === "off" || doing === "away");
+    refs.daylightSwitch.setAttribute("aria-checked", String(!["off", "stopped", "paused"].includes(doing)));
+
+    setHidden(refs.dusk, share === null);
+    if (share !== null) {
+      refs.duskMark.style.left = `${share * 100}%`;
+      setText(refs.duskDark, `Dark, ${options.daylight_dark_brightness}%`);
+      setText(refs.duskLight, `Daylight, ${options.daylight_light_brightness}%`);
+      setText(refs.duskReading, sun ? this._sunText(now.sun) : missing(sensor) ? "" : this._hass.formatEntityState(sensor));
+    }
+    if (this._opened.daylight) this._showDaylightForm();
+  }
+
+  _sunText(height) {
+    const degrees = Math.abs(height).toLocaleString(this._hass.locale?.language, { maximumFractionDigits: 1 });
+    return `Sun ${degrees}° ${height < 0 ? "below" : "above"} the horizon`;
+  }
+
+  /** The numbers that go with a choice: those from before, or the usual ones. */
+  _levelsFor(source, sensor) {
+    const saved = this._daylight.options;
+    const before = saved.daylight === "off" ? (saved.daylight_sensor ? "sensor" : "sun") : saved.daylight;
+    const lux = this._isLux(this._hass.states[sensor]);
+    const known =
+      before === source && (source === "sun" || saved.daylight_sensor === sensor) && saved.daylight_dark !== null;
+    const [dark, light] = known
+      ? [saved.daylight_dark, saved.daylight_light]
+      : source === "sun"
+        ? [-6, 5]
+        : lux
+          ? [5, 1000]
+          : ["", ""];
+    return {
+      daylight_dark: dark,
+      daylight_light: light,
+      daylight_dark_brightness: saved.daylight_dark_brightness ?? 40,
+      daylight_light_brightness: saved.daylight_light_brightness ?? 100,
+    };
+  }
+
+  _isLux(state) {
+    return state?.attributes.unit_of_measurement === "lx" || state?.attributes.device_class === "illuminance";
+  }
+
+  /** Change something in the form. Nothing happens before it is saved. */
+  _editDaylight(change) {
+    this._daylightError = "";
+    if (!change) this._draft = undefined;
+    else {
+      const draft = { ...(this._draft ?? this._savedDaylight()), ...change };
+      if (change.daylight_sensor && !change.other && this._refs.daylight_sensor.value !== OTHER) draft.other = false;
+      if ("daylight" in change || "daylight_sensor" in change) {
+        Object.assign(draft, this._levelsFor(draft.daylight, draft.daylight_sensor));
+      }
+      this._draft = draft;
+    }
+    this._showDaylightForm();
+  }
+
+  _savedDaylight() {
+    const { options } = this._daylight;
+    return {
+      daylight: options.daylight,
+      daylight_sensor: options.daylight_sensor ?? "",
+      ...this._levelsFor(options.daylight === "off" ? "sun" : options.daylight, options.daylight_sensor),
+    };
+  }
+
+  _showDaylightForm() {
+    const { _refs: refs, _hass: hass } = this;
+    const form = this._draft ?? this._savedDaylight();
+    const admin = hass.user?.is_admin !== false;
+    const source = form.daylight;
+    setOptions(refs.daylight, [["off", "Nothing"], ["sun", "The sun"], ["sensor", "A light sensor"]], source);
+
+    const bySensor = source === "sensor";
+    setHidden(refs.sensorField, !bySensor);
+    if (bySensor) {
+      const name = (id) => hass.states[id]?.attributes.friendly_name ?? id;
+      const chosen = form.other ? "" : form.daylight_sensor;
+      const found = Object.values(hass.states)
+        .filter((state) => state.entity_id.startsWith("sensor.") && this._isLux(state))
+        .map((state) => state.entity_id);
+      const ids = [...new Set([...found, chosen].filter(Boolean))].sort((a, b) => name(a).localeCompare(name(b)));
+      setOptions(
+        refs.daylight_sensor,
+        [
+          ...(chosen || form.other ? [] : [["", "Choose a sensor"]]),
+          ...ids.map((id) => [id, name(id)]),
+          [OTHER, "Another sensor"],
+        ],
+        form.other ? OTHER : chosen,
+      );
+    }
+    setHidden(refs.otherField, !bySensor || !form.other);
+    if (!refs.otherField.hidden) {
+      const numeric = Object.values(hass.states).filter(
+        ({ entity_id: id, state }) => /^(sensor|number|input_number)\./.test(id) && state !== "" && isFinite(state),
+      );
+      const key = numeric.map(({ entity_id: id }) => id).join();
+      if (refs.otherList.dataset.key !== key) {
+        refs.otherList.dataset.key = key;
+        refs.otherList.replaceChildren(
+          ...numeric.map((state) => el("option", { value: state.entity_id }, state.attributes.friendly_name ?? "")),
+        );
+      }
+      if (this.shadowRoot.activeElement !== refs.otherSensor) refs.otherSensor.value = form.daylight_sensor;
+    }
+
+    setHidden(refs.daylightLevels, source === "off" || (bySensor && !form.daylight_sensor));
+    const sensor = hass.states[form.daylight_sensor];
+    const unit = bySensor ? (sensor?.attributes.unit_of_measurement ?? "") : "°";
+    setText(refs.lightLabel, bySensor ? "Sensor" : "Sun");
+    setText(refs.daylight_dark_unit, unit);
+    setText(refs.daylight_light_unit, unit);
+    const numbers = ["daylight_dark", "daylight_dark_brightness", "daylight_light", "daylight_light_brightness"];
+    for (const name of numbers) {
+      const value = String(form[name] ?? "");
+      if (refs[name].value !== value && this.shadowRoot.activeElement !== refs[name]) refs[name].value = value;
+    }
+
+    const reading = bySensor
+      ? missing(sensor)
+        ? ""
+        : `The sensor shows ${hass.formatEntityState(sensor)} now. `
+      : `${this._sunText(this._daylight.sun)} now. It sets at 0°, and at -6° it is almost dark. `;
+    setHidden(refs.daylightHint, refs.daylightLevels.hidden && admin);
+    setText(
+      refs.daylightHint,
+      `${refs.daylightLevels.hidden ? "" : `${reading}100% is the brightness that your strings have in FPP.`}${
+        admin ? "" : " Only an administrator can change this."
+      }`.trim(),
+    );
+
+    setText(refs.daylightError, this._daylightError ?? "");
+    setHidden(refs.daylightError, !this._daylightError);
+    setHidden(refs.daylightButtons, !this._draft);
+    const ready = source === "off" || (numbers.every((name) => form[name] !== "") && (!bySensor || form.daylight_sensor));
+    refs.daylightSave.disabled = !ready || Boolean(this._savingDaylight);
+    for (const input of refs.daylightForm.querySelectorAll("input, select")) input.disabled = !admin;
+  }
+
+  async _saveDaylight() {
+    const { daylight, daylight_sensor: sensor, other: _other, ...levels } = this._draft ?? {};
+    if (!daylight || this._refs.daylightSave.disabled) return;
+    const options =
+      daylight === "off"
+        ? { daylight }
+        : {
+            daylight,
+            ...(daylight === "sensor" ? { daylight_sensor: sensor } : {}),
+            ...Object.fromEntries(Object.entries(levels).map(([name, value]) => [name, Number(value)])),
+          };
+    this._savingDaylight = true;
+    this._showDaylightForm();
+    try {
+      await this._hass.callWS({ type: `${PLATFORM}/daylight/choose`, entity_id: this._entity, options });
+      this._draft = undefined;
+      this._daylightError = "";
+    } catch (error) {
+      this._daylightError =
+        error.code === "invalid_format" ? "Enter a brightness from 1% to 200%, without decimals." : error.message;
+    }
+    this._savingDaylight = false;
+    this._showDaylight();
   }
 
   _toggleDaylight() {

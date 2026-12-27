@@ -351,6 +351,80 @@ async def test_options(hass: HomeAssistant, fpp: FakeFpp, sky: Outside) -> None:
     assert hass.states.get(SWITCH) is None
 
 
+async def test_card(
+    hass: HomeAssistant, fpp: FakeFpp, sky: Outside, hass_ws_client, hass_admin_user
+) -> None:
+    """See how it is going, and change the options without a reload."""
+    fpp.brightness = 100
+    sky.height = 0
+    entry = await add(hass, fpp)
+    client = await hass_ws_client(hass)
+    about = {"entity_id": "media_player.fpp"}
+
+    async def choose(**options: Any) -> dict[str, Any]:
+        await client.send_json_auto_id(
+            {"type": "fpp/daylight/choose", "options": options} | about
+        )
+        while (answer := await client.receive_json())["type"] != "result":
+            events.append(answer["event"])
+        return answer
+
+    events: list[dict[str, Any]] = []
+    await client.send_json_auto_id({"type": "fpp/daylight"} | about)
+    assert (await client.receive_json())["success"]
+    first = (await client.receive_json())["event"]
+    assert (first["doing"], first["sun"], first["goal"]) == ("off", 0, None)
+    assert first["options"]["daylight"] == "off"
+    assert hass.states.get(SWITCH) is None
+
+    levels = {key: value for key, value in SUN.items() if key != "daylight_sensor"}
+    assert (await choose(**levels))["success"]
+    await hass.async_block_till_done()
+    assert hass.states.get(SWITCH).state == "on"
+    assert "daylight_sensor" not in entry.options
+    assert events[-1] == {
+        "options": levels | {"daylight_sensor": None},
+        "sun": 0,
+        "doing": "waiting",
+        "goal": 70,
+        "share": 0.5,
+    }
+    fpp.play("Christmas Show")
+    await refresh(hass, entry)
+    assert fpp.brightness == 70
+    # Other numbers count at once.
+    await choose(**levels | {"daylight_dark_brightness": 60})
+    assert fpp.brightness == 80
+    assert events[-1]["doing"] == "following"
+    await move(hass, "set_value", "number.fpp_brightness", value=30)
+    await look(hass, entry)
+    await choose(daylight="off")
+    assert [event["doing"] for event in events if event["doing"] == "paused"]
+    await hass.async_block_till_done()
+    assert hass.states.get(SWITCH) is None
+    assert fpp.brightness == 30
+    # The numbers stay for the next time.
+    assert entry.options["daylight_dark_brightness"] == 60
+
+    answer = await choose(**levels | {"daylight_dark": 10})
+    assert "has to be higher" in answer["error"]["message"]
+    answer = await choose(**levels | {"daylight": "sensor"})
+    assert "Choose a sensor" in answer["error"]["message"]
+    assert not (await choose(daylight="sun"))["success"]
+    assert not (await choose(**levels | {"daylight_dark_brightness": 0}))["success"]
+
+    # The controllers are off most of the day.
+    assert (await choose(**levels))["success"]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert (await choose(**levels | {"daylight_dark": -4}))["success"]
+    assert events[-1]["doing"] == "away"
+    assert events[-1]["options"]["daylight_dark"] == -4
+
+    hass_admin_user.groups = []
+    answer = await choose(daylight="off")
+    assert answer["error"]["code"] == "unauthorized"
+
+
 async def test_real_sun(hass: HomeAssistant) -> None:
     """The one that the other tests replace."""
     hass.config.latitude, hass.config.longitude = 52.37, 4.89

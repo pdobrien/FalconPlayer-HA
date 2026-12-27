@@ -10,7 +10,9 @@ A remote that is off gets its level when it is back. The plugin remembers the le
 
 ## Brightness by daylight
 
-Brighter while it is still light outside, and gradually dimmer as it gets dark. Choose this in the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#brightness-by-daylight) of the player. It needs the `fpp-brightness` plugin, and works for the player and its remotes together.
+Brighter while it is still light outside, and gradually dimmer as it gets dark. Open **Brightness by daylight** on the dashboard card, choose what to follow, and select **Save**. The same settings are in the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#brightness-by-daylight) of the player. It needs the `fpp-brightness` plugin, and works for the player and its remotes together.
+
+![The block on the card, while the lights are dimming](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/daylight.png)
 
 You enter two pairs of numbers: how bright the lights are when it is dark, and in daylight. In between, the brightness changes gradually, and beyond them it stays the same. There are two ways to tell how light it is:
 
@@ -22,6 +24,8 @@ You enter two pairs of numbers: how bright the lights are when it is dark, and i
 | The sun | -6° and 40% | 5° and 100% |
 | A sensor that measures lux | 5 lx and 40% | 1000 lx and 100% |
 
+While the block is closed, it tells what is going on: *Off*, *Waits for the show*, *On*, *Dimming*, *Getting brighter* or *Paused*, with the brightness. Open it to see why. The bar shows where the light outside is between dark and daylight.
+
 What to know:
 
 - It only works during a show, and from five minutes before one that is scheduled. Five minutes after the show, the brightness goes back to the one for daylight, so that tests are as bright as always.
@@ -31,7 +35,7 @@ What to know:
 - When the sensor is unavailable, the brightness stays as it is.
 - The numbers come on top of the brightness and gamma of your strings in FPP, so 40% can be darker than you expect. See [how it adds up](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#how-it-adds-up-with-the-brightness-in-fpp).
 
-When you move the brightness slider during a show, or an automation does, your brightness stays until the show is over. To go on earlier, turn **Brightness by daylight** on again. It is under the slider on the card, and also a switch for your automations. When you turn it off yourself, it stays off until you turn it on.
+When you move the brightness slider during a show, or an automation does, your brightness stays until the show is over. To go on earlier, turn **Brightness by daylight** on again. The switch is in the same block on the card, and is also there for your automations. When you turn it off yourself, it stays off until you turn it on.
 
 ## How it adds up with the brightness in FPP
 

@@ -434,6 +434,12 @@
     "missing_argument": {
       "message": "\"{command}\" needs the argument {argument}"
     },
+    "no_light_sensor": {
+      "message": "Choose a sensor, or let the brightness follow the sun"
+    },
+    "no_number": {
+      "message": "This does not show a number"
+    },
     "not_running": {
       "message": "The FPP service is not running on this controller"
     },
@@ -445,6 +451,12 @@
     },
     "remote_mode": {
       "message": "This controller is in remote mode and follows its player. Start the playlist on the player instead"
+    },
+    "same_light": {
+      "message": "Enter two different values"
+    },
+    "sun_order": {
+      "message": "In daylight, the sun has to be higher than when it is dark"
     },
     "unknown_argument": {
       "message": "\"{command}\" has no argument named {argument}. For effects and tests, give the arguments as a list instead"

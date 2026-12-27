@@ -18,8 +18,11 @@ Always on top. It has the song, the string of lights that shows how far it is, a
 - **Stop** asks whether to stop now, after this item, or after this loop.
 - **Extend** makes a show of the schedule longer, for tonight only. It is only there while such a show plays. See [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show).
 - Volume, and brightness of all controllers when more than one has the plugin. See [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness).
-- **Brightness by daylight**, if you chose that in the options: whether it follows the light outside now, or keeps the brightness you chose.
 - Your command presets, except those that FPP runs by itself, such as *FPPD_STARTED*.
+
+## Brightness by daylight
+
+Whether the brightness follows the light outside, and what it is doing now. Open it for all settings. Only an administrator can change them. It is there when the player has the `fpp-brightness` plugin. See [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#brightness-by-daylight).
 
 ## Switches
 

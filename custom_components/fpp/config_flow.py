@@ -20,7 +20,6 @@ from homeassistant.const import (
     CONF_SCAN_INTERVAL,
     CONF_URL,
     CONF_USERNAME,
-    STATE_UNAVAILABLE,
     STATE_UNKNOWN,
 )
 from homeassistant.core import callback
@@ -87,7 +86,7 @@ from .const import (
     PLUGIN_REMOTE_FALCON,
 )
 from .coordinator import FppConfigEntry
-from .daylight import is_lux, read, sun_height
+from .daylight import is_lux, levels_problem, source_problem, sun_height
 from .extend import async_without_time
 from .plugins import (
     RemoteFalconAuthError,
@@ -542,23 +541,13 @@ class FppOptionsFlow(OptionsFlowWithReload):
         """What tells how light it is outside."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            source = user_input[CONF_DAYLIGHT]
-            sensor = user_input.get(CONF_DAYLIGHT_SENSOR)
-            state = self.hass.states.get(sensor) if sensor else None
-            if source == DAYLIGHT_SENSOR and not sensor:
-                errors[CONF_DAYLIGHT_SENSOR] = "no_light_sensor"
-            elif (
-                source == DAYLIGHT_SENSOR
-                and state
-                and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
-                and read(state) is None
-            ):
-                errors[CONF_DAYLIGHT_SENSOR] = "no_number"
-            elif source == DAYLIGHT_OFF:
+            if problem := source_problem(self.hass, user_input):
+                errors = dict([problem])
+            elif user_input[CONF_DAYLIGHT] == DAYLIGHT_OFF:
                 return self._async_save(DAYLIGHT_SCHEMA, user_input)
             else:
                 self._daylight = user_input
-                if source == DAYLIGHT_SUN:
+                if user_input[CONF_DAYLIGHT] == DAYLIGHT_SUN:
                     return await self.async_step_daylight_sun()
                 return await self.async_step_daylight_sensor()
         return self._async_form("daylight", DAYLIGHT_SCHEMA, user_input, errors)
@@ -604,15 +593,10 @@ class FppOptionsFlow(OptionsFlowWithReload):
         schema = _daylight_levels(unit)
         errors: dict[str, str] = {}
         if user_input is not None:
-            dark, light = user_input[CONF_DARK], user_input[CONF_LIGHT]
-            if dark == light:
-                errors[CONF_LIGHT] = "same_light"
-            elif self._daylight[CONF_DAYLIGHT] == DAYLIGHT_SUN and dark > light:
-                errors[CONF_LIGHT] = "sun_order"
-            else:
-                return self._async_save(
-                    DAYLIGHT_SCHEMA.extend(schema.schema), self._daylight | user_input
-                )
+            chosen = self._daylight | user_input
+            if not (problem := levels_problem(chosen)):
+                return self._async_save(DAYLIGHT_SCHEMA.extend(schema.schema), chosen)
+            errors = dict([problem])
         options = dict(self.config_entry.options)
         if any(
             options.get(key) != self._daylight.get(key)

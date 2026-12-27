@@ -17,13 +17,24 @@ import voluptuous as vol
 
 from .api import FppClient, FppError, default_argument
 from .const import (
+    CONF_DARK,
+    CONF_DARK_BRIGHTNESS,
+    CONF_DAYLIGHT,
+    CONF_DAYLIGHT_SENSOR,
+    CONF_LIGHT,
+    CONF_LIGHT_BRIGHTNESS,
+    DAYLIGHT_OFF,
+    DAYLIGHT_SENSOR,
+    DAYLIGHT_SUN,
     DOMAIN,
     LOGGER,
+    MAX_BRIGHTNESS,
     PLUGIN_PULSEMESH,
     PLUGIN_REMOTE_FALCON,
     PLUGIN_TAILSCALE,
 )
 from .coordinator import FppConfigEntry
+from .daylight import DATA_DAYLIGHT
 from .extend import DATA_EXTENSIONS, MAX_MINUTES
 from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
 from .pixels import DATA_PIXELS
@@ -56,6 +67,8 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_ports)
     websocket_api.async_register_command(hass, ws_ignore_warning)
     websocket_api.async_register_command(hass, ws_extend)
+    websocket_api.async_register_command(hass, ws_daylight)
+    websocket_api.async_register_command(hass, ws_choose_daylight)
     websocket_api.async_register_command(hass, ws_wiring)
     websocket_api.async_register_command(hass, ws_turn)
     websocket_api.async_register_command(hass, ws_test)
@@ -431,6 +444,66 @@ async def ws_extend(
         connection.send_result(
             msg["id"], await extensions.async_preview(entry, msg["minutes"])
         )
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "fpp/daylight", vol.Required("entity_id"): cv.entity_id}
+)
+@callback
+def ws_daylight(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send how the brightness follows the daylight, and again after changes.
+
+    This also works while the controllers are off.
+    """
+    if not (entry := _async_get_entry(hass, connection, msg, loaded=False)):
+        return
+    store = hass.data[DATA_DAYLIGHT]
+    sent: dict[str, Any] | None = None
+
+    @callback
+    def send() -> None:
+        nonlocal sent
+        if (now := store.describe(entry)) != sent:
+            sent = now
+            connection.send_event(msg["id"], now)
+
+    connection.subscriptions[msg["id"]] = store.async_listen(entry, send)
+    connection.send_result(msg["id"])
+    send()
+
+
+_NUMBER = vol.Any(int, float)
+_BRIGHTNESS = vol.All(int, vol.Range(min=1, max=MAX_BRIGHTNESS))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/daylight/choose",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("options"): vol.Any(
+            {vol.Required(CONF_DAYLIGHT): DAYLIGHT_OFF},
+            {
+                vol.Required(CONF_DAYLIGHT): vol.In((DAYLIGHT_SUN, DAYLIGHT_SENSOR)),
+                vol.Optional(CONF_DAYLIGHT_SENSOR): cv.entity_id,
+                vol.Required(CONF_DARK): _NUMBER,
+                vol.Required(CONF_DARK_BRIGHTNESS): _BRIGHTNESS,
+                vol.Required(CONF_LIGHT): _NUMBER,
+                vol.Required(CONF_LIGHT_BRIGHTNESS): _BRIGHTNESS,
+            },
+        ),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_choose_daylight(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Change the options from the card."""
+    if entry := _async_get_entry(hass, connection, msg, loaded=False):
+        await hass.data[DATA_DAYLIGHT].async_choose(entry, msg["options"])
+        connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command({vol.Required("type"): "fpp/wiring"})

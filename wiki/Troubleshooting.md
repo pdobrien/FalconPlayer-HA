@@ -35,7 +35,7 @@
 
 **The lights are darker than the brightness I chose.** It comes on top of the brightness and gamma of your strings in FPP. See [how it adds up](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#how-it-adds-up-with-the-brightness-in-fpp).
 
-**The brightness does not follow the daylight.** Look at the text under the brightness slider on the card. When someone chose a brightness, it stays until the show is over. That someone can also be an automation, or a command in a playlist. Without a show, nothing changes. If there is no text and no switch, the `fpp-brightness` plugin is missing on the player.
+**The brightness does not follow the daylight.** Open **Brightness by daylight** on the card, which tells why. When someone chose a brightness, it stays until the show is over. That someone can also be an automation, or a command in a playlist. Without a show, nothing changes. If the block is not there, the `fpp-brightness` plugin is missing on the player, or your card has its own list of blocks. Add it in the settings of the card.
 
 **I cannot extend the show, or not again.** The card tells why. See the [limits](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show#limits).
 
