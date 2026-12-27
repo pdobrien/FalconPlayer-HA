@@ -9,6 +9,7 @@ and an OK for starting a playlist that does not exist.
 from __future__ import annotations
 
 import base64
+import time
 from typing import Any
 
 from aiohttp import web
@@ -49,6 +50,12 @@ COMMANDS: dict[str, list[dict[str, Any]]] = {
     "Volume Set": [_arg("volume", "int", default="70", min=0, max=100)],
     "Trigger Command Preset": [_arg("name", "datalist")],
     "Start Next Scheduled Item": [],
+    "Extend Schedule": [
+        _arg("Seconds", "int", default="300"),
+        _arg("Limit", "int", default="0"),
+    ],
+    "Remote Falcon - Turn Viewer Control On": [],
+    "Remote Falcon - Turn Viewer Control Off": [],
     "All Lights Off": [],
     "AES67 Apply": [],
     "Restart Playlist Item": [],
@@ -217,6 +224,12 @@ class FakeFpp:
         self.lead_out: list[dict[str, Any]] = []
         self.playlist_config: dict[str, Any] = {}
         self.show_end: int | None = None
+        self.show_planned: int | None = None
+        # Commands of the schedule with their times, and how FPP has them now
+        self.entries: list[tuple[str, int]] = []
+        self.loaded: list[tuple[str, int]] | None = None
+        self.delta = self.threshold = 0
+        self.stuck = False  # does not move entries
         self.stop_type = 0
         self.parents: list[str] = []
         self.shows: list[tuple[str, int, int]] = []
@@ -383,6 +396,12 @@ class FakeFpp:
                 }
                 for name, start, end in self.shows
             ]
+            now = time.time()
+            items += [
+                {"command": name, "args": [], "startTime": at, "endTime": at}
+                for name, at in (self.entries if self.loaded is None else self.loaded)
+                if at > now
+            ]
             other = {"command": "All Lights Off", "args": [], "startTime": 1}
             return web.json_response(
                 {
@@ -466,6 +485,9 @@ class FakeFpp:
             if name in self.settings:
                 result["value"] = self.settings[name]
             return web.json_response(result)
+        if path == "schedule/reload" and request.method == "POST":
+            self.load_schedule()
+            return web.json_response({"Status": "OK", "Message": ""})
         if path == "command" and request.method == "POST":
             return self._command(await request.json())
         if path in ("system/reboot", "system/shutdown", "system/fppd/restart"):
@@ -512,11 +534,38 @@ class FakeFpp:
             )
         elif name == "Overlay Model State":
             self.overlays[args[0]] = {"isActive": int(args[1] != "Disabled")}
+        elif name == "Extend Schedule":
+            return web.Response(text=self.extend(int(args[0]), int(args[1])))
         elif name == "Volume Set":
             self.volume = int(args[0])
         elif name == "Set Playlist Repeat":
             self.repeat = int(args[0] == "true")
         return web.Response(text="Playlist Starting" if "Start" in name else "OK")
+
+    def extend(self, seconds: int, limit: int) -> str:
+        """As in Scheduler.cpp and Player.cpp."""
+        if self.state not in ("playing", "stopping gracefully") or not self.show_end:
+            return "Error extending Schedule"
+        self.show_planned = self.show_planned or self.show_end
+        self.show_end += seconds
+        if limit:
+            self.delta += seconds
+            self.threshold = int(time.time()) + limit
+            if not self.stuck:
+                self.load_schedule()
+        return "Schedule Updated"
+
+    def load_schedule(self) -> None:
+        """Forget what is over by its usual time, and move the rest."""
+        now = time.time()
+        self.loaded = []
+        for name, at in self.entries:
+            if at < now:
+                continue
+            if self.delta and self.threshold <= now:
+                self.delta = 0
+            moves = self.delta and self.threshold > at > now
+            self.loaded.append((name, at + self.delta if moves else at))
 
     def lit(self) -> set[int]:
         """Return the tested channels, read as TestPatternBase.cpp does."""
@@ -605,6 +654,7 @@ class FakeFpp:
             data["scheduler"]["currentPlaylist"] = {
                 "playlistName": self.playlist,
                 "actualEndTime": self.show_end,
+                "scheduledEndTime": self.show_planned or self.show_end,
                 "stopType": self.stop_type,
             }
         if busy and self.parents:

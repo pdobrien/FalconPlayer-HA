@@ -386,6 +386,30 @@
     "count_in_show": {
       "message": "The pixels cannot be counted during a show, or less than 10 minutes before one"
     },
+    "extend_again_too_late": {
+      "message": "This show was extended before, and FPP can only do that again until {time}. After that, it would forget what comes after the show"
+    },
+    "extend_in_a_moment": {
+      "message": "The schedule is about to do something. Try again in a few seconds"
+    },
+    "extend_midnight": {
+      "message": "Something that follows the show would move past midnight, and FPP would forget it. Choose less time"
+    },
+    "extend_next_show": {
+      "message": "The schedule starts another playlist before that"
+    },
+    "extend_no_show": {
+      "message": "Only a show that the schedule started, and that is playing now, can be extended"
+    },
+    "extend_not_moved": {
+      "message": "The show runs longer, but FPP did not move this in its schedule: {names}. Check the schedule in FPP"
+    },
+    "extend_too_late": {
+      "message": "The show is about to end, so it is too late to extend it"
+    },
+    "extend_too_long": {
+      "message": "A show can run at most {minutes} minutes longer"
+    },
     "invalid_auth": {
       "message": "The controller did not accept the password"
     },
@@ -426,12 +450,23 @@
   "options": {
     "error": {
       "invalid_topic": "Enter a topic without # or +",
+      "no_fixed_time": "These do not run at a fixed time, so they cannot run later: {names}",
       "remote_falcon_auth": "Remote Falcon does not accept this token and secret",
       "remote_falcon_blocked": "Remote Falcon blocks requests from your network. Try again later, or ask its support",
       "remote_falcon_both": "Enter both the token and the secret, or leave both empty",
       "remote_falcon_connect": "Could not reach Remote Falcon"
     },
     "step": {
+      "after_show": {
+        "data": {
+          "later_automations": "Automations that run later, too"
+        },
+        "data_description": {
+          "later_automations": "For example those that turn the power of the controllers off, or the lights of the house on. They need a trigger with a fixed time, up to two hours after the show"
+        },
+        "description": "When you make a show longer, FPP moves the entries of its own schedule. Choose the automations that have to wait just as long. On other evenings they run as always.",
+        "title": "After the show"
+      },
       "general": {
         "data": {
           "ignored_warnings": "Ignored warnings",
@@ -451,6 +486,7 @@
       },
       "init": {
         "menu_options": {
+          "after_show": "After the show",
           "general": "Updates, MQTT and lights",
           "remote_falcon": "Remote Falcon",
           "show": "Show check and messages"
@@ -512,6 +548,16 @@
     }
   },
   "services": {
+    "extend_show": {
+      "description": "Makes the running show longer, tonight only. What follows it in the schedule of FPP moves too, and so do the automations you chose in the options.",
+      "fields": {
+        "minutes": {
+          "description": "How much longer. When you do this again, it adds up.",
+          "name": "Minutes"
+        }
+      },
+      "name": "Extend show"
+    },
     "get_commands": {
       "description": "Lists the commands a controller supports, with their arguments.",
       "name": "Get commands"

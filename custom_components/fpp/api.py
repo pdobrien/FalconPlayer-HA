@@ -485,6 +485,21 @@ class FppTags:
 
 
 @dataclass(frozen=True, slots=True)
+class FppScheduled:
+    """Something that the schedule does at a time."""
+
+    command: str
+    args: tuple[str, ...]
+    start: float
+    multisync: bool
+
+    @property
+    def is_show(self) -> bool:
+        """Return whether this is a playlist."""
+        return self.command == CMD_START
+
+
+@dataclass(frozen=True, slots=True)
 class FppShow:
     """A playlist that the schedule plays."""
 
@@ -594,6 +609,8 @@ class FppStatus:
     multisync: bool | None = None
     # When the schedule ends what it started
     show_end: datetime | None = None
+    # The same before someone extended it
+    show_end_planned: datetime | None = None
     # Whether that is before the next item would start
     ending: bool = False
     # The playlist that goes on after this one, which was put in between
@@ -652,6 +669,7 @@ class FppStatus:
         show_end = None
         if busy and (timestamp := _int(running_show.get("actualEndTime"))):
             show_end = datetime.fromtimestamp(timestamp, UTC)
+        planned = _int(running_show.get("scheduledEndTime"))
         parents = _names(data.get("breadcrumbs"))
 
         sensors: dict[str, FppSensor] = {}
@@ -706,6 +724,9 @@ class FppStatus:
             if isinstance(data.get("multisync"), bool)
             else None,
             show_end=show_end,
+            show_end_planned=datetime.fromtimestamp(planned, UTC)
+            if show_end and planned
+            else None,
             ending=show_end is not None
             and remaining is not None
             # 2 lets the whole loop finish
@@ -931,6 +952,26 @@ class FppClient:
                     )
                 )
         return shows
+
+    async def get_schedule(self) -> list[FppScheduled]:
+        """List what the schedule still does, with the times as they are now."""
+        data = _dict(_dict(await self._get("fppd/schedule")).get("schedule"))
+        return [
+            FppScheduled(
+                str(item["command"]),
+                tuple(_names(item.get("args"))),
+                start,
+                bool(item.get("multisyncCommand")),
+            )
+            for item in map(_dict, data.get("items") or [])
+            if item.get("command") and (start := _int(item.get("startTime")))
+        ]
+
+    async def reload_schedule(self) -> None:
+        """Make FPP read its schedule again."""
+        status, _ = await self._request("POST", "schedule/reload")
+        if status != HTTPStatus.OK:
+            raise FppResponseError(f"HTTP {status} when loading the schedule")
 
     async def get_tags(self, song: str) -> FppTags:
         """Read the tags of a media file."""

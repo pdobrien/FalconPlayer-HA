@@ -24,6 +24,7 @@ from .const import (
     PLUGIN_TAILSCALE,
 )
 from .coordinator import FppConfigEntry
+from .extend import DATA_EXTENSIONS, MAX_MINUTES
 from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
 from .pixels import DATA_PIXELS
 from .plugins import next_request
@@ -54,6 +55,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_logs)
     websocket_api.async_register_command(hass, ws_ports)
     websocket_api.async_register_command(hass, ws_ignore_warning)
+    websocket_api.async_register_command(hass, ws_extend)
     websocket_api.async_register_command(hass, ws_wiring)
     websocket_api.async_register_command(hass, ws_turn)
     websocket_api.async_register_command(hass, ws_test)
@@ -400,6 +402,35 @@ def ws_ignore_warning(
     if entry := _async_get_entry(hass, connection, msg):
         entry.runtime_data.status.async_ignore(msg["warning"], msg["ignore"])
         connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/extend",
+        vol.Required("entity_id"): cv.entity_id,
+        # None is for back to the usual time.
+        vol.Required("minutes"): vol.Any(
+            None, vol.All(int, vol.Range(min=0, max=MAX_MINUTES))
+        ),
+        # Without it, this only tells what would happen.
+        vol.Optional("do", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_extend(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Make the running show longer, with everything that follows it."""
+    if not (entry := _async_get_entry(hass, connection, msg)):
+        return
+    extensions = hass.data[DATA_EXTENSIONS]
+    if msg["do"]:
+        await extensions.async_extend(entry, msg["minutes"])
+        connection.send_result(msg["id"])
+    else:
+        connection.send_result(
+            msg["id"], await extensions.async_preview(entry, msg["minutes"])
+        )
 
 
 @websocket_api.websocket_command({vol.Required("type"): "fpp/wiring"})

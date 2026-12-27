@@ -711,7 +711,7 @@ async def test_votes(hass: HomeAssistant, fpp: FakeFpp) -> None:
 async def test_options(hass: HomeAssistant, fpp: FakeFpp) -> None:
     entry = await add(hass, fpp)
     flow = await hass.config_entries.options.async_init(entry.entry_id)
-    assert flow["menu_options"] == ["show", "remote_falcon", "general"]
+    assert flow["menu_options"] == ["show", "after_show", "remote_falcon", "general"]
     flow = await hass.config_entries.options.async_configure(
         flow["flow_id"], {"next_step_id": "remote_falcon"}
     )

@@ -399,6 +399,16 @@ const STYLE = `
   .pick::after { content: ""; position: absolute; right: 15px; top: 17px; width: 7px; height: 7px;
     border: solid var(--secondary-text-color); border-width: 0 2px 2px 0;
     transform: rotate(45deg); pointer-events: none; }
+  .longer { display: grid; gap: 10px; }
+  .longer p { margin: 0; font-size: 14px; }
+  .longer .choices { grid-template-columns: repeat(3, 1fr); }
+  .longer [aria-pressed="true"] { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+  .moves { margin: 0; padding: 0; list-style: none; font-size: 14px; }
+  .moves li { display: grid; grid-template-columns: 1fr auto minmax(68px, auto); gap: 10px; padding: 5px 0;
+    align-items: baseline; border-bottom: 1px solid var(--divider-color); }
+  .moves span { overflow-wrap: anywhere; }
+  .moves s { color: var(--secondary-text-color); font-size: 13px; }
+  .moves b { font-weight: 600; text-align: right; }
   .levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 20px; }
   .level { display: grid; grid-template-columns: 1fr auto; font-size: 14px;
     color: var(--secondary-text-color); }
@@ -562,7 +572,7 @@ const STYLE = `
   .result { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px;
     overflow-y: auto; color: var(--primary-text-color); }
   .result:empty { display: none; }
-  .result.failed { color: var(--error-color, #e5383b); }
+  .result.failed, .longer .failed { color: var(--error-color, #e5383b); }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) {
     .head .glow { animation: none; opacity: .8; }
@@ -751,6 +761,44 @@ class FppCard extends HTMLElement {
               onclick: () => this._toggleStop(refs.stopChoices.hidden),
             },
             "Stop",
+          ),
+        ),
+        ref(
+          "longer",
+          el(
+            "button",
+            {
+              className: "grow",
+              "aria-expanded": "false",
+              hidden: true,
+              onclick: () => this._toggleLonger(refs.longerBox.hidden),
+            },
+            "Extend",
+          ),
+        ),
+      ),
+    );
+    const amounts = [15, 30, 60].map((minutes) =>
+      el("button", { "aria-pressed": "false", onclick: () => this._previewLonger(minutes) }, `+${minutes} min`),
+    );
+    refs.amounts = amounts;
+    const longerBox = ref(
+      "longerBox",
+      el(
+        "div",
+        { className: "longer", hidden: true },
+        ref("longerNow", el("p", { hidden: true })),
+        el("div", { className: "choices" }, ...amounts),
+        ref("longerText", el("p", { role: "status", hidden: true })),
+        ref("moves", el("ul", { className: "moves", hidden: true })),
+        ref("longerHint", el("p", { className: "muted", hidden: true })),
+        el(
+          "div",
+          { className: "row" },
+          ref("longerDo", el("button", { className: "grow main", hidden: true, onclick: () => this._extend(this._minutes) })),
+          ref(
+            "longerUndo",
+            el("button", { className: "grow", hidden: true, onclick: () => this._extend(null) }, "End as usual"),
           ),
         ),
       ),
@@ -947,7 +995,7 @@ class FppCard extends HTMLElement {
       ),
       ref("errors", el("ul", { className: "errors", "aria-label": "Problems" })),
     );
-    block("play", transport, stopChoices, start, presets, levels);
+    block("play", transport, stopChoices, longerBox, start, presets, levels);
     block("switches", ref("power", el("div", { className: "tiles" })));
     block("automations", ref("automations", el("ul", { className: "automations" })));
     block("cameras", ref("cameras", el("div", { className: "cameras" })));
@@ -1194,6 +1242,10 @@ class FppCard extends HTMLElement {
     // With nothing playing, starting something is the main thing to do.
     refs.startButton.classList.toggle("main", !active && !testing);
     if (!active || !controls) this._toggleStop(false);
+    // Only what the schedule started has an end to move.
+    const longer = controls && playing && !missing(this._state(this._main, "sensor.show_end"));
+    setHidden(refs.longer, !longer);
+    if (!longer && !refs.longerBox.hidden) this._toggleLonger(false);
 
     this._updateNext(usable, active, testing);
     refs.start.hidden = !config.playlists || !controls;
@@ -3145,7 +3197,95 @@ class FppCard extends HTMLElement {
     this._player(state === "playing" ? "media_pause" : "media_play");
   }
 
+  // A longer show, and what follows it
+
+  _toggleLonger(open) {
+    const { _refs: refs } = this;
+    if (open) this._toggleStop(false);
+    setHidden(refs.longerBox, !open);
+    refs.longer.setAttribute("aria-expanded", String(open));
+    this._showLonger();
+    if (open) this._previewLonger(0);
+  }
+
+  _askLonger(minutes, more = {}) {
+    return this._hass.callWS({ type: `${PLATFORM}/extend`, entity_id: this._entity, minutes, ...more });
+  }
+
+  /** What would move. With 0 minutes, this is about whether it moved before. */
+  async _previewLonger(minutes) {
+    const asked = (this._longerAsked = {});
+    let plan;
+    try {
+      plan = await this._askLonger(minutes);
+    } catch (error) {
+      plan = { problem: error.message };
+    }
+    if (asked === this._longerAsked) this._showLonger(minutes, plan);
+  }
+
+  _showLonger(minutes = 0, plan = undefined) {
+    const { _refs: refs } = this;
+    this._minutes = minutes;
+    [15, 30, 60].forEach((amount, index) =>
+      refs.amounts[index].setAttribute("aria-pressed", String(amount === minutes)),
+    );
+    if (plan?.extended !== undefined || !plan) {
+      this._extended = plan?.extended;
+      setHidden(refs.longerNow, !this._extended);
+      setText(refs.longerNow, `This show runs ${this._extended} minutes longer already.`);
+      setHidden(refs.longerUndo, !this._extended);
+    }
+    const chosen = minutes > 0 && plan;
+    const problem = plan?.problem;
+    setHidden(refs.longerText, !problem && !chosen);
+    refs.longerText.classList.toggle("failed", Boolean(problem));
+    setText(
+      refs.longerText,
+      problem ||
+        (plan?.requests
+          ? `Tonight only. Requests are on until ${this._time(new Date(plan.requests * 1000))}.`
+          : "Tonight only:"),
+    );
+    const moves = (chosen && plan.moves) || [];
+    setHidden(refs.moves, !moves.length);
+    refs.moves.replaceChildren(
+      ...moves.map(({ name, from, to }) =>
+        el(
+          "li",
+          {},
+          el("span", {}, name),
+          el("s", { "aria-label": `from ${this._time(new Date(from * 1000))}` }, this._time(new Date(from * 1000))),
+          el("b", {}, this._time(new Date(to * 1000))),
+        ),
+      ),
+    );
+    setHidden(refs.longerHint, !moves.length || plan.automations);
+    setText(
+      refs.longerHint,
+      "Automations of Home Assistant do not wait for this yet. Choose them in the options of this controller, under After the show.",
+    );
+    setHidden(refs.longerDo, !moves.length);
+    setText(refs.longerDo, `Add ${minutes} minutes`);
+  }
+
+  async _extend(minutes) {
+    const { _refs: refs } = this;
+    const buttons = [...refs.amounts, refs.longerDo, refs.longerUndo];
+    for (const button of buttons) button.disabled = true;
+    this._longerAsked = undefined;
+    try {
+      await this._askLonger(minutes, { do: true });
+      this._toggleLonger(false);
+    } catch (error) {
+      this._showLonger(0, { problem: error.message });
+    } finally {
+      for (const button of buttons) button.disabled = false;
+    }
+  }
+
   _toggleStop(open) {
+    if (open) this._toggleLonger(false);
     this._refs.stopChoices.hidden = !open;
     this._refs.stop.setAttribute("aria-expanded", String(open));
   }

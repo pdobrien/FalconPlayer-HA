@@ -179,6 +179,9 @@
     }
   },
   "services": {
+    "extend_show": {
+      "service": "mdi:clock-plus-outline"
+    },
     "get_commands": {
       "service": "mdi:format-list-bulleted"
     },

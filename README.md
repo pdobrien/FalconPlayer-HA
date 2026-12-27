@@ -106,7 +106,7 @@ The card is made of blocks. Each has a title that opens and closes it, with a sh
   - **Up next** opens to the running playlist, in the order FPP shuffled it. Songs that visitors request through Remote Falcon only show once FPP plays them, unless you add an API token (see below).
   - **Next show** opens to the shows of the next seven days. While nothing plays, **Start early** starts the next one now, and it still ends when it was scheduled to.
   - You see whether everything is ready for the next show, and what is not. **Check now** looks right away.
-- **Play** starts a playlist or a single sequence, and you choose whether it repeats. **Stop** asks whether to stop now, after this item, or after this loop. During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing. Volume, brightness (of all controllers when more than one has the plugin) and your command presets are here too, except the presets that FPP runs by itself, such as *FPPD_STARTED*.
+- **Play** starts a playlist or a single sequence, and you choose whether it repeats. **Stop** asks whether to stop now, after this item, or after this loop. **Extend** makes a show of the schedule longer, for tonight only (see [below](#a-longer-show)). During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing. Volume, brightness (of all controllers when more than one has the plugin) and your command presets are here too, except the presets that FPP runs by itself, such as *FPPD_STARTED*.
 - **Switches** are the switches and lights you choose, such as those of your power supplies.
 - **Automations** are the ones you choose. Turn them on or off, and see when they last ran. **Run now** also works while one is disabled, and skips its conditions. During a show it asks again. Turning one off does not stop it when it is already running.
 - **Cameras** shows as many cameras and image entities as you like. The pictures are new every 10 seconds, or every 3 seconds while lights are on. Select one for the live view. With an odd number, the first one is large.
@@ -332,6 +332,38 @@ actions:
       entity_id: number.fpp_brightness_of_all_controllers
     data:
       value: 60
+```
+
+## A longer show
+
+People are still coming, and the show is about to end. Select **Extend** next to **Stop** on the card, and choose how much longer. You first see everything that moves, with its new time.
+
+![The card with the times that move when the show runs 30 minutes longer](docs/extend.png)
+
+This is for one evening, up to two hours. What moves with the end of the show:
+
+- **The entries of FPP's schedule** up to two hours after the show, such as turning requests off, *All Lights Off* or *Shutdown*. FPP does this itself, and your schedule stays as it is.
+- **The automations you choose** under **After the show** in the options of the player, such as those that turn off the power of the controllers or turn on the lights of your house. They need a trigger with a fixed time. On such an evening, the automation is disabled for a minute around its usual time, and runs later, if its conditions are met then. On every other evening this does nothing to it, so it also runs without this integration.
+
+If the schedule already turned Remote Falcon requests off for the end of this show, they go on again, and off at the later time. This needs an API token (see [Remote Falcon](#remote-falcon-pulsemesh-and-tailscale)).
+
+**End as usual** takes it back.
+
+What to know:
+
+- Extend a show while it plays. Once FPP finishes the last song, it is too late.
+- You can extend twice, but only until the first entry of FPP's schedule would have run without this. After that, FPP would forget those entries, and your controllers would stay on. So when in doubt, choose more time at once.
+- Nothing can move past midnight, for the same reason.
+- FPP keeps this in memory. When FPP restarts or you save its schedule in the meantime, look at your controllers before you turn off their power.
+
+`fpp.extend_show` does the same in an automation or script:
+
+```yaml
+action: fpp.extend_show
+target:
+  entity_id: media_player.fpp
+data:
+  minutes: 30
 ```
 
 ## Models as lights

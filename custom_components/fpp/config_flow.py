@@ -55,6 +55,7 @@ from .const import (
     CONF_ALERT_REQUESTS,
     CONF_CHECK_MINUTES,
     CONF_IGNORED_WARNINGS,
+    CONF_LATER_AUTOMATIONS,
     CONF_MODEL_LIGHTS,
     CONF_MQTT_TOPIC,
     CONF_NOTIFY,
@@ -73,6 +74,7 @@ from .const import (
     PLUGIN_REMOTE_FALCON,
 )
 from .coordinator import FppConfigEntry
+from .extend import async_without_time
 from .plugins import (
     RemoteFalconAuthError,
     RemoteFalconBlockedError,
@@ -126,6 +128,13 @@ REQUEST_SCHEMA = {
         MAX_CHECK_MINUTES
     ),
 }
+AFTER_SCHEMA = vol.Schema(
+    {
+        vol.Optional(CONF_LATER_AUTOMATIONS): EntitySelector(
+            EntitySelectorConfig(domain="automation", multiple=True)
+        ),
+    }
+)
 AUTH_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_USERNAME, default=DEFAULT_USERNAME): TextSelector(),
@@ -384,9 +393,9 @@ class FppOptionsFlow(OptionsFlowWithReload):
         """Choose a subject. A remote only has general options."""
         if self.hass.data[DATA_CHECKS].get(self.config_entry).remote:
             return await self.async_step_general()
-        menu = ["show", "general"]
+        menu = ["show", "after_show", "general"]
         if self._has_remote_falcon:
-            menu.insert(1, "remote_falcon")
+            menu.insert(2, "remote_falcon")
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     @callback
@@ -451,6 +460,25 @@ class FppOptionsFlow(OptionsFlowWithReload):
         if user_input is not None:
             return self._async_save(schema, user_input)
         return self._async_form("show", schema)
+
+    async def async_step_after_show(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """What has to wait when someone makes a show longer."""
+        errors: dict[str, str] = {}
+        names = ""
+        if user_input is not None:
+            chosen = user_input.get(CONF_LATER_AUTOMATIONS, [])
+            if not (wrong := async_without_time(self.hass, chosen)):
+                return self._async_save(AFTER_SCHEMA, user_input)
+            errors[CONF_LATER_AUTOMATIONS] = "no_fixed_time"
+            names = ", ".join(
+                state.name if (state := self.hass.states.get(item)) else item
+                for item in wrong
+            )
+        return self._async_form(
+            "after_show", AFTER_SCHEMA, user_input, errors, names=names
+        )
 
     async def async_step_remote_falcon(
         self, user_input: dict[str, Any] | None = None

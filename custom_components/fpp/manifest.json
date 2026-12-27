@@ -1,7 +1,7 @@
 {
   "domain": "fpp",
   "name": "Falcon Player (FPP)",
-  "after_dependencies": ["mqtt", "zeroconf"],
+  "after_dependencies": ["automation", "mqtt", "zeroconf"],
   "categories": ["lighting.led_strips_controllers", "media_entertainment"],
   "codeowners": ["@pdobrien"],
   "config_flow": true,

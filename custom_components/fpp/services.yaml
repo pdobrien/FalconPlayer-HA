@@ -147,6 +147,22 @@ test_lights:
       selector:
         duration:
 
+extend_show:
+  target:
+    entity:
+      integration: fpp
+      domain: media_player
+  fields:
+    minutes:
+      required: true
+      default: 30
+      selector:
+        number:
+          min: 1
+          max: 120
+          unit_of_measurement: min
+          mode: box
+
 stop_test:
   target:
     entity:

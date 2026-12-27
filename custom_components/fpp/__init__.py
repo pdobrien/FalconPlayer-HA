@@ -35,6 +35,7 @@ from .coordinator import (
     FppSystemCoordinator,
 )
 from .entity import base_id, is_port_used, is_remote
+from .extend import DATA_EXTENSIONS, async_setup_extensions
 from .favorites import DATA_FAVORITES, FavoritesStore
 from .journal import DATA_JOURNALS, async_setup_journals
 from .levels import DATA_LEVELS, LevelStore
@@ -67,6 +68,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await pixels.async_load()
     levels = hass.data[DATA_LEVELS] = LevelStore(hass)
     await levels.async_load()
+    await async_setup_extensions(hass)
     return True
 
 
@@ -207,6 +209,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         pixels.async_forget(entry)
     if levels := hass.data.get(DATA_LEVELS):
         levels.async_forget(entry)
+    if extensions := hass.data.get(DATA_EXTENSIONS):
+        await extensions.async_forget(entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:

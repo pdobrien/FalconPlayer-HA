@@ -45,6 +45,7 @@ from .const import (
 )
 from .coordinator import FppConfigEntry, FppStatusCoordinator
 from .entity import FppEntity, is_remote
+from .extend import DATA_EXTENSIONS
 from .testing import DEFAULT_PATTERN, DEFAULT_SPEED
 
 PARALLEL_UPDATES = 0
@@ -441,6 +442,12 @@ class FppMediaPlayer(FppEntity[FppStatusCoordinator], MediaPlayerEntity):
             brightness,
             speed,
             duration.total_seconds() if duration else None,
+        )
+
+    async def async_extend_show(self, minutes: int) -> None:
+        """Let the running show go on for longer, tonight only."""
+        await self.hass.data[DATA_EXTENSIONS].async_extend(
+            self.coordinator.config_entry, minutes
         )
 
     async def async_stop_test(self) -> None:
