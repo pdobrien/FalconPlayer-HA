@@ -41,7 +41,12 @@ FALCON = "binary_sensor.fpp_remote_falcon"
 MESH = "binary_sensor.fpp_pulsemesh"
 REQUEST = "event.fpp_song_request"
 NOW = 1_798_269_364
-SECRETS = ("the-connector-token", "api-token", "a-secret-that-is-long-enough", "38.9")
+SECRETS = (
+    "the-connector-token",
+    "api-token",
+    "a-secret-that-is-long-enough",
+    "38.897676",
+)
 
 
 def listener(**more: Any) -> dict[str, Any]:
@@ -114,7 +119,7 @@ def details(*requests: dict[str, Any], **more: Any) -> dict[str, Any]:
         "preferences": {
             "viewerControlEnabled": True,
             "viewerControlMode": "JUKEBOX",
-            "showLatitude": 38.9,
+            "showLatitude": 38.897676,  # does not look like a time
             **more,
         },
         "requests": list(requests),
