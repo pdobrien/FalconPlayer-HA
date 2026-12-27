@@ -1,10 +1,13 @@
 """Testing lights, ports, brightness, model lights and commands."""
 
+from dataclasses import asdict
+
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 import pytest
 
+from custom_components.fpp import levels
 from custom_components.fpp.testing import build_test
 
 from .conftest import add
@@ -330,3 +333,79 @@ async def test_commands(hass: HomeAssistant, fpp: FakeFpp) -> None:
     assert registry.async_get("button.fpp_aes67_apply") is None
     await call(hass, "button", "press", entity_id="button.fpp_all_lights_off")
     assert fpp.calls[-1] == ("All Lights Off", [])
+
+
+async def test_brightness_of_all(
+    hass: HomeAssistant, fpp: FakeFpp, second: FakeFpp, monkeypatch
+) -> None:
+    """One level for a player and its remote, which keeps their difference."""
+    monkeypatch.setattr(levels, "RETRY_DELAY", 0)
+    every, own, other = (
+        f"number.{name}"
+        for name in (
+            "fpp_brightness_of_all_controllers",
+            "fpp_brightness",
+            "garage_brightness",
+        )
+    )
+    fpp.brightness = 100
+    entry = await add(hass, fpp)
+    assert hass.states.get(every) is None  # There is only one.
+    second.brightness = 60
+    second_entry = await add(hass, second)
+    assert state(hass, every) == "100"
+    assert hass.states.get("number.garage_brightness_of_all_controllers") is None
+
+    async def dim(entity_id: str, value: int) -> tuple[int, int]:
+        await call(hass, "number", "set_value", entity_id=entity_id, value=value)
+        await later(hass)
+        return fpp.brightness, second.brightness
+
+    assert await dim(every, 50) == (50, 30)
+    assert (state(hass, every), state(hass, own), state(hass, other)) == (
+        "50",
+        "50",
+        "30",
+    )
+    # Rounding and turning everything off do not change the difference.
+    assert await dim(every, 1) == (1, 1)
+    assert await dim(every, 0) == (0, 0)
+    assert await dim(every, 200) == (200, 120)
+
+    # Changing one by itself does.
+    assert await dim(other, 100) == (200, 100)
+    assert state(hass, every) == "200"
+    assert await dim(every, 100) == (100, 50)
+    # Now the other one is the brightest.
+    assert await dim(own, 25) == (25, 50)
+    assert state(hass, every) == "50"
+    assert await dim(every, 80) == (40, 80)
+
+    # A remote that is away hears it when it is back.
+    second.off = True
+    await hass.config_entries.async_unload(second_entry.entry_id)
+    assert state(hass, every) == "80"
+    assert await dim(every, 40) == (20, 80)
+    second.off = False
+    await hass.config_entries.async_setup(second_entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert second.brightness == 40
+    assert state(hass, every) == "40"
+
+    # Home Assistant restarts while everything is dark.
+    assert await dim(every, 0) == (0, 0)
+    store = hass.data[levels.DATA_LEVELS]
+    known = {key: asdict(value) for key, value in store._known.items()}
+    store._known = {key: levels.Levels(**value) for key, value in known.items()}
+    assert await dim(every, 100) == (50, 100)
+
+    # Someone should know when the player does not listen.
+    fpp.running = False
+    with pytest.raises(HomeAssistantError):
+        await dim(every, 10)
+    assert second.brightness == 10
+    fpp.running = True
+    await entry.runtime_data.hardware.async_refresh()
+    await hass.config_entries.async_remove(second_entry.entry_id)
+    await hass.async_block_till_done()
+    assert second_entry.entry_id not in store._known[entry.entry_id].shares

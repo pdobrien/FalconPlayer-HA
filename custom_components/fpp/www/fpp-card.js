@@ -853,7 +853,7 @@ class FppCard extends HTMLElement {
           this._call("media_player", "volume_set", this._entity, { volume_level: value / 100 }),
         ),
         level("brightness", "Brightness", (value) =>
-          this._call("number", "set_value", this._main?.ids["number.brightness"], { value }),
+          this._call("number", "set_value", this._levelOf(this._main)?.entity_id, { value }),
         ),
       ),
     );
@@ -1200,7 +1200,11 @@ class FppCard extends HTMLElement {
     if (!refs.start.hidden) this._updateStart(player, active);
 
     const volume = player?.attributes.volume_level;
-    const brightness = this._state(this._main, "number.brightness");
+    const brightness = this._levelOf(this._main);
+    const shared = this._shared();
+    setText(refs.brightnessRow.firstChild, shared ? "Brightness of all" : "Brightness");
+    refs.brightness.setAttribute("aria-label", shared ? "Brightness of all controllers" : "Brightness");
+    refs.brightnessRow.title = shared ? "Of the brightest controller. The others keep their difference." : "";
     refs.volumeRow.hidden = !usable || volume === undefined || volume === null;
     refs.brightnessRow.hidden = missing(brightness);
     refs.levels.hidden = !config.levels || (refs.volumeRow.hidden && refs.brightnessRow.hidden);
@@ -1858,6 +1862,15 @@ class FppCard extends HTMLElement {
     return `${this._day(date)} at ${this._time(date)}`;
   }
 
+  /** Whether one brightness is for the player and its remotes. */
+  _shared() {
+    return !missing(this._state(this._main, "number.brightness_all"));
+  }
+
+  _levelOf(controller) {
+    return this._state(controller, this._shared() ? "number.brightness_all" : "number.brightness");
+  }
+
   _setLevel(name, value) {
     const input = this._refs[name];
     if (this._held === input || Number.isNaN(value)) return;
@@ -1945,6 +1958,7 @@ class FppCard extends HTMLElement {
             fact("disk_used", "Storage"),
             fact("version", "Version"),
           ),
+          part("levelRow", this._buildLevel(row)),
           part("portList", el("ul", { className: "ports" })),
           part(
             "note",
@@ -1999,6 +2013,14 @@ class FppCard extends HTMLElement {
     setText(row.version.lastChild, controller.version ?? "");
     setHidden(row.page, !/^https?:/.test(controller.url ?? ""));
     if (!row.page.hidden) row.page.href = controller.url;
+
+    const brightness = this._state(controller, "number.brightness");
+    setHidden(row.levelRow, missing(brightness) || !this._shared());
+    if (!row.levelRow.hidden && this._held !== row.level) {
+      row.level.setAttribute("aria-label", `Brightness of ${controller.name}`);
+      row.level.value = Number(brightness.state);
+      showLevel(row.level, row.levelValue);
+    }
 
     row.restart = restart;
     setHidden(row.fix, !restart);
@@ -2084,6 +2106,31 @@ class FppCard extends HTMLElement {
           el("div", { className: "amps" }, pixels ? String(pixels) : ""),
         ),
       ),
+    );
+  }
+
+  /** The brightness of one controller, next to the one for all. */
+  _buildLevel(row) {
+    row.levelValue = el("output");
+    row.level = el("input", {
+      type: "range",
+      max: 200,
+      oninput: () => showLevel(row.level, row.levelValue),
+      onchange: () => {
+        this._held = undefined;
+        this._call("number", "set_value", row.controller.ids["number.brightness"], {
+          value: Number(row.level.value),
+        });
+      },
+      onpointerdown: () => (this._held = row.level),
+      onpointerup: () => (this._held = undefined),
+    });
+    return el(
+      "div",
+      { className: "level" },
+      el("span", {}, "Brightness of this controller"),
+      row.levelValue,
+      row.level,
     );
   }
 

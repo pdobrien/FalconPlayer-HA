@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode
-from homeassistant.const import PERCENTAGE
-from homeassistant.core import HomeAssistant
+from homeassistant.const import PERCENTAGE, Platform
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CMD_BRIGHTNESS
+from .const import CMD_BRIGHTNESS, MAX_BRIGHTNESS
 from .coordinator import FppConfigEntry, FppHardwareCoordinator, FppStatusCoordinator
-from .entity import FppEntity, async_add_as_found
+from .entity import FppEntity, async_add_as_found, async_remove_entities, is_remote
+from .levels import DATA_LEVELS, LevelStore
 
 PARALLEL_UPDATES = 0
 
@@ -30,6 +31,22 @@ async def async_setup_entry(
         lambda: ["brightness"] if hardware.data.brightness is not None else [],
         lambda _: [FppShowBrightness(entry)],
     )
+    if is_remote(entry):
+        async_remove_entities(hass, entry, Platform.NUMBER, ["brightness_all"])
+        return
+    levels = hass.data[DATA_LEVELS]
+    added = False
+
+    @callback
+    def add_shared() -> None:
+        """Add it once there is another controller to share it with."""
+        nonlocal added
+        if not added and levels.is_shared(entry):
+            added = True
+            async_add_entities([FppAllBrightness(entry, levels)])
+
+    add_shared()
+    entry.async_on_unload(levels.async_listen(add_shared))
 
 
 class FppTestBrightness(FppEntity[FppStatusCoordinator], NumberEntity):
@@ -69,7 +86,7 @@ class FppShowBrightness(FppEntity[FppHardwareCoordinator], NumberEntity):
     """The level of the fpp-brightness plugin."""
 
     _attr_mode = NumberMode.SLIDER
-    _attr_native_max_value = 200
+    _attr_native_max_value = MAX_BRIGHTNESS
     _attr_native_min_value = 0
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_translation_key = "brightness"
@@ -93,3 +110,38 @@ class FppShowBrightness(FppEntity[FppHardwareCoordinator], NumberEntity):
         """Set the level."""
         await self._status.async_command(CMD_BRIGHTNESS, round(value))
         await self.coordinator.async_request_refresh()
+
+
+class FppAllBrightness(FppEntity[FppHardwareCoordinator], NumberEntity):
+    """The level of a player and its remotes, which keeps their differences."""
+
+    _attr_mode = NumberMode.SLIDER
+    _attr_native_max_value = MAX_BRIGHTNESS
+    _attr_native_min_value = 0
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_translation_key = "brightness_all"
+
+    def __init__(self, entry: FppConfigEntry, levels: LevelStore) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.hardware, "brightness_all")
+        self._entry = entry
+        self._levels = levels
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the other controllers."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._levels.async_listen(self.async_write_ha_state))
+
+    @property
+    def available(self) -> bool:
+        """Return whether the player has the plugin."""
+        return super().available and self.native_value is not None
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the level of the brightest one."""
+        return self._levels.level(self._entry)
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Make all of them brighter or darker."""
+        await self._levels.async_set(self._entry, round(value))

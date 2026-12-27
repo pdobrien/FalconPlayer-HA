@@ -215,6 +215,9 @@
       "brightness": {
         "name": "Brightness"
       },
+      "brightness_all": {
+        "name": "Brightness of all controllers"
+      },
       "test_brightness": {
         "name": "Test brightness"
       }

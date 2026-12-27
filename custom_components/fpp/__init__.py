@@ -37,6 +37,7 @@ from .coordinator import (
 from .entity import base_id, is_port_used, is_remote
 from .favorites import DATA_FAVORITES, FavoritesStore
 from .journal import DATA_JOURNALS, async_setup_journals
+from .levels import DATA_LEVELS, LevelStore
 from .names import async_get_local_name
 from .plugins import FppPluginCoordinator, RemoteFalconCoordinator
 from .push import FppPush
@@ -61,6 +62,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await favorites.async_load()
     wiring = hass.data[DATA_WIRING] = WiringStore(hass)
     await wiring.async_load()
+    levels = hass.data[DATA_LEVELS] = LevelStore(hass)
+    await levels.async_load()
     return True
 
 
@@ -124,6 +127,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     count_requests()
     entry.async_on_unload(plugins.async_add_listener(count_requests))
     entry.async_on_unload(hass.data[DATA_WIRING].async_follow(entry))
+    entry.async_on_unload(hass.data[DATA_LEVELS].async_follow(entry))
     entry.async_on_unload(
         status.async_add_listener(
             lambda: hardware.async_set_testing(status.data.testing)
@@ -196,6 +200,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         journals.async_forget(entry)
     if wiring := hass.data.get(DATA_WIRING):
         wiring.async_forget(entry)
+    if levels := hass.data.get(DATA_LEVELS):
+        levels.async_forget(entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:

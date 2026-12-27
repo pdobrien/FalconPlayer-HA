@@ -128,6 +128,7 @@ CMD_TEST_STOP: Final = "Test Stop"
 CMD_ALL_OFF: Final = "All Lights Off"
 CMD_PORT: Final = "Set Port Status"
 CMD_BRIGHTNESS: Final = "Brightness"  # from the fpp-brightness plugin
+MAX_BRIGHTNESS: Final = 200
 CMD_MODEL_FILL: Final = "Overlay Model Fill"
 CMD_MODEL_CLEAR: Final = "Overlay Model Clear"
 CMD_MODEL_STATE: Final = "Overlay Model State"

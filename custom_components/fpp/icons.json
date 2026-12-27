@@ -88,6 +88,9 @@
       "brightness": {
         "default": "mdi:brightness-6"
       },
+      "brightness_all": {
+        "default": "mdi:brightness-7"
+      },
       "test_brightness": {
         "default": "mdi:brightness-6"
       }
