@@ -225,6 +225,7 @@ class FakeFpp:
         self.pulsemesh: dict[str, Any] | None = None
         self.tailscale: dict[str, Any] | None = None
         self.tailscale_asked = 0
+        self.logs: dict[str, list[str]] = {}
         self.icons: dict[str, bytes] = {}
         self.show_details: dict[str, Any] | None = None
         self.show_status = 200
@@ -383,6 +384,19 @@ class FakeFpp:
                     "scripts": [],
                 }[path]
             )
+        if path == "files/Logs" and get:
+            files = [
+                {"name": name, "sizeBytes": sum(len(line) + 1 for line in lines)}
+                for name, lines in self.logs.items()
+            ]
+            return web.json_response({"status": "ok", "files": files})
+        if path.startswith("file/Logs/") and get:
+            name = path.removeprefix("file/Logs/")
+            lines = self.logs.get(name) or self.logs.get(f"/{name}")
+            if lines is None:
+                return web.Response(status=404, text="File does not exist.")
+            lines = lines[-int(request.query["tail"]) :]
+            return web.Response(body="".join(f"{line}\n" for line in lines).encode())
         if path == "pipewire/audio/targets" and get:
             return web.json_response({"slot:1": "Media Stream Slot 1"})
         if path == "plugin" and get:

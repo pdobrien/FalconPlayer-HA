@@ -18,6 +18,7 @@ from .const import (
 )
 from .coordinator import FppConfigEntry
 from .favorites import DATA_FAVORITES
+from .journal import DATA_JOURNALS
 
 TO_REDACT = {
     CONF_MQTT_TOPIC,
@@ -54,6 +55,7 @@ async def async_get_config_entry_diagnostics(
         "remote_falcon_api": data.show and data.show.last_update_success,
         "show_check": hass.data[DATA_CHECKS].get(entry).as_dict(),
         "favorites": hass.data[DATA_FAVORITES].get(entry).as_dict(),
+        "logs": len(hass.data[DATA_JOURNALS].get(entry).happenings),
         "mqtt": {
             "subscribed": data.push.topic is not None,
             "messages": data.push.messages,

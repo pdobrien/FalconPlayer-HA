@@ -36,6 +36,7 @@ from .coordinator import (
 )
 from .entity import base_id, is_port_used, is_remote
 from .favorites import DATA_FAVORITES, FavoritesStore
+from .journal import DATA_JOURNALS, async_setup_journals
 from .names import async_get_local_name
 from .plugins import FppPluginCoordinator, RemoteFalconCoordinator
 from .push import FppPush
@@ -54,6 +55,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_websocket(hass)
     await async_register_card(hass)
     await async_setup_checks(hass)
+    await async_setup_journals(hass)
     favorites = hass.data[DATA_FAVORITES] = FavoritesStore(hass)
     await favorites.async_load()
     return True
@@ -146,6 +148,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
 
     if not is_remote(entry):
         entry.async_on_unload(async_watch_show(hass, entry))
+        entry.async_on_unload(hass.data[DATA_JOURNALS].async_follow(entry))
 
     look_up_songs()
     look_up_lengths()
@@ -180,6 +183,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         checks.async_forget(entry)
     if favorites := hass.data.get(DATA_FAVORITES):
         favorites.async_forget(entry)
+    if journals := hass.data.get(DATA_JOURNALS):
+        journals.async_forget(entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:

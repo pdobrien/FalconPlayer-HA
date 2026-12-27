@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from base64 import b64encode
+from dataclasses import asdict
 from typing import Any
 
 from homeassistant.auth.permissions.const import POLICY_CONTROL
@@ -23,6 +24,7 @@ from .const import (
     PLUGIN_TAILSCALE,
 )
 from .coordinator import FppConfigEntry
+from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
 from .plugins import next_request
 
 # Lists of other commands or conditions. FPP's own page is the place for those.
@@ -46,11 +48,15 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_queue)
     websocket_api.async_register_command(hass, ws_library)
     websocket_api.async_register_command(hass, ws_plugin_icon)
+    websocket_api.async_register_command(hass, ws_logs)
 
 
 @callback
 def _async_get_entry(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    loaded: bool = True,
 ) -> FppConfigEntry | None:
     """Return the controller of an entity, or answer that there is none."""
     entity_id = msg["entity_id"]
@@ -62,7 +68,7 @@ def _async_get_entry(
         and entity.platform == DOMAIN
         and entity.config_entry_id
         and (entry := hass.config_entries.async_get_entry(entity.config_entry_id))
-        and entry.state is ConfigEntryState.LOADED
+        and (entry.state is ConfigEntryState.LOADED or not loaded)
     ):
         return entry
     connection.send_error(
@@ -312,3 +318,38 @@ async def ws_plugin_icon(
     connection.send_result(
         msg["id"], f"data:{kind};base64,{b64encode(data).decode('ascii')}"
     )
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "fpp/logs", vol.Required("entity_id"): cv.entity_id}
+)
+@callback
+def ws_logs(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send what happened during the shows, and then what is new.
+
+    This also works while the controllers are off.
+    """
+    if not (entry := _async_get_entry(hass, connection, msg, loaded=False)):
+        return
+    journals = hass.data[DATA_JOURNALS]
+
+    @callback
+    def send(
+        journal: Journal, happenings: list[Happening], everything: bool = False
+    ) -> None:
+        connection.send_event(
+            msg["id"],
+            {
+                "all": everything,
+                # From here on, it belongs to the current or last show.
+                "since": journal.started and journal.started - BEFORE,
+                "events": [asdict(item) for item in happenings],
+            },
+        )
+
+    connection.subscriptions[msg["id"]] = journals.async_listen(entry, send)
+    connection.send_result(msg["id"])
+    journal = journals.get(entry)
+    send(journal, journal.happenings, True)

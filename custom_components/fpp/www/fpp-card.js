@@ -46,8 +46,15 @@ const BLOCKS = {
   plugins: "Plugins",
   test: "Test lights",
   commands: "Run command",
+  logs: "Logs",
 };
-const CLOSED = ["test", "commands"]; // until someone opens them
+const CLOSED = ["test", "commands", "logs"]; // until someone opens them
+const LOG_SOURCES = {
+  fpp: "FPP",
+  remote_falcon: "Remote Falcon",
+  pulsemesh: "PulseMesh",
+  tailscale: "Tailscale",
+};
 // Parts inside the blocks that can be left out
 const PARTS = {
   queue: "Up next",
@@ -496,6 +503,18 @@ const STYLE = `
   .list li.past { opacity: .5; }
   .list li.current { font-weight: 600; }
   .list small { font-size: 13px; font-weight: 400; color: var(--secondary-text-color); display: block; }
+  .logs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .logs p { margin: 0; }
+  .logs .repeat { font-size: 14px; }
+  .logs a { margin-left: auto; padding: 10px 0; font-size: 14px; color: var(--primary-color); }
+  .log { max-height: 420px; padding: 0; gap: 0; }
+  .log:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; border-radius: 6px; }
+  .log li { grid-template-columns: 10px 1fr auto; padding: 6px 4px 6px 0; overflow-wrap: anywhere; }
+  .log li .lamp { margin-top: 2px; }
+  .log li .lamp.none { width: 6px; height: 6px; margin: 6px 2px 0; border-radius: 50%; }
+  .log time { color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .log .day { display: block; padding: 10px 0 4px; font-size: 13px; color: var(--secondary-text-color); }
+  .log .day:first-child { padding-top: 0; }
   .sky { display: flex; align-items: center; gap: 14px; }
   .sky ha-icon { flex: none; --mdc-icon-size: 34px; color: var(--secondary-text-color); }
   .sky p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--secondary-text-color); white-space: pre-line; }
@@ -624,6 +643,7 @@ class FppCard extends HTMLElement {
     clearTimeout(this._queueTimer);
     clearTimeout(this._libraryTimer);
     this._followForecast(undefined);
+    this._followLogs();
   }
 
   // Building the page, once
@@ -871,6 +891,39 @@ class FppCard extends HTMLElement {
       ),
     );
     block(
+      "logs",
+      el(
+        "div",
+        { className: "logs" },
+        el(
+          "div",
+          { className: "row" },
+          el("div", { className: "grow" }, pick("logSource", "Logs to show", () => this._chooseLogs())),
+          el(
+            "div",
+            { className: "repeat" },
+            el("span", {}, "Only problems"),
+            ref("logProblems", toggle("Only problems", ({ currentTarget }) => {
+              const on = currentTarget.getAttribute("aria-checked") !== "true";
+              currentTarget.setAttribute("aria-checked", String(on));
+              this._chooseLogs();
+            })),
+          ),
+        ),
+        ref("logList", el("ul", { className: "list log", tabIndex: 0, "aria-label": "Logs" })),
+        ref("logEmpty", el("p", { className: "muted" })),
+        el(
+          "div",
+          { className: "row" },
+          ref("logEarlier", el("button", { className: "grow", onclick: () => {
+            this._logsEarlier = !this._logsEarlier;
+            this._showLogs();
+          } })),
+          ref("logFiles", el("a", { target: "_blank", rel: "noreferrer" }, "All logs in FPP")),
+        ),
+      ),
+    );
+    block(
       "show",
       ref(
         "halves",
@@ -937,6 +990,7 @@ class FppCard extends HTMLElement {
     this._showOpen(name);
     if (open && name === "commands") this._loadCommands();
     if (open && name === "cameras") this._tick();
+    if (name === "logs") this._followLogs();
   }
 
   _showOpen(name) {
@@ -990,6 +1044,7 @@ class FppCard extends HTMLElement {
       plugins: refs.services.children.length * 44,
       test: 290,
       commands: 170,
+      logs: 460,
     };
     const places = spread(
       rest.map((name) => 56 + (this._opened[name] ? heights[name] + 14 : 0)),
@@ -1152,6 +1207,7 @@ class FppCard extends HTMLElement {
     this._updateServices();
     this._updateTest();
     this._updateRun();
+    this._updateLogs();
     this._updateErrors();
     this._offer("show", true);
     const { body } = this._blocks.play;
@@ -2754,6 +2810,128 @@ class FppCard extends HTMLElement {
     }
     this._running = false;
     this._checkFields();
+  }
+
+  _updateLogs() {
+    const { _refs: refs, _main: main } = this;
+    // Only players keep them. Those have a show check, also while they are off.
+    this._offer("logs", main?.ids["sensor.show_check"]);
+    setHidden(refs.logFiles, !main?.url);
+    if (main?.url) refs.logFiles.href = `${main.url}/filemanager.php#tab-logs`;
+    this._followLogs();
+    this._showLogs();
+  }
+
+  /** Get what happened, and then what is new, for as long as the block is open. */
+  _followLogs() {
+    const wanted = this.isConnected && this._opened.logs && this._blocks.logs.shown ? this._entity : undefined;
+    if (wanted === this._logsOf) return;
+    this._logsOf = wanted;
+    this._stopLogs?.then((stop) => stop()).catch(() => undefined);
+    this._stopLogs = undefined;
+    this._logs = new Map();
+    this._logsKnown = false;
+    this._logsError = "";
+    if (!wanted) return;
+    const receive = ({ all, since, events }) => {
+      if (wanted !== this._logsOf) return;
+      // After a reconnect, everything comes again.
+      if (all) this._logs.clear();
+      for (const event of events) this._logs.set(event.id, event);
+      this._logsKnown = true;
+      this._logsSince = since;
+      this._showLogs();
+    };
+    this._stopLogs = this._hass.connection.subscribeMessage(receive, {
+      type: `${PLATFORM}/logs`,
+      entity_id: wanted,
+    });
+    this._stopLogs.catch((error) => {
+      if (wanted !== this._logsOf) return;
+      this._logsError =
+        error?.code === "unknown_command"
+          ? "Restart Home Assistant to see the logs."
+          : `Could not get the logs: ${error?.message || "no answer"}`;
+      this._showLogs();
+    });
+  }
+
+  _showLogs() {
+    const { _refs: refs } = this;
+    if (!this._logsOf) {
+      this._summarize("logs", "");
+      return;
+    }
+    const all = [...this._logs.values()].sort((a, b) => b.at - a.at || b.id - a.id);
+    const recent = this._logsSince ? all.filter(({ until }) => until >= this._logsSince) : all;
+    const shown = this._logsEarlier ? all : recent;
+    const sources = Object.keys(LOG_SOURCES).filter((source) => all.some((event) => event.source === source));
+    const source = sources.includes(refs.logSource.value) ? refs.logSource.value : "";
+    setOptions(refs.logSource, [["", "Everything"], ...sources.map((name) => [name, LOG_SOURCES[name]])], source);
+    const only = refs.logProblems.getAttribute("aria-checked") === "true";
+    const count = recent.filter(({ problem }) => problem).length;
+    this._summarize("logs", !recent.length ? "" : count ? `${count} problem${count === 1 ? "" : "s"}` : "No problems");
+
+    const events = shown.filter((event) => (!source || event.source === source) && (!only || event.problem));
+    setHidden(refs.logEmpty, events.length > 0);
+    setText(
+      refs.logEmpty,
+      this._logsError ||
+        (!this._logsKnown
+          ? "Getting the logs"
+          : only
+            ? "No problems"
+            : all.length ? "Nothing during the last show" : "Nothing yet. This fills up while your controllers are on."),
+    );
+    setHidden(refs.logEarlier, recent.length === all.length);
+    setText(refs.logEarlier, this._logsEarlier ? "Only the last show" : "Show earlier");
+
+    const key = JSON.stringify([this._logsEarlier, events.map(({ id, count: times, text }) => [id, times, text])]);
+    if (key === refs.logList.dataset.key) return;
+    refs.logList.dataset.key = key;
+    // Which controller only matters when more than one has such a log.
+    const several = new Set(
+      sources.filter((name) => new Set(all.filter((e) => e.source === name && e.controller).map((e) => e.controller)).size > 1),
+    );
+    // The newest is on top, so somebody who scrolled down keeps the same place.
+    const { scrollTop: top, scrollHeight: height } = refs.logList;
+    let day;
+    refs.logList.replaceChildren(
+      ...events.flatMap((event) => {
+        const at = new Date(event.at * 1000);
+        const name = this._day(at);
+        const heading = name === day ? [] : [el("li", { className: "day" }, name[0].toUpperCase() + name.slice(1))];
+        day = name;
+        return [...heading, this._logLine(event, at, several.has(event.source))];
+      }),
+    );
+    setHidden(refs.logList, !events.length);
+    if (top > 0) refs.logList.scrollTop = top + refs.logList.scrollHeight - height;
+  }
+
+  _chooseLogs() {
+    this._refs.logList.scrollTop = 0;
+    this._showLogs();
+  }
+
+  _logLine({ until, controller, source, problem, text, count }, at, several) {
+    const from = [
+      source === "fpp" ? "" : LOG_SOURCES[source],
+      controller && (several || source === "fpp") ? controller : "",
+    ].filter(Boolean).join(" on ");
+    const times = count > 1 ? `${count} times until ${this._time(new Date(until * 1000))}` : "";
+    const about = [from, times].filter(Boolean).join(", ");
+    return el(
+      "li",
+      { className: problem ? "problem" : "" },
+      el("span", { className: problem ? "lamp warn" : "lamp none", title: problem ? "Problem" : "" }),
+      el("div", {}, text, ...(about ? [el("small", {}, about)] : [])),
+      el(
+        "time",
+        { dateTime: at.toISOString(), title: at.toLocaleString(this._hass.locale?.language) },
+        this._time(at),
+      ),
+    );
   }
 
   /** What moves by itself: the time, and the bulbs. */

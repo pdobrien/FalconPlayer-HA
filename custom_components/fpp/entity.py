@@ -53,8 +53,17 @@ def base_id(entry: FppConfigEntry) -> str:
 @callback
 def device_id(hass: HomeAssistant, entry: FppConfigEntry) -> str | None:
     """Return the ID of the device, for events."""
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, base_id(entry))})
-    return device.id if device else None
+    identifier = (DOMAIN, base_id(entry))
+    return next(
+        (
+            device.id
+            for device in dr.async_entries_for_config_entry(
+                dr.async_get(hass), entry.entry_id
+            )
+            if identifier in device.identifiers
+        ),
+        None,
+    )
 
 
 @callback

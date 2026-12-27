@@ -10,6 +10,8 @@ from .alerts import async_send_request
 from .const import PLUGIN_REMOTE_FALCON
 from .coordinator import FppConfigEntry
 from .entity import FppEntity, async_add_as_found
+from .journal import DATA_JOURNALS
+from .logs import REMOTE_FALCON
 from .plugins import FppPluginCoordinator, QueuedSong
 
 PARALLEL_UPDATES = 0
@@ -102,4 +104,12 @@ class FppSongRequest(FppEntity[FppPluginCoordinator], EventEntity):
                 }
                 self._trigger_event(REQUESTED, chosen)
                 async_send_request(self.hass, self._entry, chosen, playing=False)
+                by = f" by {song.artist}" if song.artist else ""
+                self.hass.data[DATA_JOURNALS].async_add(
+                    self._entry,
+                    REMOTE_FALCON,
+                    False,
+                    f"A visitor asks for {song.title}{by}",
+                    always=True,
+                )
                 self.async_write_ha_state()

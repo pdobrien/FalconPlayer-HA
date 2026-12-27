@@ -49,6 +49,22 @@ def async_watch_show(hass: HomeAssistant, entry: FppConfigEntry) -> CALLBACK_TYP
     return async_track_time_interval(hass, watch.async_look, INTERVAL)
 
 
+def out_of_step(
+    hass: HomeAssistant, player: FppConfigEntry, entries: list[FppConfigEntry]
+) -> list[str]:
+    """Return which controllers do not play along."""
+    registry = er.async_get(hass)
+    problems = []
+    for entry in entries:
+        entity_id = registry.async_get_entity_id(
+            "binary_sensor", DOMAIN, f"{base_id(entry)}_out_of_step"
+        )
+        state = hass.states.get(entity_id) if entity_id else None
+        if state and state.state == STATE_ON:
+            problems.append(f"{entry.title} does not play along with {player.title}")
+    return problems
+
+
 class ShowWatch:
     """Remembers the problems of the current show."""
 
@@ -143,14 +159,5 @@ class ShowWatch:
         problems = controller_problems(entries)[0]
         if not there:
             return problems
-        registry = er.async_get(self._hass)
-        for entry in entries:
-            entity_id = registry.async_get_entity_id(
-                "binary_sensor", DOMAIN, f"{base_id(entry)}_out_of_step"
-            )
-            state = self._hass.states.get(entity_id) if entity_id else None
-            if state and state.state == STATE_ON:
-                problems.append(
-                    f"{entry.title} does not play along with {self._entry.title}"
-                )
+        problems += out_of_step(self._hass, self._entry, entries)
         return problems + service_problems(self._entry)

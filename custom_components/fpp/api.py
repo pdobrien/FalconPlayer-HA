@@ -34,6 +34,7 @@ from .const import (
 )
 
 TIMEOUT = aiohttp.ClientTimeout(total=10, connect=5)
+LOG_TIMEOUT = aiohttp.ClientTimeout(total=30, connect=5)
 # FPP answers a restart of fppd only once it is back up.
 SYSTEM_TIMEOUT = aiohttp.ClientTimeout(total=90, connect=5)
 
@@ -720,6 +721,23 @@ class FppClient:
     async def get_playlists(self) -> list[str]:
         """List playlists."""
         return _names(await self._get("playlists"))
+
+    async def get_log_sizes(self) -> dict[str, int]:
+        """List the logs with their sizes, which tell whether there is news."""
+        files = _dict(await self._get("files/Logs")).get("files")
+        return {
+            str(file["name"]): _int(file.get("sizeBytes")) or 0
+            for file in map(_dict, files if isinstance(files, list) else [])
+            if file.get("name")
+        }
+
+    async def get_log(self, name: str, lines: int) -> str:
+        """Read the last lines of a log."""
+        path = f"file/Logs/{quote(name.lstrip('/'))}?tail={lines}"
+        status, text = await self._request("GET", path, limits=LOG_TIMEOUT)
+        if status != HTTPStatus.OK:
+            raise FppResponseError(f"HTTP {status} from /api/{path}")
+        return text
 
     async def get_plugins(self) -> list[str]:
         """List the installed plugins."""

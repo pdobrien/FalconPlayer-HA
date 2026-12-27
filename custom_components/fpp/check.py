@@ -102,7 +102,7 @@ class Known:
             notes=data["notes"],
             checked=data["checked"] and dt_util.utc_from_timestamp(data["checked"]),
             show=data["show"] and _unpack(data["show"]),
-            # Versions before 0.10.1 did not keep these.
+            # Versions before 0.11.0 did not keep these.
             told=data.get("told"),
             told_for=data.get("told_for")
             and dt_util.utc_from_timestamp(data["told_for"]),
@@ -258,6 +258,8 @@ class ShowChecks:
         self._runs: dict[str, tuple[FppShow, asyncio.Task[None]]] = {}
         self._listeners: dict[str, list[Callable[[], None]]] = {}
         self._started = False
+        # Who wants to know each result that is worth a message
+        self.on_result: list[Callable[[FppConfigEntry, Known], None]] = []
 
     async def async_load(self) -> None:
         """Read what is known."""
@@ -473,7 +475,7 @@ class ShowChecks:
         self._set(entry, show, CHECKING, known.problems, known.notes)
         problems, notes, _ = await self._async_look(entry, show, False)
         self._set(entry, show, NOT_READY if problems else READY, problems, notes)
-        if not by_person or entry.entry_id not in self._runs:
+        if not by_person or not self.is_busy(entry):
             self._tell(entry)
 
     @callback
@@ -491,6 +493,10 @@ class ShowChecks:
         known.checked = dt_util.utcnow()
         self._save()
         self._changed(entry.entry_id)
+
+    def is_busy(self, entry: FppConfigEntry) -> bool:
+        """Return whether the automatic check of a show runs."""
+        return entry.entry_id in self._runs
 
     @callback
     def _tell(self, entry: FppConfigEntry) -> None:
@@ -511,6 +517,8 @@ class ShowChecks:
                 "start": known.show and known.show.start.isoformat(),
             },
         )
+        for tell in self.on_result:
+            tell(entry, known)
         async_send_check(
             self._hass,
             entry,

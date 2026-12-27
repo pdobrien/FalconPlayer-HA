@@ -110,6 +110,7 @@ The card is made of blocks. Each has a title that opens and closes it, with a sh
 - **Plugins** has Remote Falcon, PulseMesh and Tailscale, if they are installed. Open Remote Falcon to see what waits and what visitors choose most, allow or stop requests, clear them, or restart the listener.
 - **Test lights** has arrows that walk along the ports and models, which is handy outside with a phone.
 - **Run command** has all commands of a controller, also those of its plugins, with a form for each. It shows what FPP answers. The only exceptions are commands made of other commands, such as *If*.
+- **Logs** tells what happened during the show, the newest first: the songs, what visitors asked for, commands, and everything that went wrong with FPP, the Wi-Fi, Remote Falcon, PulseMesh or Tailscale. Choose one of them, or only the problems. See [Logs](#logs).
 
 ![An opened controller with its ports, a light test, and the form of a command](docs/sections.png)
 
@@ -133,6 +134,7 @@ blocks:  # in this order; all of them when left out
   - plugins
   - test
   - commands
+  - logs
 power:  # switches and lights
   - switch.porch_lights
 automations:
@@ -210,8 +212,16 @@ The integration can send them by itself. Open the options of your player's integ
 To change the wording, or to do something else than send a message, start from a blueprint. Turn off the same messages in the options then, or you get them twice:
 
 - [Tell me whether the show is ready](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fshow_check.yaml): the result of the check before the show, also when everything is fine, unless you turn that off.
-- [Tell me about problems](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fproblem_alert.yaml): what goes wrong during a show, and when it is solved, unless you turn that off. It uses the event `fpp_show_problem`, with the `problems`, whether they are `solved`, and the `device_id` and `name` of the player. If you imported it before version 0.10.1, import it again: the old one sends a message for each sensor.
+- [Tell me about problems](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fproblem_alert.yaml): what goes wrong during a show, and when it is solved, unless you turn that off. It uses the event `fpp_show_problem`, with the `problems`, whether they are `solved`, and the `device_id` and `name` of the player. If you imported it before version 0.11.0, import it again: the old one sends a message for each sensor.
 - [Tell me about song requests](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpdobrien%2FFalconPlayer-HA%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Ffpp%2Fsong_request.yaml): when a visitor asks, or when the song is about to play, with a least time between messages.
+
+## Logs
+
+The **Logs** block of the card shows the current or last show, from half an hour before it started. **Show earlier** adds the rest of the last three days.
+
+Home Assistant reads the logs of the player and its remotes every minute during a show, every five minutes the rest of the time, and every 15 seconds while you look at them. It keeps what matters, so you can still see it when the controllers are off. Most lines are left out, because they are of no use to you, and the others are put in plain words. The same problem within ten minutes is one line that tells how often it happened. **All logs in FPP** leads to the complete files.
+
+FPP's logs also contain links to sign in to Tailscale, email addresses, network addresses and keys. These are taken out before anything is kept or shown.
 
 ## Testing lights
 

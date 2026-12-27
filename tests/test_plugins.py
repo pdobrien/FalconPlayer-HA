@@ -813,7 +813,7 @@ async def phone(hass: HomeAssistant):
 async def test_problem_alert(hass: HomeAssistant, fpp: FakeFpp, phone) -> None:
     entry = await add(hass, fpp)
     other = "media_player.other"
-    # Automations from before 0.10.1 still have what is no longer asked.
+    # Automations from before 0.11.0 still have what is no longer asked.
     old = {"sensors": [FALCON, MESH], "wait": {"minutes": 1}}
     sent = await phone("problem_alert", player=["media_player.fpp"], **old)
 
