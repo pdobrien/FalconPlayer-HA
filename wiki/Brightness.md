@@ -26,6 +26,8 @@ Select **Link the controllers** below the sliders on the card, or use the [optio
 | **Together, with their differences** | It changes all of them, in proportion | That is the new difference |
 | **The same for all** | It gives all of them the same level | On the player, the others follow. On a remote, it goes back to the level of the others |
 
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/link.png" alt="The two choices, opened below the sliders on the card" width="390">
+
 Good to know:
 
 - Only controllers with the `fpp-brightness` plugin have a brightness. The others are left out. When fewer than two have it, the card does not offer this choice.
