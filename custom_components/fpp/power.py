@@ -14,11 +14,13 @@ from dataclasses import dataclass
 from homeassistant.const import STATE_OFF
 from homeassistant.core import HomeAssistant, callback
 
-from .const import CONF_POWER_SWITCH, CONF_RECEIVER_POWER
+from .const import CONF_ALWAYS_POWERED, CONF_POWER_SWITCH, CONF_RECEIVER_POWER
 from .coordinator import FppConfigEntry
 from .wiring import DATA_WIRING
 
 POWER_DOMAINS = ("switch", "light", "input_boolean")
+# In place of an outlet, for what never goes off
+ALWAYS = "always"
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,8 +59,10 @@ def async_receivers(hass: HomeAssistant, entry: FppConfigEntry) -> list[Receiver
 
 @callback
 def outlet_of(entry: FppConfigEntry, receiver: str | None = None) -> str | None:
-    """Return the entity that powers a controller, or one of its receivers."""
+    """Return the entity that powers a controller or a receiver, or ALWAYS."""
     if receiver is None:
+        if entry.options.get(CONF_ALWAYS_POWERED):
+            return ALWAYS
         return entry.options.get(CONF_POWER_SWITCH)
     return entry.options.get(CONF_RECEIVER_POWER, {}).get(receiver)
 
@@ -71,7 +75,7 @@ def outlet_that_is_off(
 
     An outlet that is not available says nothing: it may well be on.
     """
-    if not (outlet := outlet_of(entry, receiver)):
+    if (outlet := outlet_of(entry, receiver)) in (None, ALWAYS):
         return None
     state = hass.states.get(outlet)
     return state.name if state and state.state == STATE_OFF else None

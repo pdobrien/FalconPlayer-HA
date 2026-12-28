@@ -56,6 +56,7 @@ from .const import (
     CONF_ALERT_PROBLEMS,
     CONF_ALERT_READY,
     CONF_ALERT_REQUESTS,
+    CONF_ALWAYS_POWERED,
     CONF_CHECK_MINUTES,
     CONF_DARK,
     CONF_DARK_BRIGHTNESS,
@@ -258,6 +259,7 @@ AUTH_SCHEMA = vol.Schema(
 )
 GENERAL_SCHEMA = vol.Schema(
     {
+        vol.Required(CONF_ALWAYS_POWERED, default=False): BooleanSelector(),
         vol.Optional(CONF_POWER_SWITCH): EntitySelector(
             EntitySelectorConfig(domain=list(POWER_DOMAINS))
         ),
@@ -591,6 +593,8 @@ class FppOptionsFlow(OptionsFlowWithReload):
                 }
             )
         if user_input is not None:
+            if user_input[CONF_ALWAYS_POWERED]:
+                user_input.pop(CONF_POWER_SWITCH, None)
             topic = user_input.pop(CONF_MQTT_TOPIC, "").strip().strip("/")
             if topic:
                 user_input[CONF_MQTT_TOPIC] = topic

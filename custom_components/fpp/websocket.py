@@ -27,6 +27,7 @@ from .check import DATA_CHECKS
 from .const import (
     CONF_ALERT_NOT_READY,
     CONF_ALERT_READY,
+    CONF_ALWAYS_POWERED,
     CONF_CHECK_MINUTES,
     CONF_DARK,
     CONF_DARK_BRIGHTNESS,
@@ -74,7 +75,7 @@ from .levels import DATA_LEVELS, DATA_VOLUMES
 from .outlook import DATA_OUTLOOKS
 from .pixels import DATA_PIXELS
 from .plugins import name_item, name_request, next_request, wants_tags
-from .power import POWER_DOMAINS, async_receivers, outlet_of
+from .power import ALWAYS, POWER_DOMAINS, async_receivers, outlet_of
 from .skip import DATA_SKIPS
 from .testing import PATTERNS
 from .wiring import DATA_WIRING
@@ -747,7 +748,7 @@ def ws_power(
         # One of its receivers. Without it, this is about the controller itself.
         vol.Optional("receiver"): str,
         # None when nobody has to know
-        vol.Required("outlet"): vol.Any(None, cv.entity_domain(POWER_DOMAINS)),
+        vol.Required("outlet"): vol.Any(None, ALWAYS, cv.entity_domain(POWER_DOMAINS)),
     }
 )
 @websocket_api.require_admin
@@ -766,19 +767,19 @@ def ws_choose_power(
             msg["id"], websocket_api.ERR_NOT_FOUND, "This is not there any more"
         )
         return
-    outlet: Any = msg["outlet"]
-    option = CONF_POWER_SWITCH
-    if receiver is not None:
-        option = CONF_RECEIVER_POWER
-        others = {
-            key: value
-            for key, value in entry.options.get(option, {}).items()
-            if key != receiver
+    outlet = msg["outlet"]
+    if receiver is None:
+        new = {
+            CONF_ALWAYS_POWERED: outlet == ALWAYS,
+            CONF_POWER_SWITCH: None if outlet == ALWAYS else outlet,
         }
-        outlet = others | ({receiver: outlet} if outlet else {})
-    options = {key: value for key, value in entry.options.items() if key != option}
-    if outlet:
-        options[option] = outlet
+    else:
+        receivers = entry.options.get(CONF_RECEIVER_POWER, {}) | {receiver: outlet}
+        new = {
+            CONF_RECEIVER_POWER: {key: item for key, item in receivers.items() if item}
+        }
+    options = {key: item for key, item in entry.options.items() if key not in new}
+    options |= {key: item for key, item in new.items() if item}
     hass.config_entries.async_update_entry(entry, options=options)
     connection.send_result(msg["id"])
 

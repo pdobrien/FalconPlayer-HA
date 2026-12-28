@@ -43,18 +43,19 @@ const BLOCKS = {
   show: "Current status",
   play: "Play",
   timing: "Show timing",
+  volume: "Volume",
+  brightness: "Brightness",
   check: "Preshow check",
-  daylight: "Brightness by daylight",
   alerts: "Weather alerts",
   entities: "Home Assistant entities",
   cameras: "Cameras",
   controllers: "Controllers",
   plugins: "Plugins",
-  test: "Test lights",
+  test: "Display testing",
   commands: "Run command",
   logs: "Logs",
 };
-const CLOSED = ["check", "daylight", "alerts", "test", "commands", "logs"]; // until someone opens them
+const CLOSED = ["volume", "brightness", "check", "alerts", "test", "commands", "logs"]; // until someone opens them
 const OTHER = "other"; // no entity ID
 const LOG_SOURCES = {
   fpp: "FPP",
@@ -67,7 +68,6 @@ const PARTS = {
   queue: "Up next",
   playlists: "Start playlists and sequences",
   presets: "Command presets",
-  levels: "Volume and brightness",
 };
 const ICONS = { light: "mdi:lightbulb", switch: "mdi:power-plug", input_boolean: "mdi:toggle-switch" };
 
@@ -77,21 +77,29 @@ const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 // someone made before, unless the setting with their name says that they were taken out.
 const NEWER = [
   ["timing", ["play", "show"], () => true],
+  ["volume", ["play"], ({ levels }) => levels !== false],
+  ["brightness", ["play"], ({ levels }) => levels !== false],
   ["check", ["show"], () => true],
   ["alerts", ["show"], ({ weather }) => Boolean(weather)],
 ];
 
 /** The settings, with those of older versions in their new place. */
-function modernize({ camera, controllers, services, test, commands, timing, check, alerts, schedule: _, ...config }) {
-  const old = { controllers, plugins: services, test, commands, timing, check, alerts };
-  // These two are one block since 0.19.0.
-  const named = list(config.blocks).map((name) => (["switches", "automations"].includes(name) ? "entities" : name));
+function modernize({
+  camera, controllers, services, test, commands, timing, volume, brightness, check, alerts, levels, schedule: _, ...config
+}) {
+  const old = {
+    controllers, plugins: services, test, commands, timing, brightness, check, alerts,
+    volume: levels === false ? false : volume,
+  };
+  // What these are called since 0.19.0
+  const now = { switches: "entities", automations: "entities", daylight: "brightness" };
+  const named = list(config.blocks).map((name) => now[name] ?? name);
   const blocks = [...new Set(named)].filter((name) => BLOCKS[name]);
   if (blocks.length) {
     let last;
     for (const [name, homes, wanted] of NEWER) {
       const home = homes.find((block) => blocks.includes(block));
-      if (home && old[name] !== false && !blocks.includes(name) && wanted(config)) {
+      if (home && old[name] !== false && !blocks.includes(name) && wanted({ ...config, levels })) {
         blocks.splice(blocks.indexOf(blocks.includes(last) ? last : home) + 1, 0, name);
       }
       last = name;
@@ -108,6 +116,7 @@ function modernize({ camera, controllers, services, test, commands, timing, chec
 }
 const PULSEMESH_STATS = "https://pulsemesh.io/dashboard";
 const DAY = 864e5;
+const ALWAYS = "always"; // in place of an outlet
 const START_TIME = 18e4; // for a controller that just got power
 const WIFI = { excellent: 4, good: 3, fair: 2, weak: 1 }; // bars
 
@@ -364,9 +373,10 @@ const STYLE = `
   section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
   h4 { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 14px; font-weight: 400;
     color: var(--secondary-text-color); }
-  .field.outlet { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; align-items: center;
+  .field.outlet { grid-template-columns: minmax(0, 1fr) 180px; gap: 4px 10px; align-items: center;
     color: var(--primary-text-color); }
   .field.outlet small { display: block; font-size: 12px; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+  .field.outlet select { padding: 0 30px 0 10px; font-size: 14px; }
   .field.outlet.receiver { padding-left: 14px; }
   .field.outlet:not(.receiver):not(:first-child) { margin-top: 10px; }
   .field.outlet:not(.receiver) > span:first-child { font-weight: 500; }
@@ -457,14 +467,23 @@ const STYLE = `
   .moves span { overflow-wrap: anywhere; }
   .moves s { color: var(--secondary-text-color); font-size: 13px; }
   .moves b { font-weight: 600; text-align: right; }
-  .levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 20px; }
+  .level.slide { grid-template-columns: minmax(0, 1fr) 44px; gap: 10px; align-items: center; margin-bottom: 2px; }
+  .level.slide > span { display: none; }
+  .level.slide input { grid-area: 1 / 1; min-height: 40px; }
+  .level.slide output { grid-area: 1 / 2; text-align: right; color: var(--primary-text-color); }
   .level { display: grid; grid-template-columns: 1fr auto; font-size: 14px;
     color: var(--secondary-text-color); }
   .level output { font-variant-numeric: tabular-nums; }
-  .linked { grid-column: 1 / -1; display: grid; gap: 10px; }
+  .linked { display: grid; gap: 10px; }
   .linked p { margin: 0; font-size: 13px; line-height: 1.45; }
-  .linked button.plain { justify-self: start; min-height: 36px; padding: 0; background: none; font-size: 14px;
-    font-weight: 400; color: var(--secondary-text-color); text-decoration: underline; text-underline-offset: 3px; }
+  button.expand { justify-content: flex-start; gap: 12px; width: 100%; min-height: 40px; padding: 0; background: none;
+    border-radius: 6px; font-size: 14px; font-weight: 400; }
+  button.expand:hover { background: none; }
+  button.expand:active:not(:disabled) { transform: none; }
+  button.expand span:last-child { margin-left: auto; color: var(--secondary-text-color); }
+  button.expand::after { content: ""; flex: none; margin: -4px 4px 0 0; width: 7px; height: 7px;
+    border: solid var(--secondary-text-color); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  button.expand[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 4px; }
   .level input { grid-column: 1 / -1; width: 100%; height: 32px; margin: 0; padding: 0;
     appearance: none; background: transparent; cursor: pointer; border-radius: 8px;
     --track: linear-gradient(to right, var(--primary-color) var(--fill, 0%),
@@ -718,7 +737,7 @@ class FppCard extends HTMLElement {
   /** Also follow what is not part of a controller. */
   _watchExtras() {
     const outlets = Object.values(this._power ?? {}).flatMap((one) => [one.outlet, ...one.receivers.map(({ outlet }) => outlet)]);
-    this._extras = [...this._picked, ...outlets.filter(Boolean)];
+    this._extras = [...this._picked, ...outlets.filter((id) => id && id !== ALWAYS)];
   }
 
   getCardSize() {
@@ -802,7 +821,7 @@ class FppCard extends HTMLElement {
           el("ha-icon", { icon: mdi }),
         ),
       );
-    const level = (name, label, apply) => {
+    const level = (name, label, apply, slide = "") => {
       const output = ref(`${name}Value`, el("output"));
       const input = el("input", {
         type: "range",
@@ -817,14 +836,14 @@ class FppCard extends HTMLElement {
         onpointerup: () => (this._held = undefined),
       });
       ref(name, input);
-      return ref(`${name}Row`, el("div", { className: "level" }, el("span", {}, label), output, input));
+      return ref(`${name}Row`, el("div", { className: `level ${slide}` }, el("span", {}, label), output, input));
     };
 
     // A tile with a title that opens and closes it
     this._blocks = {};
     const block = (name, ...parts) => {
       // Something that also shows while it is closed
-      const glance = parts.filter((part) => part === refs.expected);
+      const glance = parts.filter((part) => [refs.expected, refs.volumeRow, refs.brightnessRow].includes(part));
       const body = el("div", { className: "body" }, ...parts.filter((part) => !glance.includes(part)));
       const built = (this._blocks[name] = { body });
       if (name === "show") {
@@ -1087,45 +1106,24 @@ class FppCard extends HTMLElement {
         ),
       ),
     );
-    const levels = ref(
-      "levels",
+    // How the controllers go together, for the volume and for the brightness
+    const linked = (name) =>
       el(
         "div",
-        { className: "levels" },
-        level("volume", "Volume", (value) =>
-          this._setVolume(this._main, value),
-        ),
-        level("brightness", "Brightness", (value) =>
-          this._call("number", "set_value", this._levelOf(this._main)?.entity_id, { value }),
-        ),
+        { className: "linked" },
         ref(
-          "linked",
-          el(
-            "div",
-            { className: "linked" },
-            ref(
-              "linkButton",
-              el(
-                "button",
-                { type: "button", className: "plain", "aria-expanded": "false", onclick: () => this._toggleLinks() },
-                "Link the controllers",
-              ),
-            ),
-            ref(
-              "links",
-              el(
-                "div",
-                { className: "fields", hidden: true },
-                ref("link_brightness_field", el("label", { className: "field" }, "Link the brightness",
-                  pick("link_brightness", "Link the brightness", () => this._chooseLink("link_brightness")))),
-                ref("link_volume_field", el("label", { className: "field" }, "Link the volume",
-                  pick("link_volume", "Link the volume", () => this._chooseLink("link_volume")))),
-                ref("linkText", el("p", { className: "muted", role: "status" })),
-              ),
-            ),
-          ),
+          `link_${name}_field`,
+          el("label", { className: "field", hidden: true }, "Link the controllers",
+            pick(`link_${name}`, `Link the ${name} of the controllers`, () => this._chooseLink(`link_${name}`))),
         ),
-      ),
+        ref(`link_${name}_text`, el("p", { className: "muted", role: "status" })),
+      );
+    level("volume", "Volume", (value) => this._setVolume(this._main, value), "slide");
+    level(
+      "brightness",
+      "Brightness",
+      (value) => this._call("number", "set_value", this._levelOf(this._main)?.entity_id, { value }),
+      "slide",
     );
     refs.brightness.max = 200;
     block(
@@ -1211,11 +1209,9 @@ class FppCard extends HTMLElement {
       queue,
       ref("errors", el("ul", { className: "errors", "aria-label": "Problems" })),
     );
-    block("play", transport, stopChoices, start, presets, levels);
+    block("play", transport, stopChoices, start, presets);
     block("timing", next, skipped, timingText, options, earlyBox, skipBox, soonerBox, longerBox);
     this._buildCheck(ref, toggle, block, check);
-    this._buildDaylight(ref, pick, toggle, block);
-    this._buildAlerts(ref, toggle, block, sky);
     // One heading for each kind, with how they are doing next to it
     const section = (name, title, ...parts) =>
       ref(
@@ -1227,6 +1223,11 @@ class FppCard extends HTMLElement {
           ...parts,
         ),
       );
+    block("volume", refs.volumeRow, linked("volume"));
+    this._buildDaylight(ref, pick, toggle, (...parts) =>
+      block("brightness", refs.brightnessRow, linked("brightness"), section("daylight", "Brightness by daylight", ...parts)),
+    );
+    this._buildAlerts(ref, toggle, block, sky);
     block(
       "entities",
       section(
@@ -1240,7 +1241,12 @@ class FppCard extends HTMLElement {
             { className: "linked" },
             ref(
               "outletButton",
-              el("button", { type: "button", className: "plain", "aria-expanded": "false", onclick: () => this._toggleOutlets() }),
+              el(
+                "button",
+                { type: "button", className: "expand", "aria-expanded": "false", onclick: () => this._toggleOutlets() },
+                el("span", {}, "Outlet assignments"),
+                ref("outletKnown", el("span")),
+              ),
             ),
             ref(
               "outletForm",
@@ -1252,7 +1258,7 @@ class FppCard extends HTMLElement {
                   "p",
                   { className: "muted" },
                   "While its outlet is off, a controller is off on purpose, and not a problem. A receiver cannot tell " +
-                    "whether it has power, so its outlet does. To choose another outlet, add it to the switches of this card.",
+                    "whether it has power, so its outlet does. An outlet that is not listed: add it under Outlets and switches in the settings of this card.",
                 ),
                 ref("outletError", el("p", { className: "failed", role: "alert", hidden: true })),
               ),
@@ -1260,7 +1266,7 @@ class FppCard extends HTMLElement {
           ),
         ),
       ),
-      section("switches", "Switches", ref("switches", el("div", { className: "tiles" }))),
+      section("switches", "Outlets and switches", ref("switches", el("div", { className: "tiles" }))),
       section("automations", "Automations", ref("automations", el("ul", { className: "automations" }))),
     );
     block("cameras", ref("cameras", el("div", { className: "cameras" })));
@@ -1315,7 +1321,8 @@ class FppCard extends HTMLElement {
     if (open && name === "commands") this._loadCommands();
     if (open && name === "cameras") this._tick();
     if (name === "logs") this._followLogs();
-    if (open && name === "daylight") this._showDaylight();
+    if (open && name === "brightness") this._showDaylight();
+    if (open && ["brightness", "volume"].includes(name)) this._askLinks();
     if (name === "alerts") this._showAlerts();
     if (open && name === "check") this._askCheckOptions();
   }
@@ -1369,10 +1376,11 @@ class FppCard extends HTMLElement {
     };
     const heights = {
       show: 160,
-      play: 190 + (config.presets && this._main?.presets.length ? 58 : 0) + (config.levels ? 64 : 0),
+      play: 190 + (config.presets && this._main?.presets.length ? 58 : 0),
       timing: 102,
+      volume: 90,
+      brightness: 560,
       check: 420,
-      daylight: 420,
       alerts: 560,
       entities:
         (config.power.length ? rows(config.power.length, 144, 52) + 90 : 0) +
@@ -1384,8 +1392,10 @@ class FppCard extends HTMLElement {
       commands: 170,
       logs: 460,
     };
+    // Their sliders are there while they are closed, too.
+    const least = { volume: 100, brightness: 100 };
     const places = spread(
-      names.map((name) => 56 + (this._opened[name] ? heights[name] + 14 : 0)),
+      names.map((name) => (least[name] ?? 56) + (this._opened[name] ? heights[name] + 14 : 0)),
       columns,
     );
     const node = (name) => this._blocks[name].node;
@@ -1529,7 +1539,6 @@ class FppCard extends HTMLElement {
     const volume = player?.attributes.volume_level;
     const brightness = this._levelOf(this._main);
     const shared = this._shared();
-    setText(refs.brightnessRow.firstChild, shared ? "Brightness of all" : "Brightness");
     refs.brightness.setAttribute("aria-label", shared ? "Brightness of all controllers" : "Brightness");
     const how = {
       relative: "This is the highest one. The others keep their difference.",
@@ -1538,13 +1547,18 @@ class FppCard extends HTMLElement {
     refs.brightnessRow.title = shared ? (how[brightness.attributes.link] ?? how.relative) : "";
     const sound = this._state(this._main, "number.volume_all");
     const together = !missing(sound);
-    setText(refs.volumeRow.firstChild, together ? "Volume of all" : "Volume");
     refs.volume.setAttribute("aria-label", together ? "Volume of all controllers" : "Volume");
     refs.volumeRow.title = together ? how[sound.attributes.link] : "";
-    setHidden(refs.linked, !usable || this._controllers.length < 2 || hass.user?.is_admin === false);
     refs.volumeRow.hidden = !usable || volume === undefined || volume === null;
     refs.brightnessRow.hidden = missing(brightness);
-    refs.levels.hidden = !config.levels || (refs.volumeRow.hidden && refs.brightnessRow.hidden);
+    this._offer("volume", !refs.volumeRow.hidden);
+    // Look again when a controller comes or goes.
+    const there = this._controllers.filter((one) => !missing(this._state(one, "media_player.player"))).map(({ id }) => id);
+    const linkable = JSON.stringify([this._entity, usable, there]);
+    if (linkable !== this._linkable) {
+      this._linkable = linkable;
+      if (this._opened.volume || this._opened.brightness) this._askLinks();
+    }
     this._setLevel("volume", together ? Number(sound.state) : Math.round((volume ?? 0) * 100));
     this._setLevel("brightness", Number(brightness?.state));
     this._updateDaylight();
@@ -2010,12 +2024,12 @@ class FppCard extends HTMLElement {
     };
     for (const controller of this._controllers) {
       const { outlet, receivers = [] } = power?.[controller.id] ?? {};
-      if (outlet) {
+      if (outlet && outlet !== ALWAYS) {
         of(outlet).controllers.push(controller);
         of(outlet).names.push(controller.name);
       }
       const others = new Map();
-      for (const { name, outlet: other } of receivers) if (other) others.set(other, [...(others.get(other) ?? []), name]);
+      for (const { name, outlet: other } of receivers) if (other && other !== ALWAYS) others.set(other, [...(others.get(other) ?? []), name]);
       for (const [other, names] of others) {
         of(other).names.push(`${controller.name} receiver${names.length > 1 ? "s" : ""} ${names.join(", ")}`);
       }
@@ -2023,10 +2037,15 @@ class FppCard extends HTMLElement {
     const outlets = [...powered.keys()];
     const others = config.power.filter((id) => !powered.has(id));
     // A list from before keeps working until Home Assistant has the new version.
-    const can = power && this._controllers.length && config.power.length && hass.user?.is_admin !== false;
+    const can = power && this._controllers.length && hass.user?.is_admin !== false;
     setHidden(refs.outletsSection, !outlets.length && !can);
     setHidden(refs.outletBox, !can);
-    setText(refs.outletButton, outlets.length ? "Change which outlet powers what" : "Choose the outlets of your controllers and receivers");
+    const all = this._controllers.flatMap(({ id }) => {
+      const { outlet, receivers = [] } = power?.[id] ?? {};
+      return [outlet, ...receivers.map((receiver) => receiver.outlet)];
+    });
+    const known = all.filter(Boolean).length;
+    setText(refs.outletKnown, known === all.length ? `All ${known} assigned` : `${known} of ${all.length} assigned`);
     setHidden(refs.switchesSection, !others.length);
     setHidden(refs.automationsSection, !config.automations.length);
     if (!this._offer("entities", outlets.length || config.power.length || config.automations.length)) return;
@@ -2148,10 +2167,10 @@ class FppCard extends HTMLElement {
     lines.forEach(({ id, key: receiver }, index) => {
       const { outlet, receivers = [] } = this._power[id] ?? {};
       const chosen = (receiver === undefined ? outlet : receivers.find((one) => one.key === receiver)?.outlet) ?? "";
-      const ids = [...new Set([...config.power, chosen])].filter(Boolean);
+      const ids = [...new Set([...config.power, chosen])].filter((one) => one && one !== ALWAYS);
       setOptions(
         selects[index],
-        [["", "Not known"], ...ids.map((one) => [one, hass.states[one]?.attributes.friendly_name ?? one])],
+        [["", "Not known"], [ALWAYS, "Permanently powered"], ...ids.map((one) => [one, hass.states[one]?.attributes.friendly_name ?? one])],
         chosen,
       );
     });
@@ -2386,7 +2405,9 @@ class FppCard extends HTMLElement {
     }
     if (missing(player)) {
       const away = this._away(this._main);
-      return away ? [away.word, away.text] : ["Not reachable", "The controller is off, or not on the network."];
+      if (away) return [away.word, away.text];
+      const always = this._power?.[this._main?.id]?.outlet === ALWAYS;
+      return ["Not reachable", always ? "It always has power, so look at its network." : "The controller is off, or not on the network."];
     }
     if (player.state === "off") {
       return ["FPP is not running", "Restart the FPP service on the controller's device page."];
@@ -2492,7 +2513,6 @@ class FppCard extends HTMLElement {
     };
     const percent = { step: 1, min: 1, max: 200, inputMode: "numeric" };
     block(
-      "daylight",
       el(
         "div",
         { className: "daylight" },
@@ -2606,14 +2626,14 @@ class FppCard extends HTMLElement {
   _updateDaylight() {
     const ids = this._main?.ids ?? {};
     // Without the plugin, there is no brightness to change.
-    this._offer("daylight", ids["number.brightness"] || ids["switch.daylight"]);
+    this._offer("brightness", ids["number.brightness"] || ids["switch.daylight"]);
     this._followDaylight();
     this._showDaylight();
   }
 
   /** Hear how it is going for as long as the block is there, also while it is closed. */
   _followDaylight() {
-    const wanted = this.isConnected && this._blocks.daylight.shown ? this._entity : undefined;
+    const wanted = this.isConnected && this._blocks.brightness.shown ? this._entity : undefined;
     if (wanted === this._daylightOf) return;
     this._daylightOf = wanted;
     this._stopDaylight?.then((stop) => stop()).catch(() => undefined);
@@ -2648,29 +2668,42 @@ class FppCard extends HTMLElement {
       setHidden(refs.dusk, true);
       setHidden(refs.daylightSwitch, true);
       setText(refs.daylightText, this._daylightProblem);
-      this._summarize("daylight", "");
+      this._summarize("brightness", "");
+      setText(refs.daylightCount, "");
       return;
     }
     const { doing, goal, share, options } = now;
     const level = this._levelOf(this._main);
     const bright = missing(level) ? undefined : Math.round(Number(level.state));
     const change = bright === undefined || goal === null ? 0 : Math.sign(goal - bright);
-    const at = bright === undefined ? "" : `, ${bright}%`;
     const sun = options.daylight === "sun";
     const sensor = this._hass.states[options.daylight_sensor];
     const dark = options.daylight === "sensor" && missing(sensor);
     const moving = change < 0 ? "Dimming" : "Getting brighter";
-    this._summarize(
-      "daylight",
+    const lost = doing === "following" && dark;
+    setText(
+      refs.daylightCount,
       {
         off: "Off",
         stopped: "Off",
         away: "Waits for the show",
         waiting: "Waits for the show",
-        paused: `Paused${at}`,
-        following: dark ? "No light sensor" : `${change ? moving : "On"}${at}`,
+        paused: "Paused",
+        following: dark ? "No light sensor" : change ? moving : "On",
       }[doing],
-      doing === "following" && dark,
+    );
+    this._summarize(
+      "brightness",
+      {
+        off: "",
+        stopped: "",
+        away: "",
+        waiting: "",
+        paused: "Daylight paused",
+        following: dark ? "No light sensor" : change ? moving : "By daylight",
+      }[doing],
+      lost,
+      { brief: true },
     );
 
     const would = goal === null ? "" : ` For the light outside now, it would be ${goal}%.`;
@@ -2696,7 +2729,7 @@ class FppCard extends HTMLElement {
       setText(refs.duskLight, `Daylight, ${options.daylight_light_brightness}%`);
       setText(refs.duskReading, sun ? this._sunText(now.sun) : missing(sensor) ? "" : this._hass.formatEntityState(sensor));
     }
-    if (this._opened.daylight) this._showDaylightForm();
+    if (this._opened.brightness) this._showDaylightForm();
   }
 
   _sunText(height) {
@@ -3446,52 +3479,54 @@ class FppCard extends HTMLElement {
     } else this._call("number", "set_value", all.entity_id, { value });
   }
 
-  /** Show or hide the choice of how the levels of all controllers go together. */
-  async _toggleLinks() {
-    const { _refs: refs } = this;
-    const open = refs.links.hidden;
-    setHidden(refs.links, !open);
-    refs.linkButton.setAttribute("aria-expanded", String(open));
-    if (open) await this._askLinks();
-  }
-
+  /** How the levels of all controllers go together, or change that. */
   async _askLinks(options) {
     const { _refs: refs } = this;
-    const names = ["link_brightness", "link_volume"];
-    if (!options) for (const name of names) setHidden(refs[`${name}_field`], true);
-    for (const name of names) refs[name].disabled = true;
+    const say = (name, text) => {
+      setText(refs[`link_${name}_text`], text);
+      setHidden(refs[`link_${name}_text`], !text);
+    };
+    const names = ["brightness", "volume"];
+    const nothing = {
+      brightness: "Two controllers that are on and have the fpp-brightness plugin can share one brightness.",
+      volume: "Two controllers that are on can share one volume.",
+    };
+    for (const name of names) refs[`link_${name}`].disabled = true;
     try {
       const now = await this._hass.callWS({
         type: `${PLATFORM}/link`,
         entity_id: this._entity,
         ...(options ? { options } : {}),
       });
+      const admin = this._hass.user?.is_admin !== false;
       for (const name of names) {
-        // Brightness needs a plugin that not everyone has.
-        setHidden(refs[`${name}_field`], now[name].count < 2);
+        const { count, mode } = now[`link_${name}`];
+        setHidden(refs[`link_${name}_field`], count < 2);
         setOptions(
-          refs[name],
+          refs[`link_${name}`],
           [["off", "Not linked"], ["relative", "Together, with their differences"], ["absolute", "The same for all"]],
-          now[name].mode,
+          mode,
         );
+        say(
+          name,
+          count < 2 ? nothing[name]
+            : !admin ? "Only an administrator can change this."
+              : mode === "off" ? `The slider is for ${this._main?.name ?? "the player"} alone.`
+                : mode === "relative" ? "The slider shows the highest one, and the others keep their difference."
+                  : "The slider is for all controllers.",
+        );
+        refs[`link_${name}`].disabled = !admin;
       }
-      const none = names.every((name) => refs[`${name}_field`].hidden);
-      setText(
-        refs.linkText,
-        none
-          ? "There is nothing to link now. This needs two controllers that are on."
-          : refs.link_brightness_field.hidden
-            ? "Brightness can be linked too when two controllers have the fpp-brightness plugin."
-            : "",
-      );
     } catch (error) {
-      setText(
-        refs.linkText,
-        error.code === "unknown_command" ? "Restart Home Assistant to use this." : `Could not do this: ${error.message}`,
-      );
+      const text = {
+        unknown_command: "Restart Home Assistant to use this.",
+        not_found: "You can link the controllers when they are on.",
+      }[error.code] ?? `Could not do this: ${error.message}`;
+      for (const name of names) {
+        say(name, text);
+        setHidden(refs[`link_${name}_field`], true);
+      }
     }
-    setHidden(refs.linkText, !refs.linkText.textContent);
-    for (const name of names) refs[name].disabled = false;
   }
 
   _chooseLink(name) {
@@ -5276,7 +5311,7 @@ class FppCardEditor extends HTMLElement {
         entity: "Controller",
         name: "Name",
         blocks: "Blocks",
-        power: "Switches",
+        power: "Outlets and switches",
         automations: "Automations",
         cameras: "Cameras and pictures",
         weather: "Weather",

@@ -610,6 +610,7 @@
       },
       "general": {
         "data": {
+          "always_powered": "Permanently powered",
           "ignored_warnings": "Ignored warnings",
           "model_lights": "Add a light for each model",
           "mqtt_topic": "MQTT topic",
@@ -618,6 +619,7 @@
           "use_mqtt": "Use MQTT for instant updates"
         },
         "data_description": {
+          "always_powered": "For a controller that never goes off. When it cannot be reached, that is always a problem",
           "ignored_warnings": "FPP warnings that do not count as a problem. You can also choose them on the dashboard card",
           "model_lights": "Control each model by itself, with colors and effects. This can add many lights",
           "mqtt_topic": "Leave empty to detect it. It looks like falcon/player/FPP",

@@ -59,7 +59,7 @@ from .entity import (
 )
 from .pixels import DATA_PIXELS, PixelCounts
 from .plugins import FppPluginCoordinator
-from .power import Receiver, async_receivers, outlet_of
+from .power import ALWAYS, Receiver, async_receivers, outlet_of
 from .wiring import DATA_WIRING
 
 PARALLEL_UPDATES = 0
@@ -280,7 +280,7 @@ class FppReceiver(FppEntity[FppSystemCoordinator], BinarySensorEntity):
         def changed(_: Event[EventStateChangedData]) -> None:
             self.async_write_ha_state()
 
-        if outlet:
+        if outlet and outlet != ALWAYS:
             self._stop_outlet = async_track_state_change_event(
                 self.hass, outlet, changed
             )
@@ -296,6 +296,8 @@ class FppReceiver(FppEntity[FppSystemCoordinator], BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         """Return the state of the outlet, if there is one that answers."""
+        if self._outlet == ALWAYS:
+            return True
         state = self.hass.states.get(self._outlet) if self._outlet else None
         return {STATE_ON: True, STATE_OFF: False}.get(state.state) if state else None
 

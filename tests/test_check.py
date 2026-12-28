@@ -429,6 +429,17 @@ async def test_choose_outlet(
         "45B": "switch.outlet",
     }
     assert events[-1][device]["receivers"][1]["outlet"] == "switch.outlet"
+    always = choice | {"outlet": "always"}
+    assert (await ask("power/choose", **always))["success"]
+    assert (await ask("power/choose", **always, receiver="45"))["success"]
+    assert entry.options == {
+        "always_powered": True,
+        "receiver_power": {"45": "always", "45B": "switch.outlet"},
+    }
+    assert events[-1][device]["outlet"] == "always"
+    assert hass.states.get("binary_sensor.fpp_receiver_45_48_a").state == "on"
+    assert (await ask("power/choose", **choice))["success"]
+    assert "always_powered" not in entry.options
     nothing = choice | {"outlet": None}
     assert (await ask("power/choose", **nothing))["success"]
     assert (await ask("power/choose", **nothing, receiver="45"))["success"]
