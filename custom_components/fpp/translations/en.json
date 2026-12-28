@@ -413,62 +413,23 @@
     "count_in_show": {
       "message": "The pixels cannot be counted during a show, or less than 10 minutes before one"
     },
-    "early_last_show": {
-      "message": "Something still follows the last show, such as {name}. Try again at {time}"
-    },
-    "early_no_show": {
-      "message": "The schedule does not start another show today"
-    },
-    "early_not_earlier": {
-      "message": "The show starts at {time} anyway. Choose an earlier time"
-    },
     "early_past": {
-      "message": "This time is over. Choose a later one, or start now"
-    },
-    "early_playing": {
-      "message": "Something is playing now. Stop it first"
-    },
-    "early_too_early": {
-      "message": "A show can start at most {hours} hours early"
+      "message": "This time is over. Choose a later one"
     },
     "early_unknown": {
-      "message": "What the schedule does before the show is not known yet. Turn on {name} once, and try again after a minute"
-    },
-    "end_next_show": {
-      "message": "The schedule starts another playlist right after this show, and that would start early too"
+      "message": "What the schedule does around the show is not known yet. Turn on {name} once, and try again after a minute"
     },
     "end_not_earlier": {
       "message": "The show ends at {time} anyway. Choose an earlier time"
     },
-    "end_past": {
-      "message": "This time is over. Choose a later one, or end the show now"
-    },
-    "extend_again_too_late": {
-      "message": "This show was extended before, and FPP can only do that again until {time}. After that, it would forget what comes after the show"
-    },
     "extend_in_a_moment": {
       "message": "The schedule is about to do something. Try again in a few seconds"
     },
-    "extend_midnight": {
-      "message": "Something that follows the show would move past midnight, and FPP would forget it. Choose less time"
-    },
     "extend_next_show": {
-      "message": "The schedule starts another playlist before that"
+      "message": "The schedule starts another show before everything after this one is through"
     },
     "extend_no_show": {
       "message": "Only a show that the schedule started, and that is playing now, can end at another time"
-    },
-    "extend_not_moved": {
-      "message": "The end of the show moved, but FPP did not move this in its schedule: {names}. Check the schedule in FPP"
-    },
-    "extend_started_early": {
-      "message": "This show started early, and FPP still leaves out what usually comes before it. Its end can change from {time}"
-    },
-    "extend_too_late": {
-      "message": "The show is about to end, so it is too late to change that"
-    },
-    "extend_too_long": {
-      "message": "A show can run at most {minutes} minutes longer"
     },
     "invalid_auth": {
       "message": "The controller did not accept the password"
@@ -511,6 +472,33 @@
     },
     "sun_order": {
       "message": "In daylight, the sun has to be higher than when it is dark"
+    },
+    "times_far": {
+      "message": "A show can end at most {hours} hours later"
+    },
+    "times_midnight": {
+      "message": "Something around the show would move to another day. That is only possible for one evening"
+    },
+    "times_no_show": {
+      "message": "There is no show in the schedule that Home Assistant knows of"
+    },
+    "times_order": {
+      "message": "The show has to end after it starts"
+    },
+    "times_other_day": {
+      "message": "A show can only start at another time of the same day"
+    },
+    "times_other_show": {
+      "message": "The schedule plays another show at that time"
+    },
+    "times_paused": {
+      "message": "Resume the show to change its end"
+    },
+    "times_playing": {
+      "message": "The show plays already, so only its end can change"
+    },
+    "times_repeats": {
+      "message": "This show starts again and again in the schedule, so it cannot move"
     },
     "unknown_argument": {
       "message": "\"{command}\" has no argument named {argument}. For effects and tests, give the arguments as a list instead"
@@ -568,7 +556,7 @@
         "data_description": {
           "later_automations": "They need a trigger with a fixed time, up to two hours after the show. The actions Extend show and End show early only know the ones that you choose here"
         },
-        "description": "When you extend a show or end it early, FPP moves the entries of its own schedule. The automations on the dashboard card move with them, if they run at a fixed time within an hour after the show. Here you can choose others. On other evenings they all run as always.",
+        "description": "When you change the start or the end of a show, the entries of FPP's schedule around it move too. So do the automations on the dashboard card, if they run at a fixed time around the show. Here you can choose others that run after it.",
         "title": "After the show"
       },
       "daylight": {
@@ -778,7 +766,7 @@
       }
     },
     "extend_show": {
-      "description": "Makes the running show longer, tonight only. What follows it in the schedule of FPP moves too, and so do the automations you chose in the options. Those on the card only move when you extend the show there.",
+      "description": "Lets the running show, or else the next one, end later, only this time. What follows it in the schedule of FPP moves too, and so do the automations you chose in the options. Those on the card only move when you extend the show there.",
       "fields": {
         "minutes": {
           "description": "How much longer. When you do this again, it adds up.",

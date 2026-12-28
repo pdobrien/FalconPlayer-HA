@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import astuple, dataclass, field, replace
 from datetime import datetime, timedelta
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
@@ -35,10 +35,13 @@ from .const import (
 )
 from .coordinator import FppConfigEntry
 from .entity import device_id, is_remote
-from .moves import is_skipped, moved_start
+from .moves import describe, is_skipped, moved_show, second_of_day
 from .pixels import DATA_PIXELS
 from .power import async_receiver_problems, outlet_that_is_off
 from .wiring import DATA_WIRING
+
+if TYPE_CHECKING:
+    from .times import Lasting
 
 CHECKING = "checking"
 READY = "ready"
@@ -367,7 +370,7 @@ class ShowChecks:
             ]
             known.ended = max([*over, known.ended or 0]) or None
             known.shows = [
-                replace(show, start=moved_start(self._hass, entry.entry_id, show.start))
+                moved_show(self._hass, entry.entry_id, show)
                 for show in shows
                 if show.end > now
             ]
@@ -384,18 +387,59 @@ class ShowChecks:
 
     @callback
     def async_move(
-        self, entry: FppConfigEntry, start: datetime, instead: datetime
+        self, entry: FppConfigEntry, before: float, start: float, end: float
     ) -> None:
-        """Expect a show at another time, also while the player is off."""
+        """Expect a show at other times, also while the player is off."""
         known = self.get(entry)
         known.shows = [
-            replace(show, start=instead)
-            if abs(show.start - start) <= timedelta(seconds=2)
+            replace(
+                show,
+                start=dt_util.utc_from_timestamp(start),
+                end=dt_util.utc_from_timestamp(end),
+            )
+            if abs(show.start.timestamp() - before) <= 2
             else show
             for show in known.shows
         ]
         self._save()
         self._schedule(entry.entry_id)
+
+    @callback
+    def async_shift(self, entry: FppConfigEntry, change: Lasting) -> None:
+        """Expect a show at other times from now on."""
+
+        def is_at(at: float, second: int) -> bool:
+            return abs(second_of_day(at) - second) <= 2
+
+        known = self.get(entry)
+        known.shows = [
+            replace(
+                show,
+                start=show.start + timedelta(seconds=change.by_start),
+                end=show.end + timedelta(seconds=change.by_end),
+            )
+            if show.name == change.show
+            and is_at(show.start.timestamp(), change.start)
+            and is_at(show.end.timestamp(), change.end)
+            else show
+            for show in known.shows
+        ]
+        known.commands = known.commands and [
+            replace(
+                item,
+                start=item.start
+                + next(
+                    (
+                        by
+                        for name, second, by in change.commands
+                        if name == describe(item) and is_at(item.start, second)
+                    ),
+                    0,
+                ),
+            )
+            for item in known.commands
+        ]
+        self._save()
 
     @callback
     def async_leave_out(self, entry: FppConfigEntry, start: datetime) -> None:
@@ -499,8 +543,8 @@ class ShowChecks:
             "next_start": following and following.start.isoformat(),
             "next_check": next_check and next_check.isoformat(),
         }
-        for describe in self.also:
-            found |= describe(entry)
+        for tell in self.also:
+            found |= tell(entry)
         return found
 
     def next_check(self, entry: FppConfigEntry) -> datetime | None:

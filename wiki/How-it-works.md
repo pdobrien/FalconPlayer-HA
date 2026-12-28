@@ -66,7 +66,7 @@ Nothing, until you or an automation asks for it. Then it uses these:
 | Turn off a port or prop | `overlays/range/…`, and `Set Port Status` for a whole port with an electronic fuse |
 | Models as lights | `Overlay Model Fill`, `Overlay Model Effect`, `Overlay Model Clear` and `Overlay Model State` |
 | Skip a show | The start date of its entries in the schedule, `schedule` and `schedule/reload`, until the show is over. `Stop Now` if it plays already |
-| Extend, end early | `Extend Schedule`. If FPP still remembers an earlier evening, `schedule/reload` first. For an earlier end, also the commands of the schedule that would be too late |
+| Another end for a show that plays | `Extend Schedule` with the difference in seconds, and 0 for the rest of the schedule |
 | Restart, reboot, shut down | FPP's own addresses for these |
 
 It never writes settings, playlists or files. In the schedule, it only changes the start date of entries while you [skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show), and puts it back afterwards. The brightness plugin remembers its level, and FPP forgets the rest when it restarts.
@@ -84,7 +84,7 @@ Controllers are often off, so part of what you see comes from Home Assistant's o
 | `fpp.pixels` | The last count of pixels, and what you called normal |
 | `fpp.levels`, `fpp.volumes`, `fpp.daylight` | The brightness and volume of each controller, and whether the daylight is followed |
 | `fpp.weather` | Which weather you were told about |
-| `fpp.extend`, `fpp.early`, `fpp.skips` | A show that you extended, that ends early, that starts early or that you skip, so that a restart does not lose it. For a skipped show, also the entries of FPP's schedule as they were |
+| `fpp.skips` | Shows at other times, and shows that you skip, so that a restart does not lose them. Also the entries of FPP's schedule as they were |
 | `fpp.logs` | The last three days of the [logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs), at most 1500 lines for each player |
 | `fpp.favorites` | How often each song was requested |
 
@@ -106,7 +106,7 @@ All of it is in [custom_components/fpp](https://github.com/pdobrien/FalconPlayer
 | `api.py` | Every request to FPP |
 | `coordinator.py`, `push.py`, `names.py` | Asking regularly, MQTT, and *.local* names |
 | `check.py`, `watch.py`, `power.py`, `shutdown.py`, `waiting.py`, `alerts.py` | The check before a show, problems during it, the outlets of the controllers, and messages |
-| `early.py`, `extend.py`, `skip.py`, `moves.py`, `schedule.py` | Starting early, extending, ending early and skipping, and what has to change for that |
+| `times.py`, `skip.py`, `moves.py`, `schedule.py` | Changing the times of a show and skipping one, and what has to change for that |
 | `levels.py`, `daylight.py` | Brightness and volume |
 | `outlook.py` | Weather alerts |
 | `wiring.py`, `pixels.py`, `testing.py` | Ports and props, counting pixels, and light tests |

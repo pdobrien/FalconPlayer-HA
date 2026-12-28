@@ -6,6 +6,9 @@ out, because the entries of its schedule begin a day later (see schedule.py).
 
 Many controllers have no power before a show, and then get none, because the
 automation for that does not run. If one comes up anyway, it is told then.
+
+This also changes the schedule of FPP for shows at other times (see times.py),
+because only one may do that.
 """
 
 from __future__ import annotations
@@ -13,9 +16,8 @@ from __future__ import annotations
 import asyncio
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
-from math import inf
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
@@ -40,13 +42,10 @@ from .const import (
     STATE_IDLE,
 )
 from .coordinator import FppConfigEntry
-from .early import DATA_EARLY
 from .entity import is_remote
-from .extend import DATA_EXTENSIONS
 from .journal import DATA_JOURNALS
 from .logs import FPP
 from .moves import (
-    DATA_MOVED,
     DATA_SKIPPED,
     HELD,
     WAITING,
@@ -63,7 +62,8 @@ from .moves import (
     timestamp,
     without_repeating,
 )
-from .schedule import Entry, Patch, find_entry, leave_out, put_back
+from .schedule import Entry, Patch, find_entry, make_changes, put_back
+from .times import DATA_TIMES, Lasting, Move, Times
 
 # What the schedule does this long after a show belongs to it,
 AFTER = timedelta(hours=2).total_seconds()
@@ -160,7 +160,12 @@ class Known:
     """What was done for the shows of one player."""
 
     skips: list[Skip] = field(default_factory=list)
+    # The shows at other times, and changes for good that FPP does not know yet
+    moves: list[Move] = field(default_factory=list)
+    lasting: list[Lasting] = field(default_factory=list)
     patches: list[Patch] = field(default_factory=list)
+    # Whether FPP still has to load what was saved
+    stale: bool = False
     # Whether FPP has to be told something, and when to try
     changed: bool = False
     again: float = 0
@@ -178,6 +183,10 @@ class Known:
             **{
                 **data,
                 "skips": [Skip.from_dict(skip) for skip in data["skips"]],
+                "moves": [Move.from_dict(move) for move in data.get("moves", [])],
+                "lasting": [
+                    Lasting.from_dict(change) for change in data.get("lasting", [])
+                ],
                 "patches": [Patch(**patch) for patch in data["patches"]],
                 "missed": [Item.from_dict(item) for item in data["missed"]],
             }
@@ -186,7 +195,14 @@ class Known:
     @property
     def is_empty(self) -> bool:
         """Return whether everything is as usual."""
-        return not (self.skips or self.patches or self.missed or self.changed)
+        return not (
+            self.skips
+            or self.moves
+            or self.lasting
+            or self.patches
+            or self.missed
+            or self.changed
+        )
 
 
 @dataclass(slots=True)
@@ -214,14 +230,26 @@ class Skips:
         self._timers: dict[str, CALLBACK_TYPE] = {}
         self._skipped = hass.data.setdefault(DATA_SKIPPED, {})
         self._started = False
+        self.times = Times(hass, self)
 
     async def async_load(self) -> None:
         """Read what still has to be done."""
         for entry_id, data in (await self._store.async_load() or {}).items():
             self._known[entry_id] = Known.from_dict(data)
-            self._tell(entry_id)
+            self.async_tell(entry_id)
 
-    async def _async_save(self) -> None:
+    def known(self, entry: FppConfigEntry, create: bool = False) -> Known:
+        """Return what was done for a player."""
+        if create:
+            return self._known.setdefault(entry.entry_id, Known())
+        return self._known.get(entry.entry_id) or Known()
+
+    def lock(self, entry_id: str) -> asyncio.Lock:
+        """Return what lets only one change something."""
+        return self._locks[entry_id]
+
+    async def async_save(self) -> None:
+        """Save what is known."""
         # At once: no automation may stay off, and no show may stay out.
         await self._store.async_save(
             {key: asdict(known) for key, known in self._known.items()}
@@ -231,7 +259,7 @@ class Skips:
         """Go on, once the automations are there."""
         self._started = True
         for entry_id in list(self._known):
-            await self._async_work(entry_id)
+            await self.async_work(entry_id)
 
     @callback
     def async_stop(self, _: Event | None) -> None:
@@ -249,19 +277,23 @@ class Skips:
             self._skipped.pop(entry.entry_id, None)
             for skip in known.skips if known else []:
                 await self._async_free(skip)
-            await self._async_save()
+            if known:
+                await self.times.async_forget(known)
+            self.times.async_tell(entry.entry_id, None)
+            await self.async_save()
 
     @callback
-    def _tell(self, entry_id: str) -> None:
-        """Let everything else know which shows do not play."""
+    def async_tell(self, entry_id: str) -> None:
+        """Let everything else know which shows do not play, or at other times."""
         known = self._known.get(entry_id)
+        self.times.async_tell(entry_id, known)
         self._skipped[entry_id] = {
             skip.start for skip in (known.skips if known else [])
         }
 
     def describe(self, entry: FppConfigEntry) -> dict[str, Any]:
         """Return the shows that do not play."""
-        return {"skipped": self.skipped(entry)}
+        return {"skipped": self.skipped(entry), **self.times.describe(entry)}
 
     def skipped(self, entry: FppConfigEntry) -> list[dict[str, Any]]:
         """Return the shows that do not play, with their usual times."""
@@ -293,14 +325,10 @@ class Skips:
                 commands, there = without_repeating(scheduled), True
             except FppError as err:
                 LOGGER.debug("Planning without %s: %s", entry.title, err)
-        # A show that starts early today does that no more.
-        usual, instead = self._hass.data.get(DATA_MOVED, {}).get(
-            entry.entry_id, (0.0, -inf)
-        )
+        # A show that would be at another time has its usual one again.
+        shows, commands = self.times.as_usual(self.known(entry), shows, commands)
         shows = [
-            replace(show, start=dt_util.utc_from_timestamp(usual))
-            if abs(show.start.timestamp() - instead) <= MOMENT
-            else show
+            show
             for show in shows
             if not is_skipped(self._hass, entry.entry_id, show.start)
         ]
@@ -440,28 +468,41 @@ class Skips:
     ) -> None:
         """Skip the next show. The start is the one that someone was asked about."""
         key = entry.entry_id
-        early = self._hass.data[DATA_EARLY]
         async with self._locks[key]:
             plan = await self._async_plan(entry, on_card)
             skip = plan.skip
             if start is not None and abs(skip.start - start) > MOMENT:
                 raise move_error("skip_changed")
-            usual = early.usual_start(entry)
-            if usual and abs(usual.timestamp() - skip.start) <= MOMENT:
-                await early.async_cancel(entry)
             known = self._known.setdefault(key, Known())
+            moves = [
+                m for m in known.moves if abs(m.usual_start - skip.start) <= MOMENT
+            ]
+            for move in moves:
+                # FPP has other entries now, but these are known.
+                skip.entries += [
+                    (found, local(at).date().isoformat())
+                    for found, at in (
+                        (move.entry, move.usual_start),
+                        *((step.entry, step.at) for step in move.steps),
+                    )
+                    if found and skip.first < at <= max(skip.last, skip.start)
+                ]
+                self._hass.data[DATA_CHECKS].async_leave_out(
+                    entry, dt_util.utc_from_timestamp(move.start)
+                )
+            await self.times.async_drop(known, skip.start)
             known.skips.append(skip)
             known.changed, known.again, known.tries = True, 0, 0
-            await self._async_save()
-            self._tell(key)
+            await self.async_save()
+            self.async_tell(key)
             self._hass.data[DATA_CHECKS].async_leave_out(
                 entry, dt_util.utc_from_timestamp(skip.start)
             )
-            self._note(entry, False, f"{self._name(skip)} will be skipped")
-        await self._async_work(key)
+            self.async_note(entry, False, f"{self._name(skip)} will be skipped")
+        await self.async_work(key)
         if plan.begun:
             await self._async_close_requests(entry)
-        self._refresh(entry)
+        self.async_refresh(entry)
 
     async def async_play_after_all(
         self, entry: FppConfigEntry, start: float | None = None
@@ -494,8 +535,8 @@ class Skips:
                 if item.command and item.command.command != CMD_SHUTDOWN
             ]
             await self._async_free(skip)
-            await self._async_save()
-            self._tell(key)
+            await self.async_save()
+            self.async_tell(key)
             self._hass.data[DATA_CHECKS].async_put_back(
                 entry,
                 FppShow(
@@ -504,7 +545,7 @@ class Skips:
                     dt_util.utc_from_timestamp(skip.end),
                 ),
             )
-            self._note(entry, False, f"{self._name(skip)} plays after all")
+            self.async_note(entry, False, f"{self._name(skip)} plays after all")
             for item in skip.items:
                 if (
                     item.entity_id
@@ -512,8 +553,8 @@ class Skips:
                     and self._hass.states.is_state(item.entity_id, STATE_ON)
                 ):
                     async_run(self._hass, item.entity_id, item.trigger)
-        await self._async_work(key)
-        self._refresh(entry)
+        await self.async_work(key)
+        self.async_refresh(entry)
 
     async def _async_free(self, skip: Skip) -> None:
         """Turn the automations on again."""
@@ -544,7 +585,8 @@ class Skips:
         return f"{show} of {start:%b} {start.day} at {clock(skip.start)}"
 
     @callback
-    def _refresh(self, entry: FppConfigEntry) -> None:
+    def async_refresh(self, entry: FppConfigEntry) -> None:
+        """Ask the player soon, for everything that shows it."""
         if entry.state is not ConfigEntryState.LOADED:
             return
         data = entry.runtime_data
@@ -553,7 +595,8 @@ class Skips:
         entry.async_create_task(self._hass, data.status.async_request_refresh())
 
     @callback
-    def _note(self, entry: FppConfigEntry, problem: bool, text: str) -> None:
+    def async_note(self, entry: FppConfigEntry, problem: bool, text: str) -> None:
+        """Add a line to the logs."""
         self._hass.data[DATA_JOURNALS].async_add(entry, FPP, problem, text)
 
     # Step by step
@@ -575,10 +618,10 @@ class Skips:
             and is_there(entry)
         ):
             self._hass.async_create_task(
-                self._async_work(entry.entry_id), f"fpp skip {entry.entry_id}"
+                self.async_work(entry.entry_id), f"fpp skip {entry.entry_id}"
             )
 
-    async def _async_work(self, entry_id: str) -> None:
+    async def async_work(self, entry_id: str) -> None:
         """Do what is due, and wait for the next thing."""
         if not self._started:
             return
@@ -593,14 +636,14 @@ class Skips:
             coming: list[float | None] = []
             for skip in list(known.skips):
                 coming += [
-                    await async_hold(self._hass, item, self._async_save)
+                    await async_hold(self._hass, item, self.async_save)
                     for item in skip.items
                     if item.entity_id
                 ]
                 if now >= skip.over:
                     known.skips.remove(skip)
                     known.changed = known.changed or bool(known.patches)
-                    self._tell(entry_id)
+                    self.async_tell(entry_id)
                     continue
                 coming.append(skip.end if now < skip.end else skip.over)
                 while skip.looks < len(LOOKS):
@@ -610,18 +653,37 @@ class Skips:
                         break
                     skip.looks += 1
                     known.changed, known.again = True, 0
+            moves = len(known.moves)
+            coming += await self.times.async_work(known)
+            if len(known.moves) != moves:
+                self.async_tell(entry_id)
+            for move in known.moves:
+                while move.looks < len(LOOKS):
+                    look = move.start + LOOKS[move.looks]
+                    if now < look:
+                        coming.append(look)
+                        break
+                    move.looks += 1
+                    known.changed, known.again = True, 0
             if known.missed:
                 if now >= known.until:
                     known.missed = []
                 else:
                     coming.append(known.until)
-            if not known.skips and not known.patches and not known.missed:
+            if not (
+                known.skips
+                or known.moves
+                or known.lasting
+                or known.patches
+                or known.missed
+                or known.stale
+            ):
                 known.changed = False
             if known.changed:
                 coming.append(await self._async_try(entry, known))
             if known.is_empty:
                 del self._known[entry_id]
-            await self._async_save()
+            await self.async_save()
             if times := [at for at in coming if at is not None]:
                 self._async_wait(entry_id, max(min(times), timestamp() + 1))
         # For the card, which shows it until the show would have ended
@@ -636,7 +698,7 @@ class Skips:
         def work(_: datetime) -> None:
             self._timers.pop(entry_id, None)
             self._hass.async_create_task(
-                self._async_work(entry_id), f"fpp skip {entry_id}"
+                self.async_work(entry_id), f"fpp skip {entry_id}"
             )
 
         self._timers[entry_id] = async_track_point_in_utc_time(
@@ -661,8 +723,8 @@ class Skips:
             LOGGER.debug("Could not change the schedule of %s: %s", entry.title, err)
             known.tries += 1
             if known.tries == TRIES:
-                text = f"Could not change the schedule of FPP for a skipped show: {err}"
-                self._note(entry, True, text)
+                text = f"Could not change the schedule of FPP: {err}"
+                self.async_note(entry, True, text)
             known.again = now + RETRY
             return known.again
         known.tries, known.again = 0, again or 0
@@ -674,46 +736,62 @@ class Skips:
     ) -> float | None:
         """Make the schedule of FPP what it has to be."""
         client = entry.runtime_data.client
-        now = timestamp()
-        moved = max(
-            self._hass.data[key].moved_until(entry)
-            for key in (DATA_EARLY, DATA_EXTENSIONS)
-        )
-        if moved > now:
-            return moved
         entries = await client.get_schedule_entries()
         usual = put_back(entries, known.patches)
         loaded = await client.get_loaded_schedule()
-        again = self._find_entries(usual, loaded, known.skips)
-        patches = []
-        target = list(usual)
-        for index, (end, days) in self._days(usual, loaded, known.skips).items():
-            patch = Patch(usual[index], leave_out(usual[index], end, days))
-            patches.append(patch)
-            target[index] = patch.entry | patch.after
-        if target != entries:
+        await self.times.async_catch_up(entry, known, status)
+        again: float | None = None
+        patches: list[Patch] = []
+        if known.lasting:
+            # First what is for good, with nothing else
+            target = self.times.apply_lasting(known, usual, loaded)
+        else:
+            waits = self.times.find_entries(known, usual, loaded)
+            if at := self._find_entries(usual, loaded, known):
+                waits.append(at)
+            again = min(waits, default=None)
+            days = self._days(usual, known.skips)
+            once = self.times.patches(known, usual, days)
+            patches = [
+                Patch(usual[index], after, once.get(index, []))
+                for index, after in self.times.change_days(days, usual, loaded).items()
+            ]
+            target = make_changes(usual, patches)
+        if target != entries or known.stale:
             # Both, in case that this does not come to its end
-            known.patches = [*known.patches, *patches]
-            await self._async_save()
-            await client.save_schedule_entries(target)
+            known.patches, known.stale = [*known.patches, *patches], True
+            await self.async_save()
+            if target != entries:
+                await client.save_schedule_entries(target)
             await client.reload_schedule()
             await asyncio.sleep(LOOK_DELAY)
+            known.stale = False
+            if known.lasting:
+                known.lasting.pop(0)
             await self._async_look(entry, known)
+        elif known.lasting:
+            known.lasting.pop(0)
+            deep -= 1
+        if not known.lasting:
+            self.times.async_told(known)
+        lasts = bool(known.lasting) or target != entries
         known.patches = patches
-        await self._async_save()
-        if target != entries:
-            self._refresh(entry)
-            if deep > 1:
+        self.async_tell(entry.entry_id)
+        await self.async_save()
+        if lasts:
+            self.async_refresh(entry)
+            if deep > 3:
                 raise FppError("someone else changes it too")
             # What FPP lists now can make a difference for other shows.
             return await self._async_sync(entry, known, status, deep + 1)
 
+        await self.times.async_follow(entry, known, status)
         for skip in known.skips:
             if self._plays(skip, status):
                 # The player came up after the start, or could not be told before.
                 await client.run_command(CMD_STOP)
-                self._note(entry, False, f"Stopped {self._name(skip)}")
-                self._refresh(entry)
+                self.async_note(entry, False, f"Stopped {self._name(skip)}")
+                self.async_refresh(entry)
         if known.missed:
             await self._async_catch_up(entry, known, status)
         return again
@@ -730,31 +808,38 @@ class Skips:
         )
 
     def _find_entries(
-        self, usual: list[Entry], loaded: dict[str, Any], skips: list[Skip]
+        self, usual: list[Entry], loaded: dict[str, Any], known: Known
     ) -> float | None:
         """Find the entries that skipped shows are from.
 
         They can only begin later when all is over that they do before. Return
         when to look again for a show that has to wait.
         """
-        now = timestamp()
+        now, skips = timestamp(), known.skips
+        once = [entry for patch in known.patches for entry in patch.once]
         raw = {
             entry.get("id"): entry
             for entry in loaded.get("entries") or []
             if isinstance(entry, dict)
         }
         shows, scheduled = parse_schedule({"schedule": loaded})
+        scheduled = [
+            item
+            for item in scheduled
+            # These are only for a day, and known.
+            if find_entry(once, {**raw.get(item.entry, {}), "id": None}) is None
+        ]
         ends = {
             ((show.name,), show.start.timestamp()): show.end.timestamp()
             for show in shows
         }
-        once = {id(item) for item in without_repeating(scheduled)}
+        single = {id(item) for item in without_repeating(scheduled)}
         waits = []
         for skip in skips:
             mine = [
                 item
                 for item in scheduled
-                if skip.has(item) and (item.is_show or id(item) in once)
+                if skip.has(item) and (item.is_show or id(item) in single)
             ]
             before = [
                 ends.get((other.args[:1], other.start), other.start)
@@ -784,27 +869,16 @@ class Skips:
         return min(waits, default=None)
 
     @staticmethod
-    def _days(
-        usual: list[Entry], loaded: dict[str, Any], skips: list[Skip]
-    ) -> dict[int, tuple[int, list[date]]]:
-        """Return which entries leave which days out, with their last day."""
-        days: dict[int, tuple[int, list[date]]] = {}
+    def _days(usual: list[Entry], skips: list[Skip]) -> dict[int, list[date]]:
+        """Return which entries leave which days out."""
+        days: dict[int, list[date]] = {}
         for skip in skips:
             for entry, day in skip.entries:
-                if entry not in usual:
-                    continue  # Someone changed it, and FPP lists it again.
-                index = usual.index(entry)
-                if index not in days:
-                    end = next(
-                        (
-                            int(other.get("endDateInt") or 0)
-                            for other in loaded.get("entries") or []
-                            if other.get("endDate") == entry.get("endDate")
-                        ),
-                        0,
+                # Someone may have changed it, and FPP lists it again.
+                if entry in usual:
+                    days.setdefault(usual.index(entry), []).append(
+                        date.fromisoformat(day)
                     )
-                    days[index] = end or 20991231, []
-                days[index][1].append(date.fromisoformat(day))
         return days
 
     async def _async_look(self, entry: FppConfigEntry, known: Known) -> None:
@@ -826,6 +900,8 @@ class Skips:
         }
         if left:
             raise FppError(f"it still has {', '.join(sorted(left))}")
+        if not known.lasting and (missing := self.times.missing(known, loaded)):
+            raise FppError(f"it does not have {', '.join(sorted(missing))}")
 
     async def _async_catch_up(
         self, entry: FppConfigEntry, known: Known, status: FppStatus
@@ -835,19 +911,21 @@ class Skips:
         since = max(known.since, status.up_since or 0)
         missed = [item for item in known.missed if item.at <= since]
         known.missed = []
-        await self._async_save()
+        await self.async_save()
         for item in missed:
             assert item.command
             try:
                 await entry.runtime_data.client.run_scheduled(item.command)
             except FppError as err:
-                self._note(entry, True, f"Could not run {item.name} now: {err}")
+                self.async_note(entry, True, f"Could not run {item.name} now: {err}")
 
 
 async def async_setup_skips(hass: HomeAssistant) -> None:
     """Read what still has to be done, and go on with it."""
     skips = hass.data[DATA_SKIPS] = Skips(hass)
+    hass.data[DATA_TIMES] = skips.times
     await skips.async_load()
+    await _async_end_old(hass)
     hass.data[DATA_CHECKS].also.append(skips.describe)
 
     async def started(_: HomeAssistant) -> None:
@@ -855,3 +933,24 @@ async def async_setup_skips(hass: HomeAssistant) -> None:
 
     async_at_started(hass, started)
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, skips.async_stop)
+
+
+async def _async_end_old(hass: HomeAssistant) -> None:
+    """Turn on what versions before 0.19.0 kept off for a moment."""
+    for name, key in (("early", "steps"), ("extend", "runs")):
+        store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{name}")
+        if not (old := await store.async_load()):
+            continue
+        held = [
+            item["entity_id"]
+            for known in old.values()
+            for item in known[key]
+            if HELD in (item.get("hold"), item.get("state"))
+        ]
+
+        async def started(hass: HomeAssistant, held: list[str] = held) -> None:
+            for entity_id in held:
+                await async_turn(hass, entity_id, True)
+
+        async_at_started(hass, started)
+        await store.async_remove()

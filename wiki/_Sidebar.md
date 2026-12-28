@@ -8,10 +8,8 @@
 **The show**
 - [Check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show)
 - [Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone)
-- [Start a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-a-show-early)
-- [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show)
+- [Start and end of a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show)
 - [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show)
-- [End a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/End-a-show-early)
 - [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness)
 - [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts)
 - [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs)

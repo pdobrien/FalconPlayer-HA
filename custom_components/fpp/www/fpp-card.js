@@ -55,6 +55,9 @@ const BLOCKS = {
   commands: "Run command",
   logs: "Logs",
 };
+// One tap makes a show so much longer, and one step of a time is so much.
+const EXTEND = 30;
+const STEP = 5;
 const CLOSED = ["volume", "brightness", "check", "alerts", "test", "commands", "logs"]; // until someone opens them
 const OTHER = "other"; // no entity ID
 const LOG_SOURCES = {
@@ -458,20 +461,33 @@ const STYLE = `
     transform: rotate(45deg); pointer-events: none; }
   .longer { display: grid; gap: 10px; }
   .longer p { margin: 0; font-size: 14px; }
-  .longer .choices { grid-template-columns: repeat(3, 1fr); }
-  .longer [aria-pressed="true"] { outline: 2px solid var(--primary-color); outline-offset: -2px; }
-  .early { padding-bottom: 6px; }
-  .early .row { align-items: end; }
-  .early label { display: grid; gap: 4px; font-size: 14px; color: var(--secondary-text-color); }
-  .early input { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px;
-    border: 1px solid var(--divider-color); font: inherit; font-size: 15px; color: var(--primary-text-color);
+  .times { gap: 14px; padding: 4px 0 6px; }
+  .both { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .when { display: grid; gap: 8px; min-width: 0; align-content: start; }
+  .when label { display: grid; gap: 4px; font-size: 14px; color: var(--secondary-text-color); }
+  .when input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 12px;
+    border: 1px solid var(--divider-color); font: inherit; font-size: 16px; color: var(--primary-text-color);
     background: var(--card-background-color, #fff); }
+  .when input:disabled { opacity: .5; }
+  .when small { font-size: 13px; color: var(--secondary-text-color); }
+  .minutes { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; }
+  .minutes button { min-height: 44px; padding: 0; --mdc-icon-size: 20px; }
+  .minutes button:first-child { border-radius: 12px 0 0 12px; }
+  .minutes button:last-child { border-radius: 0 12px 12px 0; }
+  .minutes input { border-radius: 0; border-width: 1px 0; padding: 0; text-align: center; appearance: textfield; }
+  .minutes input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+  label.lasting { display: flex; gap: 12px; align-items: center; min-height: 44px; font-size: 14px; cursor: pointer; }
+  .lasting input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
+  .expand b { font-weight: 600; color: var(--primary-text-color); }
   .moves { margin: 0; padding: 0; list-style: none; font-size: 14px; }
-  .moves li { display: grid; grid-template-columns: 1fr auto minmax(68px, auto); gap: 10px; padding: 5px 0;
+  .moves li { display: grid; grid-template-columns: 30px 1fr auto minmax(68px, auto); gap: 10px; padding: 5px 0;
     align-items: baseline; border-bottom: 1px solid var(--divider-color); }
   .moves span { overflow-wrap: anywhere; }
   .moves s { color: var(--secondary-text-color); font-size: 13px; }
   .moves b { font-weight: 600; text-align: right; }
+  .moves small { font-size: 12px; font-weight: 500; color: var(--secondary-text-color); }
+  .moves .same b { font-weight: 400; color: var(--secondary-text-color); }
+  .moves .show span { font-weight: 600; }
   .level.slide { grid-template-columns: minmax(0, 1fr) 44px; gap: 10px; align-items: center; margin-bottom: 2px; }
   .level.slide > span { display: none; }
   .level.slide input { grid-area: 1 / 1; min-height: 40px; }
@@ -620,7 +636,7 @@ const STYLE = `
   .skipped > div { display: flex; gap: 12px; align-items: center; }
   .skipped p { flex: 1; margin: 0; }
   .skipped .failed { color: var(--error-color, #e5383b); }
-  .moves.gone li { grid-template-columns: 1fr auto; }
+  .moves.gone li { grid-template-columns: 30px 1fr auto; }
   .check { display: grid; grid-template-columns: 10px 1fr auto; gap: 2px 12px; align-items: center;
     font-size: 14px; line-height: 1.4; color: var(--secondary-text-color); }
   .check b { font-weight: 500; color: var(--primary-text-color); }
@@ -699,7 +715,7 @@ const STYLE = `
   .result { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px;
     overflow-y: auto; color: var(--primary-text-color); }
   .result:empty { display: none; }
-  .result.failed, .longer .failed { color: var(--error-color, #e5383b); }
+  .result.failed, .longer .failed, .block-timing .failed { color: var(--error-color, #e5383b); }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) {
     .head .glow { animation: none; opacity: .8; }
@@ -908,71 +924,6 @@ class FppCard extends HTMLElement {
         ),
       ),
     );
-    const amounts = [15, 30, 60].map((minutes) =>
-      el("button", { "aria-pressed": "false", onclick: () => this._previewLonger(minutes) }, `+${minutes} min`),
-    );
-    refs.amounts = amounts;
-    const longerBox = ref(
-      "longerBox",
-      el(
-        "div",
-        { className: "longer", hidden: true },
-        ref("longerNow", el("p", { hidden: true })),
-        el("div", { className: "choices" }, ...amounts),
-        ref("longerText", el("p", { role: "status", hidden: true })),
-        ref("moves", el("ul", { className: "moves", hidden: true })),
-        ref("longerHint", el("p", { className: "muted", hidden: true })),
-        el(
-          "div",
-          { className: "row" },
-          ref("longerDo", el("button", { className: "grow main", hidden: true, onclick: () => this._extend(this._minutes) })),
-          ref(
-            "longerUndo",
-            el("button", { className: "grow", hidden: true, onclick: () => this._extend(null) }, "End as usual"),
-          ),
-        ),
-      ),
-    );
-    const soonerBox = ref(
-      "soonerBox",
-      el(
-        "div",
-        { className: "longer early", hidden: true },
-        ref("soonerNow", el("p", { hidden: true })),
-        el(
-          "div",
-          { className: "row" },
-          el(
-            "label",
-            { className: "grow" },
-            "End at",
-            ref(
-              "soonerAt",
-              el("input", { type: "time", onchange: () => this._previewSooner(this._soonerTime()) }),
-            ),
-          ),
-          ref(
-            "soonerAtOnce",
-            el("button", { "aria-pressed": "false", onclick: () => this._previewSooner("now") }, "Now"),
-          ),
-        ),
-        ref("soonerText", el("p", { role: "status", hidden: true })),
-        ref("soonerMoves", el("ul", { className: "moves", hidden: true })),
-        ref("soonerHint", el("p", { className: "muted", hidden: true })),
-        el(
-          "div",
-          { className: "row" },
-          ref(
-            "soonerDo",
-            el("button", { className: "grow main", hidden: true, onclick: () => this._endEarly(this._soonerWanted) }),
-          ),
-          ref(
-            "soonerUndo",
-            el("button", { className: "grow", hidden: true, onclick: () => this._endEarly(null) }, "End as usual"),
-          ),
-        ),
-      ),
-    );
     const stopChoice = (when, label) =>
       el("button", { onclick: () => this._stop(when) }, label);
     const stopChoices = ref(
@@ -998,71 +949,110 @@ class FppCard extends HTMLElement {
       );
     const queue = fold("queue");
     const next = fold("shows");
-    // Another time for the next show, or for the end of this one
-    const option = (name, label, onclick) =>
-      ref(name, el("button", { "aria-expanded": "false", onclick }, label));
-    const options = ref(
+    // One tap for a longer show, or none at all
+    const quick = ref(
       "timing",
       el(
         "div",
         { className: "timing" },
-        option("early", "Start early", () => this._toggleEarly(refs.earlyBox.hidden)),
-        option("skip", "Skip next show", () => this._toggleSkip(refs.skipBox.hidden)),
-        option("sooner", "End early", () => this._toggleSooner(refs.soonerBox.hidden)),
-        option("longer", "Extend", () => this._toggleLonger(refs.longerBox.hidden)),
+        ref("longer", el("button", { onclick: () => this._extend() }, `Extend by ${EXTEND} minutes`)),
+        ref(
+          "skip",
+          el("button", { "aria-expanded": "false", onclick: () => this._toggleSkip(refs.skipBox.hidden) }, "Skip next show"),
+        ),
       ),
     );
     const timingText = ref("timingText", el("p", { role: "status", hidden: true }));
+    // Another start or end, and everything that moves with them
+    const time = (name, label) =>
+      el(
+        "div",
+        { className: "when" },
+        el(
+          "label",
+          {},
+          label,
+          ref(`${name}At`, el("input", { type: "time", onchange: () => this._chooseTime(name) })),
+        ),
+        el(
+          "div",
+          { className: "minutes", role: "group", "aria-label": `${label}, in minutes from the usual time` },
+          ref(
+            `${name}Less`,
+            el("button", { type: "button", "aria-label": `${STEP} minutes earlier`, onclick: () => this._stepTime(name, -STEP) },
+              el("ha-icon", { icon: "mdi:minus" })),
+          ),
+          ref(
+            `${name}By`,
+            el("input", {
+              type: "number",
+              step: "1",
+              "aria-label": `${label}, minutes later than usual`,
+              onchange: () => this._chooseMinutes(name),
+            }),
+          ),
+          ref(
+            `${name}More`,
+            el("button", { type: "button", "aria-label": `${STEP} minutes later`, onclick: () => this._stepTime(name, STEP) },
+              el("ha-icon", { icon: "mdi:plus" })),
+          ),
+        ),
+        ref(`${name}Usual`, el("small")),
+      );
+    const timesBox = ref(
+      "timesBox",
+      el(
+        "div",
+        { className: "linked" },
+        ref(
+          "timesButton",
+          el(
+            "button",
+            { type: "button", className: "expand", "aria-expanded": "false", onclick: () => this._toggleTimes(refs.timesForm.hidden) },
+            el("span", {}, "Start and end"),
+            ref("timesNow", el("span")),
+          ),
+        ),
+        ref(
+          "timesForm",
+          el(
+            "div",
+            { className: "longer times", hidden: true },
+            el("div", { className: "both" }, time("start", "Start"), time("end", "End")),
+            ref("timesText", el("p", { role: "status", hidden: true })),
+            ref("timesList", el("ul", { className: "moves", hidden: true })),
+            ref("timesHint", el("p", { className: "muted", hidden: true })),
+            ref(
+              "timesLastingBox",
+              el(
+                "label",
+                { className: "lasting" },
+                ref("timesLasting", el("input", { type: "checkbox", onchange: () => this._previewTimes() })),
+                "Make this change permanent",
+              ),
+            ),
+            ref("timesNote", el("p", { className: "muted", hidden: true })),
+            el(
+              "div",
+              { className: "row" },
+              ref("timesDo", el("button", { className: "grow main", hidden: true, onclick: () => this._changeTimes() }, "Change the times")),
+              ref("timesUndo", el("button", { className: "grow", hidden: true, onclick: () => this._usualTimes() }, "Back to usual")),
+            ),
+          ),
+        ),
+      ),
+    );
     // The shows that do not play, each with a way back
     const skipped = ref("skipped", el("div", { className: "skipped", role: "status", hidden: true }));
     const skipBox = ref(
       "skipBox",
       el(
         "div",
-        { className: "longer early", hidden: true },
+        { className: "longer", hidden: true },
         ref("skipText", el("p", { role: "status", hidden: true })),
         ref("skipMoves", el("ul", { className: "moves gone", hidden: true })),
         ref("skipHint", el("p", { className: "muted", hidden: true })),
         ref("skipDo", el("button", { className: "main", hidden: true, onclick: () => this._skipShow() })),
-      ),
-    );
-    const earlyBox = ref(
-      "earlyBox",
-      el(
-        "div",
-        { className: "longer early", hidden: true },
-        el(
-          "div",
-          { className: "row" },
-          el(
-            "label",
-            { className: "grow" },
-            "Start at",
-            ref(
-              "earlyAt",
-              el("input", { type: "time", onchange: () => this._previewEarly(this._earlyTime()) }),
-            ),
-          ),
-          ref(
-            "earlyNow",
-            el("button", { "aria-pressed": "false", onclick: () => this._previewEarly("now") }, "Now"),
-          ),
-        ),
-        ref("earlyText", el("p", { role: "status", hidden: true })),
-        ref("earlyMoves", el("ul", { className: "moves", hidden: true })),
-        ref("earlyHint", el("p", { className: "muted", hidden: true })),
-        el(
-          "div",
-          { className: "row" },
-          ref(
-            "earlyDo",
-            el("button", { className: "grow main", hidden: true, onclick: () => this._startEarly(this._earlyWanted) }),
-          ),
-          ref(
-            "earlyUndo",
-            el("button", { className: "grow", hidden: true, onclick: () => this._startEarly(null) }, "Start as usual"),
-          ),
-        ),
       ),
     );
     const check = ref(
@@ -1215,7 +1205,7 @@ class FppCard extends HTMLElement {
       ref("errors", el("ul", { className: "errors", "aria-label": "Problems" })),
     );
     block("play", transport, stopChoices, start, presets);
-    block("timing", next, skipped, timingText, options, earlyBox, skipBox, soonerBox, longerBox);
+    block("timing", quick, skipBox, timingText, next, skipped, timesBox);
     this._buildCheck(ref, toggle, block, check);
     // One heading for each kind, with how they are doing next to it
     const section = (name, title, ...parts) =>
@@ -1397,7 +1387,7 @@ class FppCard extends HTMLElement {
     const heights = {
       show: 160,
       play: 190 + (config.presets && this._main?.presets.length ? 58 : 0),
-      timing: 102,
+      timing: 150,
       volume: 134,
       brightness: 604,
       check: 420,
@@ -1711,18 +1701,27 @@ class FppCard extends HTMLElement {
     const at = missing(start) ? undefined : new Date(start.state);
     // Home Assistant remembers the next show while the player is off.
     const check = this._showCheck()?.attributes;
-    const [show, from] = usable
+    const now = Date.now();
+    const [show, from] = usable && !(Date.parse(check?.next_start) > now)
       ? [missing(name) ? undefined : name.state, at]
       : [check?.next_show, check?.next_start && new Date(check.next_start)];
-    const known = show && from > Date.now();
-    const usual = check?.usual_start && new Date(check.usual_start);
+    const known = show && from > now;
+    // The show that runs or comes next, as it is planned now
+    const plans = (check?.times ?? []).map((plan) => ({
+      name: plan.name,
+      start: Date.parse(plan.start),
+      end: Date.parse(plan.end),
+      usual: [Date.parse(plan.usual_start), Date.parse(plan.usual_end)],
+    }));
+    const isMoved = (plan) => plan.usual[0] !== plan.start;
     // Its new time has come, but controllers that just got power need a while.
-    const waits = usual && !active && !(from > Date.now() && from < usual);
+    const late = !active && plans.find((plan) => plan.start <= now && isMoved(plan) && (!usable || now - plan.start < 600000));
+    const waits = Boolean(late);
     setHidden(refs.shows, !known && !waits);
-    const instead = usual ? ` instead of ${this._time(usual)}` : "";
     if (waits) this._say(refs.showsText, "The show starts ", "once the controllers are ready");
-    else if (known) this._say(refs.showsText, "Next show: ", show, `, ${this._when(from)}${instead}`);
-    this._updateTiming({ active, usable, show, from: known ? from : undefined, usual, waits, skipped: check?.skipped });
+    else if (known) this._say(refs.showsText, "Next show: ", show, `, ${this._when(from)}`);
+    const plan = active ? plans.find(({ start }) => start <= now) : late || plans.find(({ start }) => start > now);
+    this._updateTiming({ active, usable, plan, waits, skipped: check?.skipped });
 
     const calendar = this._state(this._main, "calendar.shows");
     const key = `${calendar?.entity_id} ${start?.state} ${Math.floor(Date.now() / 36e5)}`;
@@ -1732,38 +1731,52 @@ class FppCard extends HTMLElement {
     }
   }
 
-  /** Another start for the next show, another end for this one, and shows that do not play. */
-  _updateTiming({ active, usable, show: name, from, usual, waits, skipped }) {
+  /** When the show starts and ends, with ways to change that, and shows that do not play. */
+  _updateTiming({ active, usable, plan, waits, skipped }) {
     const { _refs: refs } = this;
     // Only what the schedule started has an end to move.
-    const end = this._state(this._main, "sensor.show_end");
-    const ends = usable && active && !missing(end);
+    const show = this._state(this._main, "sensor.show_end");
+    const ends = usable && active && !missing(show);
     const playing = this._hass.states[this._entity]?.state === "playing";
-    const show = (name, shown, enabled = true) => {
-      setHidden(refs[name], !shown);
-      refs[name].disabled = !enabled;
-      if (refs[`${name}Box`].hidden || (shown && enabled)) return;
-      this[`_toggle${name[0].toUpperCase()}${name.slice(1)}`](false);
-    };
-    show("sooner", ends, playing);
-    show("longer", ends, playing);
-    // This is about one day, and works while the controllers are off.
-    show("early", !active && (waits || (from && this._day(from) === "today")));
-    setText(refs.early, usual ? "Change start" : "Start early");
+    const start = plan && new Date(plan.start);
+    const end = ends ? new Date(show.state) : plan && new Date(plan.end);
+    const can = Boolean(plan) && (active ? ends && playing : true);
+    this._timesPlan = can ? plan : undefined;
+    setHidden(refs.longer, !can || !(active || waits || this._day(start) === "today"));
     // An older version of the integration does not know about it.
-    show("skip", !active && from && skipped !== undefined);
-    setHidden(refs.timing, [...refs.timing.children].every((node) => node.hidden));
+    const skips = !active && plan && !waits && skipped !== undefined;
+    setHidden(refs.skip, !skips);
+    if (!skips && !refs.skipBox.hidden) this._toggleSkip(false);
+    setHidden(refs.timing, refs.longer.hidden && refs.skip.hidden);
     this._updateSkipped(skipped ?? []);
 
-    let text = "";
-    if (ends && !playing) text = "Resume the show to change its end.";
-    else if (active && !ends && from) text = "You can change the next show once nothing plays.";
+    setHidden(refs.timesBox, !can);
+    if (!can && !refs.timesForm.hidden) this._toggleTimes(false);
+    if (can) {
+      const usual = plan.usual.map((at) => this._time(new Date(at)));
+      const parts = [start, end].map((at, index) => {
+        const text = this._time(at);
+        return text === usual[index] ? [text] : [el("b", { title: `Usually ${usual[index]}` }, text)];
+      });
+      const key = JSON.stringify([start, end, usual]);
+      if (refs.timesNow.dataset.key !== key) {
+        refs.timesNow.dataset.key = key;
+        refs.timesNow.replaceChildren(...parts[0], " to ", ...parts[1]);
+        // Someone else may have changed it.
+        if (!refs.timesForm.hidden && !this._timesBusy) this._previewTimes(true);
+      }
+    }
+
+    let text = this._timesProblem ?? "";
+    if (!text && ends && !playing) text = "Resume the show to change its end.";
+    else if (!text && active && !ends && plan === undefined && skipped !== undefined) text = "You can change the next show once nothing plays.";
     setHidden(refs.timingText, !text);
+    refs.timingText.classList.toggle("failed", Boolean(this._timesProblem));
     setText(refs.timingText, text);
 
-    if (ends) this._summarize("timing", `Until ${this._time(new Date(end.state))}`);
-    else this._summarize("timing", waits ? "Starting" : from ? `${name}, ${this._when(from)}` : "", false, { brief: true });
-    this._offer("timing", ends || waits || from || skipped?.length);
+    if (ends) this._summarize("timing", `Until ${this._time(end)}`);
+    else this._summarize("timing", waits ? "Starting" : plan ? `${plan.name}, ${this._when(start)}` : "", false, { brief: true });
+    this._offer("timing", ends || plan || skipped?.length);
   }
 
   /** The shows that someone chose to skip. */
@@ -4941,216 +4954,10 @@ class FppCard extends HTMLElement {
     this._player(state === "playing" ? "media_pause" : "media_play");
   }
 
-  // A longer show, and what follows it
+  // Another start and end of a show, and what moves with them
 
-  _toggleLonger(open) {
-    const { _refs: refs } = this;
-    if (open) this._toggleSooner(false);
-    setHidden(refs.longerBox, !open);
-    refs.longer.setAttribute("aria-expanded", String(open));
-    this._showLonger();
-    if (open) this._previewLonger(0);
-  }
-
-  _askLonger(minutes, more = {}) {
-    const automations = this._config.automations.filter((id) => id.startsWith("automation."));
-    return this._hass.callWS({ type: `${PLATFORM}/extend`, entity_id: this._entity, minutes, automations, ...more });
-  }
-
-  /** What would move. With 0 minutes, this is about whether it moved before. */
-  async _previewLonger(minutes) {
-    const asked = (this._longerAsked = {});
-    let plan;
-    try {
-      plan = await this._askLonger(minutes);
-    } catch (error) {
-      plan = { problem: error.message };
-    }
-    if (asked === this._longerAsked) this._showLonger(minutes, plan);
-  }
-
-  _showLonger(minutes = 0, plan = undefined) {
-    const { _refs: refs } = this;
-    this._minutes = minutes;
-    [15, 30, 60].forEach((amount, index) =>
-      refs.amounts[index].setAttribute("aria-pressed", String(amount === minutes)),
-    );
-    if (plan?.extended !== undefined || !plan) {
-      this._extended = plan?.extended;
-      setHidden(refs.longerNow, !this._extended);
-      setText(refs.longerNow, this._moved(plan));
-      setHidden(refs.longerUndo, !this._extended);
-    }
-    const chosen = minutes > 0 && plan;
-    const problem = plan?.problem;
-    setHidden(refs.longerText, !problem && !chosen);
-    refs.longerText.classList.toggle("failed", Boolean(problem));
-    setText(
-      refs.longerText,
-      problem ||
-        (plan?.requests
-          ? `Tonight only. Requests are on until ${this._time(new Date(plan.requests * 1000))}.`
-          : "Tonight only:"),
-    );
-    const moves = (chosen && plan.moves) || [];
-    this._showMoves(refs.moves, moves);
-    setHidden(refs.longerHint, !moves.length || moves.some(({ automation }) => automation));
-    setText(
-      refs.longerHint,
-      this._config.automations.length
-        ? "None of the automations on this card runs at a fixed time within an hour after the show."
-        : "Do automations turn off the power of your controllers, or turn on the lights of your house? Add them to this card, and they wait too.",
-    );
-    setHidden(refs.longerDo, !moves.length);
-    setText(refs.longerDo, `Add ${minutes} minutes`);
-  }
-
-  /** What was done to the end of the show before. */
-  _moved({ extended = 0, usual, end } = {}) {
-    const time = (at) => this._time(new Date(at * 1000));
-    if (extended < 0) return `This show ends at ${time(end)} instead of ${time(usual)}.`;
-    return `This show runs ${extended} minutes longer already.`;
-  }
-
-  // A show that ends early, and what follows it
-
-  _toggleSooner(open) {
-    const { _refs: refs } = this;
-    if (open) this._toggleLonger(false);
-    setHidden(refs.soonerBox, !open);
-    refs.sooner.setAttribute("aria-expanded", String(open));
-    this._soonerPlan = this._soonerWanted = this._soonerAsked = undefined;
-    refs.soonerAt.value = "";
-    this._showSooner();
-    if (open) this._previewSooner();
-  }
-
-  _askSooner(more = {}) {
-    const automations = this._config.automations.filter((id) => id.startsWith("automation."));
-    return this._hass.callWS({ type: `${PLATFORM}/end_early`, entity_id: this._entity, automations, ...more });
-  }
-
-  /** The chosen time, before or after the end by at most half a day. */
-  _soonerTime() {
-    const { value } = this._refs.soonerAt;
-    const end = this._soonerPlan?.end;
-    if (!value || !end) return undefined;
-    const minutes = (text) => text.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
-    const before = (minutes(this._clock(end)) - minutes(value) + 1440) % 1440;
-    return end - (end % 60) - (before > 720 ? before - 1440 : before) * 60;
-  }
-
-  /** What would happen when. Without a time, this is about how it is now. */
-  async _previewSooner(wanted = undefined) {
-    const { _refs: refs } = this;
-    const asked = (this._soonerAsked = {});
-    const end = wanted === "now" ? Date.now() / 1000 : wanted;
-    let plan;
-    try {
-      plan = await this._askSooner(end ? { end } : {});
-    } catch (error) {
-      plan = { problem: error.code === "unknown_command" ? "Restart Home Assistant to use this." : error.message };
-    }
-    if (asked !== this._soonerAsked) return;
-    if (!end) this._soonerPlan = plan.problem ? undefined : plan;
-    this._soonerWanted = plan.problem ? undefined : wanted;
-    if (!end && !plan.problem) {
-      this._showSooner(plan);
-      // Begin with half an hour, or what is left of it.
-      const first = Math.max(plan.end - 1800, Math.ceil(Date.now() / 3e5 + 1) * 300);
-      if (first < plan.end) {
-        refs.soonerAt.value = this._clock(first);
-        this._previewSooner(first);
-      }
-      return;
-    }
-    if (wanted === "now") refs.soonerAt.value = this._clock(end);
-    this._showSooner(plan);
-  }
-
-  _showSooner(plan = undefined) {
-    const { _refs: refs, _soonerWanted: wanted } = this;
-    const { problem, moves = [], extended } = plan ?? {};
-    refs.soonerAtOnce.setAttribute("aria-pressed", String(wanted === "now"));
-    if (!plan || extended !== undefined) {
-      setHidden(refs.soonerNow, !extended);
-      setText(refs.soonerNow, this._moved(plan));
-      setHidden(refs.soonerUndo, !extended);
-    }
-    setHidden(refs.soonerText, !problem && !wanted);
-    refs.soonerText.classList.toggle("failed", Boolean(problem));
-    const stops = {
-      after_item: "Tonight only. The song that plays at that time still finishes.",
-      after_loop: "Tonight only. The playlist still goes on until its last song.",
-      now: "Tonight only. As in your schedule, it stops right then, even in the middle of a song.",
-    };
-    setText(refs.soonerText, problem || stops[plan?.stops] || "Tonight only:");
-    const shown = wanted ? moves : [];
-    this._showMoves(refs.soonerMoves, shown);
-    setHidden(refs.soonerHint, !shown.length || shown.some(({ automation }) => automation));
-    setText(
-      refs.soonerHint,
-      this._config.automations.length
-        ? "None of the automations on this card runs at a fixed time within an hour after the show."
-        : "Do automations turn off the power of your controllers, or turn on the lights of your house? Add them to this card, and they run early too.",
-    );
-    setHidden(refs.soonerDo, !wanted);
-    const time = wanted && wanted !== "now" ? this._time(new Date(wanted * 1000)) : "";
-    setText(refs.soonerDo, time ? `End at ${time}` : "End now");
-  }
-
-  async _endEarly(wanted) {
-    const { _refs: refs } = this;
-    const controls = [refs.soonerAt, refs.soonerAtOnce, refs.soonerDo, refs.soonerUndo];
-    for (const control of controls) control.disabled = true;
-    this._soonerAsked = undefined;
-    try {
-      if (wanted === null) await this._askLonger(null, { do: true });
-      else await this._askSooner({ end: wanted === "now" ? Date.now() / 1000 : wanted, do: true });
-      this._toggleSooner(false);
-    } catch (error) {
-      this._soonerWanted = undefined;
-      this._showSooner({ problem: error.message });
-    } finally {
-      for (const control of controls) control.disabled = false;
-    }
-  }
-
-  /** What moves, with its usual time and the new one. */
-  _showMoves(list, moves) {
-    setHidden(list, !moves.length);
-    const time = (at) => this._time(new Date(at * 1000));
-    list.replaceChildren(
-      ...moves.map(({ name, from, to }) => {
-        const usual = time(from);
-        const now = to === null ? "Done" : time(to);
-        return el(
-          "li",
-          {},
-          el("span", {}, name),
-          now === usual ? el("span") : el("s", { "aria-label": `from ${usual}` }, usual),
-          el("b", {}, now),
-        );
-      }),
-    );
-  }
-
-  // A show that starts early, and what comes before it
-
-  _toggleEarly(open) {
-    const { _refs: refs } = this;
-    if (open) this._toggleSkip(false);
-    setHidden(refs.earlyBox, !open);
-    refs.early.setAttribute("aria-expanded", String(open));
-    this._earlyPlan = this._earlyWanted = this._earlyAsked = undefined;
-    refs.earlyAt.value = "";
-    this._showEarly();
-    if (open) this._previewEarly();
-  }
-
-  _askEarly(more = {}) {
-    const automations = this._config.automations.filter((id) => id.startsWith("automation."));
-    return this._hass.callWS({ type: `${PLATFORM}/early`, entity_id: this._entity, automations, ...more });
+  get _timed() {
+    return this._config.automations.filter((id) => id.startsWith("automation."));
   }
 
   /** "17:30", where the card shows its times */
@@ -5159,89 +4966,312 @@ class FppCard extends HTMLElement {
     return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }).format(at * 1000);
   }
 
-  /** The chosen time, counted from the usual one, which is on the same day. */
-  _earlyTime() {
-    const { value } = this._refs.earlyAt;
-    const usual = this._earlyPlan?.usual;
-    if (!value || !usual) return undefined;
-    const minutes = (text) => text.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
-    return usual - (usual % 60) - (minutes(this._clock(usual)) - minutes(value)) * 60;
+  _askTimes(more = {}) {
+    return this._hass.callWS({ type: `${PLATFORM}/times`, entity_id: this._entity, automations: this._timed, ...more });
   }
 
-  /** What would happen when. Without a time, this is about what is planned. */
-  async _previewEarly(wanted = undefined) {
+  /** Make the show longer at once. */
+  async _extend() {
+    const { longer } = this._refs;
+    longer.disabled = true;
+    this._timesProblem = undefined;
+    try {
+      await this._hass.callWS({ type: `${PLATFORM}/extend`, entity_id: this._entity, minutes: EXTEND, automations: this._timed });
+      this._askedCheck = undefined;
+    } catch (error) {
+      this._timesProblem = error.message;
+    } finally {
+      longer.disabled = false;
+      this._update();
+    }
+  }
+
+  _toggleTimes(open) {
     const { _refs: refs } = this;
-    const asked = (this._earlyAsked = {});
-    const start = wanted === "now" ? Date.now() / 1000 : wanted;
+    if (open) this._toggleSkip(false);
+    setHidden(refs.timesForm, !open);
+    refs.timesButton.setAttribute("aria-expanded", String(open));
+    this._times = this._wanted = this._timesAsked = this._timesProblem = undefined;
+    refs.timesLasting.checked = false;
+    this._showTimes();
+    if (open) this._previewTimes(true);
+  }
+
+  /** A new time of day. The start stays on its day, and the end is less than half a day away. */
+  _chooseTime(name) {
+    const index = name === "start" ? 0 : 1;
+    const usual = this._times?.usual[index];
+    const { value } = this._refs[`${name}At`];
+    if (!usual || !value) return;
+    const minutes = (text) => text.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
+    let by = minutes(value) - minutes(this._clock(usual));
+    if (index && by < -720) by += 1440;
+    else if (index && by > 720) by -= 1440;
+    this._wanted[index] = usual - (usual % 60) + by * 60;
+    this._previewTimes();
+  }
+
+  _chooseMinutes(name) {
+    const index = name === "start" ? 0 : 1;
+    const { value } = this._refs[`${name}By`];
+    if (!this._times || value === "") return;
+    this._wanted[index] = this._times.usual[index] + Math.round(Number(value)) * 60;
+    this._previewTimes();
+  }
+
+  /** To the next multiple of the step, so that odd numbers become even ones. */
+  _stepTime(name, step) {
+    if (!this._times) return;
+    const index = name === "start" ? 0 : 1;
+    const usual = this._times.usual[index];
+    const by = Math.round((this._wanted[index] - usual) / 60);
+    const size = Math.abs(step);
+    this._wanted[index] = usual + (step > 0 ? Math.floor(by / size) + 1 : Math.ceil(by / size) - 1) * size * 60;
+    this._previewTimes();
+  }
+
+  /** What would happen when. At first, this is about how it is now. */
+  async _previewTimes(first = false) {
+    const asked = (this._timesAsked = {});
+    if (!first) {
+      this._showFields();
+      // Someone may tap several times.
+      await new Promise((done) => setTimeout(done, 250));
+      if (asked !== this._timesAsked) return;
+    }
+    const lasting = this._refs.timesLasting.checked;
+    const wanted = first ? {} : this._wantedTimes();
     let plan;
     try {
-      plan = await this._askEarly(start ? { start } : {});
+      plan = await this._askTimes({ ...wanted, lasting });
+      if (lasting && !plan.problem) await this._loadAutomations(plan);
     } catch (error) {
       plan = { problem: error.code === "unknown_command" ? "Restart Home Assistant to use this." : error.message };
     }
-    if (asked !== this._earlyAsked) return;
-    if (!plan.problem) this._earlyPlan = plan;
-    this._earlyWanted = plan.problem ? undefined : wanted;
-    if (!start && plan.usual) {
-      if (!plan.start) {
-        // Begin with half an hour, or what is left of it.
-        const first = Math.max(plan.usual - 1800, Math.ceil(Date.now() / 3e5 + 1) * 300);
-        if (first < plan.usual) {
-          refs.earlyAt.value = this._clock(first);
-          this._previewEarly(first);
-          return;
-        }
-      } else refs.earlyAt.value = this._clock(plan.start);
-    }
-    if (wanted === "now") refs.earlyAt.value = this._clock(start);
-    this._showEarly(plan);
+    if (asked !== this._timesAsked) return;
+    if (first && !plan.problem) this._wanted = [...plan.current];
+    if (plan.problem) this._times = this._times && { ...this._times, problem: plan.problem, steps: [] };
+    else this._times = plan;
+    this._showTimes(plan.problem);
   }
 
-  _showEarly(plan = undefined) {
-    const { _refs: refs, _earlyWanted: wanted } = this;
+  _wantedTimes() {
+    const [start, end] = this._wanted;
+    return this._times.playing ? { end } : { start, end };
+  }
+
+  /** The two times, each as a time of day and as minutes from the usual one. */
+  _showFields() {
+    const { _refs: refs, _times: plan, _wanted: wanted } = this;
+    ["start", "end"].forEach((name, index) => {
+      const fixed = !plan || (index === 0 && plan.playing);
+      for (const part of ["At", "By", "Less", "More"]) refs[name + part].disabled = fixed;
+      const at = wanted?.[index];
+      const usual = plan?.usual[index];
+      refs[`${name}At`].value = at ? this._clock(at) : "";
+      const by = at ? Math.round((at - usual) / 60) : 0;
+      refs[`${name}By`].value = String(by);
+      const text = () => (index === 0 && plan.playing ? "It plays already" : `minutes, usually ${this._time(new Date(usual * 1000))}`);
+      setText(refs[`${name}Usual`], plan ? text() : "");
+    });
+  }
+
+  _showTimes(problem = "") {
+    const { _refs: refs, _times: plan, _wanted: wanted } = this;
+    this._showFields();
     const time = (at) => this._time(new Date(at * 1000));
-    const { problem, moves = [], off, late, start, end } = plan ?? {};
-    refs.earlyNow.setAttribute("aria-pressed", String(wanted === "now"));
-    const wait =
-      off && late
-        ? `The controllers are off, and need a few minutes to start. The show can begin at about ${time(moves.at(-1).to)}. `
-        : "";
-    setHidden(refs.earlyText, !plan);
-    refs.earlyText.classList.toggle("failed", Boolean(problem));
-    setText(refs.earlyText, problem || (end ? `${wait}Today only. The show still ends at ${time(end)}.` : ""));
-    const shown = wanted || start ? moves : [];
-    this._showMoves(refs.earlyMoves, shown);
-    const none = shown.length && !shown.some(({ automation }) => automation);
-    setHidden(refs.earlyHint, !none);
+    const lasting = refs.timesLasting.checked;
+    setHidden(refs.timesLastingBox, !plan || this._hass?.user?.is_admin === false);
+    const moved = (one, other) => Math.abs(one - other) > 2;
+    const changed = Boolean(plan) && wanted.some((at, index) => moved(at, plan.current[index]) || (lasting && moved(at, plan.usual[index])));
+
+    let text = problem;
+    if (!text && plan?.ready && changed)
+      text = `The controllers are off, and need a few minutes to start. The show can begin at about ${time(plan.ready)}.`;
+    else if (!text && plan?.playing && changed && wanted[1] < plan.current[1])
+      text = {
+        after_item: "The song that plays at the new end still finishes.",
+        after_loop: "The playlist still goes on until its last song.",
+        now: "As in your schedule, it stops right then, even in the middle of a song.",
+      }[plan.stops] ?? "";
+    setHidden(refs.timesText, !text);
+    refs.timesText.classList.toggle("failed", Boolean(problem));
+    setText(refs.timesText, text);
+
+    // Everything in the order of a usual evening
+    const steps = plan?.steps ?? [];
+    const rows = steps.length || (plan && !problem)
+      ? [
+          ...steps,
+          { name: "The show starts", from: plan.usual[0], to: wanted[0], show: true, done: plan.playing },
+          { name: "The show ends", from: plan.usual[1], to: wanted[1], show: true },
+        ].sort((one, other) => one.from - other.from)
+      : [];
+    this._showMoves(refs.timesList, rows.map((row) => this._row(row, lasting)));
+
+    const own = rows.some(({ automation }) => automation);
+    const failed = this._byHand(plan, lasting);
+    let hint = "";
+    if (failed.length) hint = `Change the time of ${new Intl.ListFormat("en").format(failed)} yourself: not made in the automation editor, or its time is in a blueprint.`;
+    else if (rows.length && !own)
+      hint = this._timed.length
+        ? "None of the automations on this card runs at a fixed time around this show."
+        : "Do automations turn on the power of your controllers, or turn off the lights of your house? Add them to this card, and they move with the show.";
+    setHidden(refs.timesHint, !hint);
+    setText(refs.timesHint, hint);
+
+    const day = plan ? this._day(new Date(plan.usual[0] * 1000)) : "";
+    setHidden(refs.timesNote, !changed || Boolean(problem));
     setText(
-      refs.earlyHint,
-      off
-        ? "The controllers are off, and no automation on this card turns them on before the show. Turn them on yourself, or add the automation to this card."
-        : this._config.automations.length
-          ? "None of the automations on this card runs at a fixed time between now and the show."
-          : "Do automations turn on the power of your controllers, or turn off the lights of your house? Add them to this card, and they run early too.",
+      refs.timesNote,
+      lasting
+        ? `For every show of ${plan?.show} at this time, from now on. This changes your automations and the schedule of FPP${plan?.off ? ", which gets it once the player is on" : ""}.`
+        : `Only for the show of ${day}. After that, everything is as usual.`,
     );
-    setHidden(refs.earlyDo, !wanted);
-    setText(refs.earlyDo, wanted === "now" ? "Start now" : wanted ? `Start at ${time(wanted)}` : "");
-    if (start !== undefined || !plan) setHidden(refs.earlyUndo, !start);
+    setHidden(refs.timesDo, !changed || Boolean(problem));
+    setText(refs.timesDo, lasting ? "Change it for good" : "Change the times");
+    setHidden(refs.timesUndo, !plan || !plan.current.some((at, index) => moved(at, plan.usual[index]) && !(index === 0 && plan.playing)));
   }
 
-  async _startEarly(wanted) {
+  /** One line: what, its usual time, and the new one. */
+  _row({ name, from, to, done, show, automation, clocks }, lasting) {
+    if (lasting && !show && clocks) {
+      const fixed = automation && !this._edits?.has(automation);
+      const seconds = (text) => text.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
+      const by = seconds(clocks[1]) - seconds(clocks[0]);
+      return { name, automation, from, to: fixed ? from : from + by };
+    }
+    return { name, automation, from, to: done && !show ? null : to, bold: show };
+  }
+
+  /** The names of automations that only people can change for good. */
+  _byHand(plan, lasting) {
+    if (!lasting || !plan) return [];
+    const moving = plan.steps.filter(({ automation, clocks }) => automation && clocks && clocks[0] !== clocks[1]);
+    return [...new Set(moving.filter((step) => !this._edits?.has(step.automation)).map(({ name }) => name))];
+  }
+
+  /** Read the automations, and find out how to change their times for good. */
+  async _loadAutomations(plan) {
+    const edits = new Map();
+    const steps = plan.steps.filter(({ automation, clocks }) => automation && clocks && clocks[0] !== clocks[1]);
+    for (const entity_id of new Set(steps.map(({ automation }) => automation))) {
+      const id = this._hass.states[entity_id]?.attributes.id;
+      if (!id) continue;
+      let before;
+      try {
+        before = await this._hass.callApi("GET", `config/automation/config/${id}`);
+      } catch {
+        continue; // It is in a file of its own.
+      }
+      const after = structuredClone(before);
+      const helpers = [];
+      const found = steps
+        .filter(({ automation }) => automation === entity_id)
+        .every(({ trigger, clocks }) => this._editTime(after, trigger, clocks, helpers));
+      if (found) edits.set(entity_id, { id, before, after, helpers });
+    }
+    this._edits = edits;
+  }
+
+  /** Change one time of an automation. Return whether it was there. */
+  _editTime(config, index, [from, to], helpers) {
+    const triggers = config.triggers ?? config.trigger;
+    const trigger = (Array.isArray(triggers) ? triggers : [triggers])[index];
+    if (!trigger?.at) return false;
+    const full = (text) => {
+      const [hours, minutes, seconds = "00"] = String(text).split(":");
+      return minutes === undefined ? "" : [hours, minutes, seconds].map((part) => part.padStart(2, "0")).join(":");
+    };
+    const change = (at) => {
+      if (typeof at !== "string") return at;
+      if (at.startsWith("input_datetime.") && full(this._hass.states[at]?.state ?? "") === from) {
+        if (!helpers.some((helper) => helper.entity_id === at)) helpers.push({ entity_id: at, from, to });
+        found = true;
+        return at;
+      }
+      if (full(at) !== from) return at;
+      found = true;
+      return to;
+    };
+    let found = false;
+    trigger.at = Array.isArray(trigger.at) ? trigger.at.map(change) : change(trigger.at);
+    return found;
+  }
+
+  async _changeTimes(wanted = this._wantedTimes(), lasting = this._refs.timesLasting.checked) {
     const { _refs: refs } = this;
-    const controls = [refs.earlyAt, refs.earlyNow, refs.earlyDo, refs.earlyUndo];
+    const controls = [...refs.timesForm.querySelectorAll("button, input")].filter((node) => !node.disabled);
     for (const control of controls) control.disabled = true;
-    this._earlyAsked = undefined;
+    this._timesAsked = undefined;
+    this._timesBusy = true;
+    const done = [];
     try {
-      await this._askEarly({ start: wanted === "now" ? Date.now() / 1000 : wanted, do: true });
-      this._toggleEarly(false);
+      const more = {};
+      if (lasting) {
+        const now = Date.now() / 1000;
+        for (const edit of this._edits.values()) {
+          await this._saveAutomation(edit, "after");
+          done.push(edit);
+        }
+        // Those whose new time is over have to run now, or not at all today.
+        more.catch_up = this._times.steps
+          .filter(({ automation, from, to, done: over }) => this._edits.has(automation) && !over && from > now && to <= now)
+          .map(({ automation }) => automation);
+        more.lasting = true;
+      }
+      await this._askTimes({ ...wanted, ...more, do: true });
+      this._timesBusy = false;
+      this._toggleTimes(false);
       this._askedCheck = undefined;
       this._update();
     } catch (error) {
-      this._earlyWanted = undefined;
-      this._showEarly({ problem: error.message });
+      // All or nothing
+      for (const edit of done.reverse()) await this._saveAutomation(edit, "before").catch(() => undefined);
+      this._showTimes(error.message ?? error.body?.message ?? "Could not change this");
     } finally {
+      this._timesBusy = false;
       for (const control of controls) control.disabled = false;
+      this._showFields();
     }
+  }
+
+  async _saveAutomation(edit, which) {
+    const back = which === "before";
+    await this._hass.callApi("POST", `config/automation/config/${edit.id}`, edit[which]);
+    for (const { entity_id, from, to } of edit.helpers)
+      await this._hass.callService("input_datetime", "set_datetime", { time: back ? from : to }, { entity_id });
+  }
+
+  _usualTimes() {
+    const [start, end] = this._times.usual;
+    return this._changeTimes(this._times.playing ? { end } : { start, end }, false);
+  }
+
+  /** Whether Home Assistant or FPP does something by itself. */
+  _who(automation) {
+    const name = automation ? "Home Assistant" : "The schedule of FPP";
+    return el("small", { title: name, "aria-label": `${name}:` }, automation ? "HA" : "FPP");
+  }
+
+  /** What happens, with its usual time and the new one. */
+  _showMoves(list, moves) {
+    setHidden(list, !moves.length);
+    const time = (at) => this._time(new Date(at * 1000));
+    list.replaceChildren(
+      ...moves.map(({ name, automation, from, to, bold }) => {
+        const usual = time(from);
+        const now = to === null ? "Done" : time(to);
+        return el(
+          "li",
+          { className: `${bold ? "show" : ""} ${now === usual || to === null ? "same" : ""}` },
+          this._who(automation),
+          el("span", {}, name),
+          now === usual ? el("span") : el("s", { "aria-label": `from ${usual}` }, usual),
+          el("b", {}, now),
+        );
+      }),
+    );
   }
 
   // A show that does not play, and what belongs to it
@@ -5253,7 +5283,7 @@ class FppCard extends HTMLElement {
 
   async _toggleSkip(open) {
     const { _refs: refs } = this;
-    if (open) this._toggleEarly(false);
+    if (open) this._toggleTimes(false);
     setHidden(refs.skipBox, !open);
     refs.skip.setAttribute("aria-expanded", String(open));
     this._skipPlan = undefined;
@@ -5280,7 +5310,7 @@ class FppCard extends HTMLElement {
     setText(refs.skipText, problem || (plan ? `${show}, ${when}, does not play, and this does not happen:` : ""));
     setHidden(refs.skipMoves, !items.length);
     refs.skipMoves.replaceChildren(
-      ...items.map(({ name, at }) => el("li", {}, el("span", {}, name), el("s", {}, time(at)))),
+      ...items.map(({ name, at, automation }) => el("li", {}, this._who(automation), el("span", {}, name), el("s", {}, time(at)))),
     );
     let hint = "";
     if (begun) hint = "Some of what comes before the show has happened already. So everything after it still happens, such as turning the power off.";
@@ -5309,21 +5339,6 @@ class FppCard extends HTMLElement {
       this._showSkip({ problem: error.message });
     } finally {
       skipDo.disabled = false;
-    }
-  }
-
-  async _extend(minutes) {
-    const { _refs: refs } = this;
-    const buttons = [...refs.amounts, refs.longerDo, refs.longerUndo];
-    for (const button of buttons) button.disabled = true;
-    this._longerAsked = undefined;
-    try {
-      await this._askLonger(minutes, { do: true });
-      this._toggleLonger(false);
-    } catch (error) {
-      this._showLonger(0, { problem: error.message });
-    } finally {
-      for (const button of buttons) button.disabled = false;
     }
   }
 
@@ -5396,7 +5411,7 @@ class FppCardEditor extends HTMLElement {
           "The outlets of your controllers, and other things such as lights that should be off during the show. " +
           "Choose on the card itself which outlet powers which controller",
         automations:
-          "To turn them on and off, and see when they last ran. Those that run within an hour after the show move with its end when you extend it or end it early, those before it run early when you start it early, and all of them stay off when you skip it",
+          "To turn them on and off, and see when they last ran. Those that run around a show move with it when you change its start or its end, and stay off when you skip it",
         weather: "Shows the weather now and during the show",
       };
       this._form = el("ha-form");

@@ -10,9 +10,9 @@ from homeassistant.core import HomeAssistant
 from custom_components.fpp.const import DOMAIN
 
 from .conftest import add
+from .evening import CARD, Day, at, day
 from .fake_fpp import FakeFpp
 from .harness import async_fire_time_changed
-from .test_early import CARD, Day, at, day
 
 __all__ = ["day"]  # a fixture
 
@@ -59,9 +59,9 @@ async def test_next_show(day: Day, hass_ws_client) -> None:
     attributes = (await ask("show_check"))["result"]["attributes"]
     assert attributes["skipped"][0]["name"] == "Christmas"
     assert (await ask("skip", skip=False))["success"]
-    assert (await ask("early", start=at("16:30"), do=True, automations=CARD))["success"]
+    assert (await ask("times", start=at("16:30"), do=True, automations=CARD))["success"]
     attributes = (await ask("show_check"))["result"]["attributes"]
-    assert attributes["usual_start"] == before.attributes["next_start"]
+    assert attributes["times"][0]["usual_start"] == before.attributes["next_start"]
 
 
 async def test_there_soon_after_power(

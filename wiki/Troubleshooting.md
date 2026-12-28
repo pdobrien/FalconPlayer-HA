@@ -39,7 +39,7 @@
 
 **The brightness does not follow the daylight.** Open **Brightness** on the card, which tells why under **Brightness by daylight**. When someone chose a brightness, it stays until the show is over. That someone can also be an automation, or a command in a playlist. Without a show, nothing changes. If the block is not there, the `fpp-brightness` plugin is missing on the player, or your card has its own list of blocks. Add it in the settings of the card.
 
-**I cannot extend the show, or not again.** The card tells why. See the [limits](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show#limits).
+**I cannot change the start or the end of a show.** The card tells why. See the [limits](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show#limits).
 
 **A moving head moves when the brightness changes.** The `fpp-brightness` plugin changes every channel. [Exclude its channels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#what-you-need).
 

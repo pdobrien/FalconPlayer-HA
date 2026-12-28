@@ -63,10 +63,8 @@ The second card, **Falcon Player ports**, shows what is plugged in where. Test o
 | [Check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show) | Know that everything is ready while there is still time to fix it |
 | <a name="messages-on-your-phone"></a>[Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone) | What you can hear about, and blueprints to change it |
 | [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts) | Rain, snow and wind a day ahead, and which forecasts to use |
-| [Start a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-a-show-early) | Another time for today, with everything that comes before the show |
-| <a name="a-longer-show"></a>[Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show) | Add time tonight, with everything that follows the show |
+| <a name="a-longer-show"></a>[Start and end of a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show) | Another start or end, for one evening or for good, with everything around the show |
 | [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show) | One evening without a show, and without what comes before and after it |
-| [End a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/End-a-show-early) | For rain or a quiet evening, also with everything that follows |
 | <a name="brightness-of-all-controllers"></a>[Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness) | Link the brightness and volume of your controllers, and dim the lights when it gets dark |
 | [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs) | What happened during the show |
 | [Remote Falcon and other plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins) | Requests, PulseMesh and Tailscale |

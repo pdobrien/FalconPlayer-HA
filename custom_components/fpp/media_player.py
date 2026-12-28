@@ -44,11 +44,11 @@ from .const import (
 )
 from .coordinator import FppConfigEntry, FppStatusCoordinator
 from .entity import FppEntity, is_remote
-from .extend import DATA_EXTENSIONS
 from .levels import DATA_VOLUMES
 from .plugins import name_song
 from .skip import DATA_SKIPS
 from .testing import DEFAULT_PATTERN, DEFAULT_SPEED
+from .times import DATA_TIMES
 
 PARALLEL_UPDATES = 0
 
@@ -438,7 +438,7 @@ class FppMediaPlayer(FppEntity[FppStatusCoordinator], MediaPlayerEntity):
 
     async def async_extend_show(self, minutes: int) -> None:
         """Let the running show go on for longer, tonight only."""
-        await self.hass.data[DATA_EXTENSIONS].async_extend(
+        await self.hass.data[DATA_TIMES].async_extend(
             self.coordinator.config_entry, minutes
         )
 
@@ -448,8 +448,8 @@ class FppMediaPlayer(FppEntity[FppStatusCoordinator], MediaPlayerEntity):
         at = datetime.combine(now, time, now.tzinfo) if time else now
         if now - at > timedelta(hours=12):
             at += timedelta(days=1)  # after midnight
-        await self.hass.data[DATA_EXTENSIONS].async_extend(
-            self.coordinator.config_entry, None, sooner=at.timestamp()
+        await self.hass.data[DATA_TIMES].async_end_early(
+            self.coordinator.config_entry, at.timestamp()
         )
 
     async def async_skip_next_show(self, skip: bool, automations: list[str]) -> None:

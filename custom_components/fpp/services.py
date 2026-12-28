@@ -12,8 +12,8 @@ from homeassistant.helpers import config_validation as cv, service
 import voluptuous as vol
 
 from .const import DOMAIN
-from .extend import MAX_MINUTES
 from .testing import DEFAULT_PATTERN, DEFAULT_SPEED, MAX_SPEED, MIN_SPEED, PATTERNS
+from .times import MAX_MINUTES
 
 ARGUMENT = vol.Any(str, bool, int, float, None)
 

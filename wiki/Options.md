@@ -38,7 +38,7 @@ You can also change these on the [dashboard card](https://github.com/pdobrien/Fa
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| Other automations that move with it | none | The automations on the card that run within an hour after the show move by themselves when you [extend it](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show) or [end it early](https://github.com/pdobrien/FalconPlayer-HA/wiki/End-a-show-early). Choose others here, up to two hours after the show. They need a trigger with a fixed time |
+| Other automations that move with it | none | The automations on the card that run around the show move by themselves when you [change its times](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show). Choose others here, up to two hours after the show. They need a trigger with a fixed time |
 
 ## Weather alerts
 

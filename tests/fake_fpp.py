@@ -419,6 +419,8 @@ class FakeFpp:
                 for name, at in (self.entries if self.loaded is None else self.loaded)
                 if at > now
             ]
+            if (listed := self.listed()) is not None:
+                items = listed
             other = {"command": "All Lights Off", "args": [], "startTime": 1}
             return web.json_response(
                 {
@@ -581,6 +583,10 @@ class FakeFpp:
             if not self.stuck:
                 self.load_schedule()
         return "Schedule Updated"
+
+    def listed(self) -> list[dict[str, Any]] | None:
+        """Return the schedule, for one that has more to tell."""
+        return None
 
     def load_schedule(self) -> None:
         """Forget what is over by its usual time, and move the rest."""

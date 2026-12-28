@@ -67,9 +67,7 @@ from .const import (
 )
 from .coordinator import FppConfigEntry
 from .daylight import DATA_DAYLIGHT
-from .early import DATA_EARLY
 from .entity import device_id
-from .extend import DATA_EXTENSIONS, MAX_MINUTES
 from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
 from .levels import DATA_LEVELS, DATA_VOLUMES
 from .outlook import DATA_OUTLOOKS
@@ -79,6 +77,7 @@ from .power import ALWAYS, POWER_DOMAINS, async_receivers, outlet_of
 from .shutdown import DATA_SHUTDOWNS, controllers_on
 from .skip import DATA_SKIPS
 from .testing import PATTERNS
+from .times import DATA_TIMES, MAX_MINUTES
 from .wiring import DATA_WIRING
 
 # Lists of other commands or conditions. FPP's own page is the place for those.
@@ -105,9 +104,8 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_logs)
     websocket_api.async_register_command(hass, ws_ports)
     websocket_api.async_register_command(hass, ws_ignore_warning)
-    websocket_api.async_register_command(hass, ws_early)
+    websocket_api.async_register_command(hass, ws_times)
     websocket_api.async_register_command(hass, ws_extend)
-    websocket_api.async_register_command(hass, ws_end_early)
     websocket_api.async_register_command(hass, ws_skip)
     websocket_api.async_register_command(hass, ws_show_check)
     websocket_api.async_register_command(hass, ws_check_options)
@@ -470,112 +468,68 @@ def ws_ignore_warning(
 
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): "fpp/extend",
+        vol.Required("type"): "fpp/times",
         vol.Required("entity_id"): cv.entity_id,
-        # None is for back to the usual time.
-        vol.Required("minutes"): vol.Any(
-            None, vol.All(int, vol.Range(min=0, max=MAX_MINUTES))
-        ),
-        # Those on the card, which have to wait if they run soon after the show.
+        # One that is left out stays as it is now.
+        vol.Optional("start"): vol.All(vol.Coerce(float), vol.Range(0)),
+        vol.Optional("end"): vol.All(vol.Coerce(float), vol.Range(0)),
+        # Those on the card, which move if they run around the show.
         vol.Optional("automations", default=[]): [cv.entity_domain("automation")],
+        # For all shows from now on. The card changes the automations itself, and
+        # tells which of them have to run now.
+        vol.Optional("lasting", default=False): bool,
+        vol.Optional("catch_up", default=[]): [cv.entity_domain("automation")],
         # Without it, this only tells what would happen.
         vol.Optional("do", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_times(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Change when the running or the next show starts and ends.
+
+    This also works while the controllers are off.
+    """
+    if not (entry := _async_get_entry(hass, connection, msg, loaded=False)):
+        return
+    if msg["lasting"] and not connection.user.is_admin:
+        raise Unauthorized
+    for entity_id in (*msg["automations"], *msg["catch_up"]):
+        if not connection.user.permissions.check_entity(entity_id, POLICY_CONTROL):
+            raise Unauthorized(entity_id=entity_id)
+    times = hass.data[DATA_TIMES]
+    wanted = msg.get("start"), msg.get("end"), msg["automations"]
+    if msg["do"]:
+        await times.async_change(
+            entry, *wanted, lasting=msg["lasting"], catch_up=msg["catch_up"]
+        )
+        connection.send_result(msg["id"])
+    else:
+        plan = await times.async_preview(entry, *wanted, msg["lasting"])
+        connection.send_result(msg["id"], plan)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/extend",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("minutes"): vol.All(int, vol.Range(min=1, max=MAX_MINUTES)),
+        vol.Optional("automations", default=[]): [cv.entity_domain("automation")],
     }
 )
 @websocket_api.async_response
 async def ws_extend(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Make the running show longer, with everything that follows it."""
-    if not (entry := _async_get_entry(hass, connection, msg)):
-        return
-    automations = msg["automations"]
-    for entity_id in automations:
-        if not connection.user.permissions.check_entity(entity_id, POLICY_CONTROL):
-            raise Unauthorized(entity_id=entity_id)
-    extensions = hass.data[DATA_EXTENSIONS]
-    if msg["do"]:
-        await extensions.async_extend(entry, msg["minutes"], automations)
-        connection.send_result(msg["id"])
-    else:
-        connection.send_result(
-            msg["id"],
-            await extensions.async_preview(entry, msg["minutes"], automations),
-        )
-
-
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): "fpp/end_early",
-        vol.Required("entity_id"): cv.entity_id,
-        # Without it, this tells when the show ends now.
-        vol.Optional("end"): vol.All(vol.Coerce(float), vol.Range(0)),
-        # Those on the card, which run early if they run soon after the show.
-        vol.Optional("automations", default=[]): [cv.entity_domain("automation")],
-        # Without it, this only tells what would happen.
-        vol.Optional("do", default=False): bool,
-    }
-)
-@websocket_api.async_response
-async def ws_end_early(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Let the running show end sooner, with everything that follows it.
-
-    To take it back, extend it by no minutes.
-    """
-    if not (entry := _async_get_entry(hass, connection, msg)):
-        return
-    automations = msg["automations"]
-    for entity_id in automations:
-        if not connection.user.permissions.check_entity(entity_id, POLICY_CONTROL):
-            raise Unauthorized(entity_id=entity_id)
-    extensions = hass.data[DATA_EXTENSIONS]
-    end = msg.get("end")
-    if msg["do"] and end is not None:
-        await extensions.async_extend(entry, None, automations, end)
-        connection.send_result(msg["id"])
-    else:
-        plan = await extensions.async_preview(entry, 0, automations, end)
-        connection.send_result(msg["id"], plan)
-
-
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): "fpp/early",
-        vol.Required("entity_id"): cv.entity_id,
-        # None is for the usual time. Left out, this tells what is planned.
-        vol.Optional("start"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(0))),
-        # Those on the card, which run early if they run before the show.
-        vol.Optional("automations", default=[]): [cv.entity_domain("automation")],
-        # Without it, this only tells what would happen.
-        vol.Optional("do", default=False): bool,
-    }
-)
-@websocket_api.async_response
-async def ws_early(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Start the next show early, with everything that comes before it.
-
-    This also works while the controllers are off.
-    """
+    """Let the running or the next show end later than now planned."""
     if not (entry := _async_get_entry(hass, connection, msg, loaded=False)):
         return
-    automations = msg["automations"]
-    for entity_id in automations:
+    for entity_id in msg["automations"]:
         if not connection.user.permissions.check_entity(entity_id, POLICY_CONTROL):
             raise Unauthorized(entity_id=entity_id)
-    early = hass.data[DATA_EARLY]
-    start = msg.get("start")
-    if not msg["do"]:
-        plan = await early.async_preview(entry, start, automations)
-        connection.send_result(msg["id"], plan)
-        return
-    if start is None:
-        await early.async_cancel(entry)
-    else:
-        await early.async_start_early(entry, start, automations)
+    times = hass.data[DATA_TIMES]
+    await times.async_extend(entry, msg["minutes"], msg["automations"])
     connection.send_result(msg["id"])
 
 

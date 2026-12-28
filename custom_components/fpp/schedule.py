@@ -1,21 +1,29 @@
-"""Leaves days out of FPP's schedule, and puts them back.
+"""Leaves days out of FPP's schedule or changes their times, and puts them back.
 
 FPP has no command to skip something while nothing plays. But each entry of its
 schedule has a first day, and FPP follows a changed one at once. So an entry
 that has to skip today gets tomorrow as its first day. That way, the schedule
 goes on as usual afterwards even if nobody can put the old day back.
+
+For another time, there is also an entry for just that day. It takes the place
+of the usual one, which goes to the end, because the order of the entries tells
+FPP which show is more important.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
-from datetime import date, timedelta
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 from typing import Any
 
 START, ENABLED = "startDate", "enabled"
 # What tells entries apart when someone changed the rest of them
 SAME = ("playlist", "command", "args", "day", "startTime")
+
+# How FPP says that something is for all days of the week
+EVERY_DAY = 7
+DAY = 24 * 60 * 60
 
 Entry = dict[str, Any]
 
@@ -26,6 +34,8 @@ class Patch:
 
     entry: Entry  # as it was
     after: dict[str, Any]
+    # Entries for one day each, the first of them in the place of the usual one
+    once: list[Entry] = field(default_factory=list)
 
     def undo(self, entry: Entry) -> Entry:
         """Put back what was changed, and leave the rest."""
@@ -39,21 +49,96 @@ class Patch:
         return all(entry.get(key) == value for key, value in self.after.items())
 
 
+def make_changes(entries: Iterable[Entry], patches: Iterable[Patch]) -> list[Entry]:
+    """Return a schedule with changes."""
+    found, moved = list(entries), []
+    for patch in patches:
+        index = found.index(patch.entry)
+        changed = patch.entry | patch.after
+        if patch.once:
+            found[index] = patch.once[0]
+            moved += [*patch.once[1:], changed]
+        else:
+            found[index] = changed
+    return found + moved
+
+
 def put_back(entries: Iterable[Entry], patches: Iterable[Patch]) -> list[Entry]:
     """Return a schedule without the changes, but with what people changed."""
-    found = list(entries)
-    left = [patch for patch in patches if patch.entry | patch.after not in found]
-    for patch in patches:
-        if (changed := patch.entry | patch.after) in found:
-            found[found.index(changed)] = patch.entry
+    found: list[Entry | None] = list(entries)
+    left = []
+    # First those with an entry for one day, which tells where the usual one was
+    for patch in sorted(patches, key=lambda patch: not _has(found, patch.once)):
+        changed = patch.entry | patch.after
+        spots = [found.index(entry) for entry in patch.once if entry in found]
+        if changed not in found or (patch.once and not spots):
+            left.append(patch)
+            continue
+        # The usual one is behind those for one day.
+        index = len(found) - 1 - found[::-1].index(changed)
+        _restore(found, index, spots, patch.entry)
     # Someone edited these in the meantime.
     for patch in left:
+        spots = [found.index(entry) for entry in patch.once if entry in found]
         for index, entry in enumerate(found):
-            if patch.is_on(entry) and all(
-                entry.get(key) == patch.entry.get(key) for key in SAME
+            if (
+                entry is not None
+                and index not in spots
+                and patch.is_on(entry)
+                and all(entry.get(key) == patch.entry.get(key) for key in SAME)
             ):
-                found[index] = patch.undo(entry)
+                _restore(found, index, spots, patch.undo(entry))
                 break
+        else:
+            for spot in spots:
+                found[spot] = None
+    return [entry for entry in found if entry is not None]
+
+
+def _has(found: list[Entry | None], once: list[Entry]) -> bool:
+    return any(entry in found for entry in once)
+
+
+def _restore(
+    found: list[Entry | None], index: int, spots: list[int], usual: Entry
+) -> None:
+    """Put an entry back to where it was."""
+    for old in (index, *spots):
+        found[old] = None
+    found[spots[0] if spots else index] = usual
+
+
+def on_day(entry: Entry, start: datetime, end: datetime | None = None) -> Entry:
+    """Return an entry that does the same on one day, at another time."""
+    day, end = start.date().isoformat(), end or start
+    return entry | {
+        ENABLED: 1,
+        "day": EVERY_DAY,
+        START: day,
+        "endDate": day,
+        "startTime": f"{start:%H:%M:%S}",
+        "startTimeOffset": 0,
+        # On the next day if it is before the start
+        "endTime": f"{end:%H:%M:%S}",
+        "endTimeOffset": 0,
+    }
+
+
+def shift(entry: Entry, start: int, end: int) -> Entry:
+    """Return an entry with other times on all days, by a number of seconds."""
+    found = dict(entry)
+    for key, seconds in (("startTime", start), ("endTime", end)):
+        text = str(entry.get(key) or "")
+        if not seconds or not text:
+            continue
+        if ":" in text:
+            hours, minutes, rest = (int(part) for part in (text + ":0").split(":")[:3])
+            time = (hours * 3600 + minutes * 60 + rest + seconds) % DAY
+            found[key] = f"{time // 3600:02}:{time // 60 % 60:02}:{time % 60:02}"
+        else:
+            # At sunset, for example, and so many minutes later
+            offset = f"{key}Offset"
+            found[offset] = int(entry.get(offset) or 0) + round(seconds / 60)
     return found
 
 

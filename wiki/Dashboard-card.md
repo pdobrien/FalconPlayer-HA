@@ -19,21 +19,12 @@ It has the song, the string of lights that shows how far it is, and everything t
 
 ## Show timing
 
-**Next show** opens to the shows of the next seven days. While the block is closed, the next one is next to the title, or during a show when that one ends.
+- **Extend by 30 minutes** lets the show that plays, or the one of today, end half an hour later, with everything that follows it. Tap it again for another half hour.
+- **Skip next show** leaves out the next show, and everything that belongs to it. See [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show).
+- **Next show** tells when that is. Open it for the shows of the next seven days.
+- **Start and end** shows both times. Open it to change them, for one evening or for good. The automations and the entries of FPP's schedule around the show move too, and you see all of them with their new times first. See [Start and end of a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show).
 
-The buttons change when a show of FPP's schedule plays, for that one time only. You always see what moves with it before you confirm.
-
-While nothing plays, also when the controllers are off, and even when Home Assistant restarted since:
-
-- **Start early** starts the show of today at a time that you choose, with everything that comes before it. See [Start a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-a-show-early).
-- **Skip next show** leaves it out, with everything that belongs to it. Until it would have ended, **Play after all** takes that back. See [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show).
-
-During a show:
-
-- **End early** lets it end sooner, and moves everything that follows it. See [End a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/End-a-show-early).
-- **Extend** makes it longer, and what follows it waits. See [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show).
-
-The automations that move, or are left out, are those under [Automations](#automations). While something plays that FPP's schedule did not start, there is nothing to change here.
+This also works while the controllers are off. The automations that move, or are left out, are those under [Automations](#automations). While something plays that FPP's schedule did not start, there is nothing to change here.
 
 ## Volume
 
@@ -108,7 +99,7 @@ If FPP sends your show to a WLED controller, keep its **Live override** in Home 
 
 The ones you choose. Turn them on or off, and see when they last ran. **Run now** also works while one is disabled, and skips its conditions. During a show it asks again. Turning one off does not stop it when it is already running.
 
-Those that run at a fixed time within an hour after the show move with its end when you [extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show#which-automations-move) or [end it early](https://github.com/pdobrien/FalconPlayer-HA/wiki/End-a-show-early). So only choose automations that belong to your show.
+Those that run at a fixed time around the show move with it when you [change its start or end](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show#which-automations-move). So only choose automations that belong to your show.
 
 ## Cameras
 

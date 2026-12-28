@@ -23,7 +23,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 import voluptuous as vol
 
-from .api import FppScheduled
+from .api import FppScheduled, FppShow
 from .const import CMD_START, DOMAIN, LOGGER
 
 SUN_EVENT_NAMES = ("sunrise", "sunset")
@@ -35,10 +35,21 @@ WAITING = "waiting"
 HELD = "held"
 FREE = "free"
 
-# The shows that start at another time today: which controller, when the
-# schedule starts it, and when it starts instead
-DATA_MOVED: HassKey[dict[str, tuple[float, float]]] = HassKey(f"{DOMAIN}_moved")
 
+class Moved(NamedTuple):
+    """A show that starts or ends at another time than FPP knows."""
+
+    show: str
+    usual_start: float
+    usual_end: float
+    start: float
+    end: float
+    # Then these are seconds since midnight.
+    every_day: bool = False
+
+
+# These shows for each player
+DATA_MOVED: HassKey[dict[str, list[Moved]]] = HassKey(f"{DOMAIN}_moved")
 
 # The shows that someone wants to skip, by their usual start
 DATA_SKIPPED: HassKey[dict[str, set[float]]] = HassKey(f"{DOMAIN}_skipped")
@@ -85,10 +96,21 @@ def clock(at: float) -> str:
     return f"{local(at):%H:%M}"
 
 
+def second_of_day(at: float) -> int:
+    """Return how many seconds of the day are over at a time."""
+    time_ = local(at)
+    return time_.hour * 3600 + time_.minute * 60 + time_.second
+
+
+def describe_show(name: str) -> str:
+    """Name the start of a show in FPP's schedule."""
+    return f"Start {name}"
+
+
 def describe(item: FppScheduled) -> str:
     """Name an entry of FPP's schedule."""
     if item.command == CMD_START:
-        return f"Start {', '.join(item.args[:1])}"
+        return describe_show(", ".join(item.args[:1]))
     return f"{item.command} (MultiSync)" if item.multisync else item.command
 
 
@@ -276,10 +298,40 @@ def is_skipped(hass: HomeAssistant, entry_id: str, start: datetime) -> bool:
     return any(abs(start.timestamp() - usual) <= 2 for usual in skipped)
 
 
+def moved_show(hass: HomeAssistant, entry_id: str, show: FppShow) -> FppShow:
+    """Return a show with its new times, if FPP does not know them yet."""
+    for moved in hass.data.get(DATA_MOVED, {}).get(entry_id, []):
+        start, end = show.start.timestamp(), show.end.timestamp()
+        if moved.every_day:
+            if (
+                show.name == moved.show
+                and _is_at(start, moved.usual_start)
+                and _is_at(end, moved.usual_end)
+            ):
+                show = FppShow(
+                    show.name,
+                    show.start + timedelta(seconds=moved.start - moved.usual_start),
+                    show.end + timedelta(seconds=moved.end - moved.usual_end),
+                )
+        elif abs(start - moved.usual_start) <= 2 and show.name == moved.show:
+            return FppShow(
+                show.name,
+                dt_util.utc_from_timestamp(moved.start),
+                dt_util.utc_from_timestamp(moved.end),
+            )
+    return show
+
+
+def _is_at(at: float, second: float) -> bool:
+    return abs(second_of_day(at) - second) <= 2
+
+
 def moved_start(hass: HomeAssistant, entry_id: str, start: datetime) -> datetime:
-    """Return when a show starts, if that is not when the schedule says."""
-    if moved := hass.data.get(DATA_MOVED, {}).get(entry_id):
-        usual, instead = moved
-        if abs(start.timestamp() - usual) <= 2:
-            return dt_util.utc_from_timestamp(instead)
+    """Return when a show starts, if that is not when FPP says."""
+    for moved in hass.data.get(DATA_MOVED, {}).get(entry_id, []):
+        if moved.every_day:
+            if _is_at(start.timestamp(), moved.usual_start):
+                start += timedelta(seconds=moved.start - moved.usual_start)
+        elif abs(start.timestamp() - moved.usual_start) <= 2:
+            return dt_util.utc_from_timestamp(moved.start)
     return start
