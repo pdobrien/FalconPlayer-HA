@@ -965,6 +965,8 @@ class Times:
             for name, at, entry, step in wanted:
                 if entry is None or entry not in usual:
                     index = self._find(items, usual, name, at)
+                    if index is None and step is None:
+                        index = self._find_show(items, usual, move.show, move.usual_end)
                     if index is None:
                         if step and move.when(step) <= now:
                             continue
@@ -1060,6 +1062,24 @@ class Times:
                 return index
         return None
 
+    @staticmethod
+    def _find_show(
+        items: list[tuple[str, float, float, int]],
+        usual: list[Entry],
+        show: str,
+        end: float,
+    ) -> int | None:
+        """Find the entry of a show by its end.
+
+        For one that someone started early on a page of FPP.
+        """
+        name, second = describe_show(show), second_of_day(end)
+        for other, _, until, index in items:
+            if other == name and _same_time(second_of_day(until), second):
+                return index
+        found = [i for i, entry in enumerate(usual) if entry.get("playlist") == show]
+        return found[0] if len(found) == 1 else None
+
     def apply_lasting(
         self, known: Known, usual: list[Entry], loaded: dict[str, Any]
     ) -> list[Entry]:
@@ -1075,6 +1095,9 @@ class Times:
             for name, second, end, by in moves:
                 at = (midnight + timedelta(seconds=second)).timestamp()
                 index = self._find(items, usual, name, at, end)
+                if index is None and by is None:
+                    ends = (midnight + timedelta(seconds=change.end)).timestamp()
+                    index = self._find_show(items, usual, change.show, ends)
                 if index is None:
                     raise FppError(f"{name} is not in its schedule")
                 entry = usual[index]

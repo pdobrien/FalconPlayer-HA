@@ -231,6 +231,28 @@ async def test_during_the_show(day: Day) -> None:
     await usual_day(day)
 
 
+@pytest.mark.parametrize("lasting", [False, True])
+async def test_started_by_fpp(day: Day, lasting: bool) -> None:
+    """Someone had FPP start the next show early, so its start is another one."""
+    await day.begin("14:00", power=True)
+    await day.until("17:20")
+    fpp = day.fpp
+    show = next(item for item in fpp.runs if item.is_show)
+    fpp.play(SHOW)
+    fpp.show_end = fpp.show_planned = show.end
+    fpp.origin = at("17:20"), show.end
+    fpp.ran.add((show.start, show.end))
+    await day.until("18:00")
+    day.log.clear()
+    await change(day, None, "22:29", lasting=lasting)
+    assert fpp.show_end == at("22:29")
+    await day.until("23:59")
+    found = [item for item in log(day) if item[0] != "Lights on"]
+    assert found == [LONGER[0], LONGER[1], LONGER[3]]
+    assert not [text for text in day.texts() if "Could not" in text]
+    assert fpp.file[3]["startTime"] == "17:30:00"
+
+
 async def test_end_early(day: Day) -> None:
     await day.begin("14:00", power=True)
     await day.until("20:00")
