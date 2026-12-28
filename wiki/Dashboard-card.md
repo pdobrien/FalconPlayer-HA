@@ -15,7 +15,6 @@ It has the song, the string of lights that shows how far it is, and everything t
 
 - Start a playlist or a single sequence, and choose whether it repeats. During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing.
 - **Stop** asks whether to stop now, after this item, or after this loop.
-- Volume and brightness, of the player or of all controllers together. **Link the controllers** is where you choose that. Brightness needs the `fpp-brightness` plugin. See [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#choose-how-the-controllers-go-together).
 - Your command presets, except those that FPP runs by itself, such as *FPPD_STARTED*.
 
 ## Show timing
@@ -36,6 +35,14 @@ During a show:
 
 The automations that move, or are left out, are those under [Automations](#automations). While something plays that FPP's schedule did not start, there is nothing to change here.
 
+## Volume
+
+The slider is always there. Open the block to [link the controllers](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#choose-how-the-controllers-go-together), so that it is for all of them.
+
+## Brightness
+
+The same for the brightness, if the player has the `fpp-brightness` plugin. Inside is also **Brightness by daylight:** whether the brightness follows the light outside, what it is doing now, and all its settings. Only an administrator can change them. See [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness).
+
 ## Preshow check
 
 Next to the title is when the next [check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show) is, and after that whether everything is **Ready**. Open it to see what is wrong, or to look right away with **Check now**. There you also choose:
@@ -44,10 +51,6 @@ Next to the title is when the next [check before the show](https://github.com/pd
 - who gets a message, and whether that is only when something is wrong or also when everything is ready
 
 Only an administrator can change this.
-
-## Brightness by daylight
-
-Whether the brightness follows the light outside, and what it is doing now. Open it for all settings. Only an administrator can change them. It is there when the player has the `fpp-brightness` plugin. See [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#brightness-by-daylight).
 
 ## Weather alerts
 
@@ -61,7 +64,9 @@ What else belongs to your show: the outlets of the controllers, other switches a
 
 ### Controller power
 
-If smart plugs power your controllers, tell which one powers what: select **Choose the outlets of your controllers and receivers**. Several of them can share an outlet. You only have to do this once, also with several cards. You can choose from the outlets under **Switches** in the settings of the card.
+If smart plugs power your controllers, tell which one powers what: open **Outlet assignments**. Several of them can share an outlet. Choose **Permanently powered** for what never goes off. You only have to do this once, also with several cards. You can choose from the **Outlets and switches** in the settings of the card.
+
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/outlets.png" alt="The outlet assignments of controllers and receivers" width="390">
 
 Then a controller without power is no longer a surprise:
 
@@ -77,7 +82,7 @@ Then a controller without power is no longer a surprise:
 
 An outlet that is not available says nothing about what is on it. A controller is then not reachable, as without an outlet.
 
-### Switches
+### Outlets and switches
 
 All others, such as the lights of your house.
 
@@ -122,7 +127,7 @@ When you know that a warning of FPP is harmless, choose **Ignore** next to it. I
 
 Remote Falcon, PulseMesh and Tailscale, if they are installed. Open Remote Falcon to see what waits and what visitors choose most, allow or stop requests, clear them, or restart the listener. See [Remote Falcon and other plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins).
 
-## Test lights
+## Display testing
 
 Has arrows that walk along the ports and models, which is handy outside with a phone. See [Testing lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Testing-lights).
 
@@ -152,8 +157,9 @@ blocks:  # in this order; all of them when left out. New blocks do not appear by
   - show
   - play
   - timing
+  - volume
+  - brightness
   - check
-  - daylight
   - alerts
   - entities
   - cameras
@@ -173,7 +179,6 @@ weather: weather.home
 queue: true  # up next
 playlists: true  # start playlists and sequences
 presets: true
-levels: true  # volume and brightness
 ```
 
-Before version 0.19.0, what is now in `timing`, `check` and the weather in `alerts` was a part of `show` and `play`. So these three do appear in a list with `show`, `alerts` only with a weather entity. To leave one out, add for example `timing: false`. The settings of the card do that by themselves. The blocks `switches` and `automations` are now one, `entities`, and the old names still work.
+Version 0.19.0 divided `show` and `play` into more blocks. So a list from before gets the new ones by itself: `check` with `show`, `volume` and `brightness` with `play`, `timing` with either, and `alerts` with `show` if there is a weather entity. To leave one out, add for example `timing: false`. The settings of the card do that by themselves. The old names `switches`, `automations` and `daylight` still work, for `entities` and `brightness`.

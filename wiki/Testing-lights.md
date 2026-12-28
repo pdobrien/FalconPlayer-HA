@@ -1,6 +1,6 @@
 There are three ways to test:
 
-- the **Test lights** block of the [Dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card), with arrows that walk along the ports and models
+- the **Display testing** block of the [Dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card), with arrows that walk along the ports and models
 - the [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card), where each prop, port and receiver has its own button
 - the entities on the device page
 

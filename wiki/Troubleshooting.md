@@ -37,7 +37,7 @@
 
 **The show got too dark too early.** With a light sensor, something may have covered it for more than 7 minutes after sunset. See [clouds, shadows and headlights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#what-about-clouds-shadows-and-headlights). Turn the switch of **Brightness by daylight** off and on again to go to the brightness for the light outside now, and look whether it hangs in a good place.
 
-**The brightness does not follow the daylight.** Open **Brightness by daylight** on the card, which tells why. When someone chose a brightness, it stays until the show is over. That someone can also be an automation, or a command in a playlist. Without a show, nothing changes. If the block is not there, the `fpp-brightness` plugin is missing on the player, or your card has its own list of blocks. Add it in the settings of the card.
+**The brightness does not follow the daylight.** Open **Brightness** on the card, which tells why under **Brightness by daylight**. When someone chose a brightness, it stays until the show is over. That someone can also be an automation, or a command in a playlist. Without a show, nothing changes. If the block is not there, the `fpp-brightness` plugin is missing on the player, or your card has its own list of blocks. Add it in the settings of the card.
 
 **I cannot extend the show, or not again.** The card tells why. See the [limits](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show#limits).
 

@@ -18,7 +18,7 @@ A remote that is off gets its level when it is back. The plugin remembers the le
 
 ## Choose how the controllers go together
 
-Select **Link the controllers** below the sliders on the card, or use the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#brightness-and-volume-of-all-controllers) of the player. There is one choice for the brightness, and one for the [volume](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#volume):
+Open **Brightness** or **Volume** on the card, and choose under **Link the controllers**, or use the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#brightness-and-volume-of-all-controllers) of the player. There is one choice for the brightness, and one for the [volume](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#volume):
 
 | Choice | What a slider does | When one controller changes by itself |
 | --- | --- | --- |
@@ -26,11 +26,11 @@ Select **Link the controllers** below the sliders on the card, or use the [optio
 | **Together, with their differences** | It changes all of them, in proportion | That is the new difference |
 | **The same for all** | It gives all of them the same level | On the player, the others follow. On a remote, it goes back to the level of the others |
 
-<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/link.png" alt="The two choices, opened below the sliders on the card" width="390">
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/link.png" alt="The volume on the card, with the choice how to link the controllers" width="390">
 
 Good to know:
 
-- Only controllers with the `fpp-brightness` plugin have a brightness. The others are left out. When fewer than two have it, the card does not offer this choice.
+- Only controllers with the `fpp-brightness` plugin have a brightness. The others are left out. When fewer than two have it, the card says so in place of this choice.
 - With **the same for all**, a change that you make in FPP takes about 15 seconds to reach the others. In Home Assistant, it is at once, also when you use the slider of a remote. A controller that does not keep the level is told three times, and then left alone for a while.
 - From **the same for all** to **with their differences**, all begin at the same level. The old differences are gone.
 - With **not linked**, the entity *Brightness of all controllers* is removed. Change automations that use it. [Brightness by daylight](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#brightness-by-daylight) still changes all controllers, each in proportion to its own level.
@@ -45,9 +45,9 @@ Every controller has a volume in FPP, also one without speakers. With **their di
 
 ## Brightness by daylight
 
-Brighter while it is still light outside, and gradually dimmer as it gets dark. Open **Brightness by daylight** on the dashboard card, choose what to follow, and select **Save**. The same settings are in the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#brightness-by-daylight) of the player. It needs the `fpp-brightness` plugin, and works for the player and its remotes together.
+Brighter while it is still light outside, and gradually dimmer as it gets dark. Open **Brightness** on the dashboard card, choose what to follow under **Brightness by daylight**, and select **Save**. The same settings are in the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#brightness-by-daylight) of the player. It needs the `fpp-brightness` plugin, and works for the player and its remotes together.
 
-<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/daylight.png" alt="The block on the card, while the lights are dimming" width="390">
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/daylight.png" alt="The brightness on the card, while it follows the sun" width="390">
 
 You enter two pairs of numbers: how bright the lights are when it is dark, and in daylight. In between, the brightness changes gradually, and beyond them it stays the same. There are two ways to tell how light it is:
 
@@ -59,7 +59,7 @@ You enter two pairs of numbers: how bright the lights are when it is dark, and i
 | The sun | -6° and 40% | 5° and 100% |
 | A sensor that measures lux | 5 lx and 40% | 1000 lx and 100% |
 
-While the block is closed, it tells what is going on: *Off*, *Waits for the show*, *On*, *Dimming*, *Getting brighter* or *Paused*, with the brightness. Open it to see why. The bar shows where the light outside is between dark and daylight.
+While the block is closed and a show runs, it tells what is going on: *By daylight*, *Dimming*, *Getting brighter* or *Daylight paused*. Open it to see why. The bar shows where the light outside is between dark and daylight.
 
 What to know:
 
