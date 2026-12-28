@@ -37,6 +37,7 @@ from .coordinator import FppConfigEntry
 from .entity import device_id, is_remote
 from .moves import is_skipped, moved_start
 from .pixels import DATA_PIXELS
+from .power import outlet_that_is_off
 from .wiring import DATA_WIRING
 
 CHECKING = "checking"
@@ -193,6 +194,7 @@ def is_there(entry: FppConfigEntry) -> bool:
 
 
 def controller_problems(
+    hass: HomeAssistant,
     entries: Iterable[FppConfigEntry],
 ) -> tuple[list[str], list[str], list[FppConfigEntry]]:
     """Return the problems, what else is worth knowing, and who runs FPP."""
@@ -202,7 +204,12 @@ def controller_problems(
     for entry in entries:
         name = entry.title
         if not is_there(entry):
-            problems.append(f"{name} cannot be reached")
+            outlet = outlet_that_is_off(hass, entry)
+            problems.append(
+                f"{name} has no power: {outlet} is off"
+                if outlet
+                else f"{name} cannot be reached"
+            )
             continue
         data = entry.runtime_data
         status = data.status.data
@@ -227,9 +234,9 @@ def controller_problems(
         info = data.system.data.info
         if (wifi := data.system.data.wifi) and wifi.quality == WIFI_WEAK:
             notes.append(f"The Wi-Fi of {name} is weak ({wifi.signal} dBm)")
-        if off := data.status.hass.data[DATA_WIRING].off(entry):
+        if off := hass.data[DATA_WIRING].off(entry):
             notes.append(f"Turned off on {name}: {_list(off)}")
-        pixels = data.status.hass.data[DATA_PIXELS]
+        pixels = hass.data[DATA_PIXELS]
         notes += [f"{name}, {problem}" for problem in pixels.async_problems(entry)]
         if info.restart_needed or info.reboot_needed:
             notes.append(f"{name} wants a restart to apply changed settings")
@@ -673,7 +680,7 @@ class ShowChecks:
         """Return the problems, what else is worth knowing, and if files are fine."""
         entries = self.controllers(player)
         await asyncio.gather(*(self._async_refresh(entry) for entry in entries))
-        problems, notes, there = controller_problems(entries)
+        problems, notes, there = controller_problems(self._hass, entries)
         if player not in there:
             return problems, notes, False
 

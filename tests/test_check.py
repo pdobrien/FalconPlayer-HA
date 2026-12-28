@@ -391,3 +391,48 @@ async def test_weak_wifi(hass: HomeAssistant, fpp: FakeFpp, told) -> None:
     )
     assert told[0]["ready"] is True
     assert told[0]["notes"] == ["The Wi-Fi of FPP is weak (-84 dBm)"]
+
+
+async def test_choose_outlet(
+    hass: HomeAssistant, fpp: FakeFpp, hass_ws_client, hass_admin_user
+) -> None:
+    entry = await add(hass, fpp)
+    client = await hass_ws_client(hass)
+    events: list[dict[str, Any]] = []
+
+    async def ask(kind: str, **data: Any) -> dict[str, Any]:
+        await client.send_json_auto_id({"type": f"fpp/{kind}", **data})
+        while (answer := await client.receive_json())["type"] != "result":
+            events.append(answer["event"])
+        return answer
+
+    assert (await ask("power"))["success"]
+    device = next(iter((await client.receive_json())["event"]))
+    choice = {"device_id": device, "power_switch": "switch.outlet"}
+    assert (await ask("power/choose", **choice))["success"]
+    assert entry.options == {"power_switch": "switch.outlet"}
+    assert events[-1] == {device: "switch.outlet"}
+    assert (await ask("power/choose", **choice | {"power_switch": None}))["success"]
+    assert entry.options == {}
+    assert events[-1] == {device: None}
+
+    wrong = choice | {"device_id": "x"}
+    assert (await ask("power/choose", **wrong))["error"]["code"] == "not_found"
+    wrong = choice | {"power_switch": "lock.door"}
+    assert not (await ask("power/choose", **wrong))["success"]
+    hass_admin_user.groups = []
+    assert (await ask("power/choose", **choice))["error"]["code"] == "unauthorized"
+
+
+async def test_outlet_is_off(hass: HomeAssistant, fpp: FakeFpp, freezer, told) -> None:
+    """The check tells why there is no answer."""
+    entry = await add(hass, fpp, options={"power_switch": "switch.outlet"})
+    hass.states.async_set("switch.outlet", "off", {"friendly_name": "Porch outlet"})
+    fpp.off = True
+    await move(hass, freezer, before(29.9))
+    await move(hass, freezer, before(26.4))
+    assert told[-1]["problems"] == ["FPP has no power: Porch outlet is off"]
+    # An outlet that does not answer may well be on.
+    hass.states.async_set("switch.outlet", "unavailable")
+    await move(hass, freezer, before(20))
+    assert "FPP cannot be reached" in hass.data[DATA_CHECKS].get(entry).problems

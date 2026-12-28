@@ -9,11 +9,17 @@ from typing import Any
 
 from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+    ConfigEntryState,
+)
 from homeassistant.const import STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 import voluptuous as vol
 
 from .api import FppClient, FppError, default_argument
@@ -31,6 +37,7 @@ from .const import (
     CONF_LINK_BRIGHTNESS,
     CONF_LINK_VOLUME,
     CONF_NOTIFY,
+    CONF_POWER_SWITCH,
     CONF_WEATHER,
     CONF_WEATHER_NOTIFY,
     CONF_WEATHER_QUIET,
@@ -59,12 +66,14 @@ from .const import (
 from .coordinator import FppConfigEntry
 from .daylight import DATA_DAYLIGHT
 from .early import DATA_EARLY
+from .entity import device_id
 from .extend import DATA_EXTENSIONS, MAX_MINUTES
 from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
 from .levels import DATA_LEVELS, DATA_VOLUMES
 from .outlook import DATA_OUTLOOKS
 from .pixels import DATA_PIXELS
 from .plugins import name_item, name_request, next_request, wants_tags
+from .power import POWER_DOMAINS
 from .skip import DATA_SKIPS
 from .testing import PATTERNS
 from .wiring import DATA_WIRING
@@ -99,6 +108,8 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_skip)
     websocket_api.async_register_command(hass, ws_show_check)
     websocket_api.async_register_command(hass, ws_check_options)
+    websocket_api.async_register_command(hass, ws_power)
+    websocket_api.async_register_command(hass, ws_choose_power)
     websocket_api.async_register_command(hass, ws_daylight)
     websocket_api.async_register_command(hass, ws_choose_daylight)
     websocket_api.async_register_command(hass, ws_link)
@@ -664,6 +675,70 @@ def ws_check_options(
         msg["id"],
         {key: entry.options.get(key, value) for key, value in usual.items()},
     )
+
+
+def _controllers(hass: HomeAssistant) -> dict[str, FppConfigEntry]:
+    """Return all controllers by their device."""
+    return {
+        device: entry
+        for entry in hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+        if (device := device_id(hass, entry))
+    }
+
+
+@websocket_api.websocket_command({vol.Required("type"): "fpp/power"})
+@callback
+def ws_power(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send which outlet powers which controller, and again after changes."""
+
+    @callback
+    def send() -> None:
+        connection.send_event(
+            msg["id"],
+            {
+                device: entry.options.get(CONF_POWER_SWITCH)
+                for device, entry in _controllers(hass).items()
+            },
+        )
+
+    @callback
+    def changed(_: ConfigEntryChange, entry: ConfigEntry) -> None:
+        if entry.domain == DOMAIN:
+            send()
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(
+        hass, SIGNAL_CONFIG_ENTRY_CHANGED, changed
+    )
+    connection.send_result(msg["id"])
+    send()
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/power/choose",
+        vol.Required("device_id"): str,
+        # None when nobody has to know
+        vol.Required("power_switch"): vol.Any(None, cv.entity_domain(POWER_DOMAINS)),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_choose_power(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Choose the outlet of a controller."""
+    if (entry := _controllers(hass).get(msg["device_id"])) is None:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "There is no such controller"
+        )
+        return
+    options = {k: v for k, v in entry.options.items() if k != CONF_POWER_SWITCH}
+    if msg["power_switch"]:
+        options[CONF_POWER_SWITCH] = msg["power_switch"]
+    hass.config_entries.async_update_entry(entry, options=options)
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(

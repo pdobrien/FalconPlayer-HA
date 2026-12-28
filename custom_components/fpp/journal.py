@@ -329,7 +329,7 @@ class Journals:
     def _problems(self, entry: FppConfigEntry, there: bool) -> dict[str, str]:
         """Return the problems that are not in the logs."""
         entries = self._hass.data[DATA_CHECKS].controllers(entry)
-        problems = controller_problems(entries)[0]
+        problems = controller_problems(self._hass, entries)[0]
         if there:
             problems += out_of_step(self._hass, entry, entries)
             if show := entry.runtime_data.show:

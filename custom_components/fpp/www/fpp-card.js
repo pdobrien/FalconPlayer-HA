@@ -46,8 +46,7 @@ const BLOCKS = {
   check: "Preshow check",
   daylight: "Brightness by daylight",
   alerts: "Weather alerts",
-  switches: "Switches",
-  automations: "Automations",
+  entities: "Home Assistant entities",
   cameras: "Cameras",
   controllers: "Controllers",
   plugins: "Plugins",
@@ -85,7 +84,9 @@ const NEWER = [
 /** The settings, with those of older versions in their new place. */
 function modernize({ camera, controllers, services, test, commands, timing, check, alerts, schedule: _, ...config }) {
   const old = { controllers, plugins: services, test, commands, timing, check, alerts };
-  const blocks = list(config.blocks).filter((name) => BLOCKS[name]);
+  // These two are one block since 0.19.0.
+  const named = list(config.blocks).map((name) => (["switches", "automations"].includes(name) ? "entities" : name));
+  const blocks = [...new Set(named)].filter((name) => BLOCKS[name]);
   if (blocks.length) {
     let last;
     for (const [name, homes, wanted] of NEWER) {
@@ -107,6 +108,7 @@ function modernize({ camera, controllers, services, test, commands, timing, chec
 }
 const PULSEMESH_STATS = "https://pulsemesh.io/dashboard";
 const DAY = 864e5;
+const START_TIME = 18e4; // for a controller that just got power
 const WIFI = { excellent: 4, good: 3, fair: 2, weak: 1 }; // bars
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -357,6 +359,13 @@ const STYLE = `
     width: 100%; min-height: 36px; padding: 4px 0; background: none; border-radius: 6px; text-align: left;
     font-size: 14px; font-weight: 400; line-height: 1.4; }
   .errors button:hover { background: none; text-decoration: underline; }
+  section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  h4 { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 14px; font-weight: 400;
+    color: var(--secondary-text-color); }
+  .linked .failed { color: var(--error-color, #e5383b); }
+  button.tile > div { display: grid; min-width: 0; }
+  button.tile small { font-size: 12px; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+  button.tile.asked[aria-checked="true"] { background: color-mix(in srgb, var(--error-color, #e5383b) 18%, transparent); }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; }
   button.tile { justify-content: flex-start; gap: 10px; padding: 6px 12px; font-size: 14px; font-weight: 400;
     line-height: 1.25; text-align: left; }
@@ -690,11 +699,17 @@ class FppCard extends HTMLElement {
     }
     this._config = modernize(config);
     const { power, automations, cameras, weather } = this._config;
-    this._extras = [...power, ...automations, ...cameras, weather].filter(Boolean);
+    this._picked = [...power, ...automations, ...cameras, weather].filter(Boolean);
+    this._watchExtras();
     this._opened = this._remembered();
     if (!this._refs) this._build();
     this._arrangement = undefined;
     if (this._hass) this._update();
+  }
+
+  /** Also follow what is not part of a controller. */
+  _watchExtras() {
+    this._extras = [...this._picked, ...Object.values(this._power ?? {}).filter(Boolean)];
   }
 
   getCardSize() {
@@ -724,6 +739,7 @@ class FppCard extends HTMLElement {
     ) {
       return;
     }
+    this._followPower();
     this._update();
   }
 
@@ -741,7 +757,10 @@ class FppCard extends HTMLElement {
     });
     this._observe();
     this._timer = setInterval(() => this._tick(), 1000);
-    if (this._hass && this._config) this._update();
+    if (this._hass && this._config) {
+      this._followPower();
+      this._update();
+    }
   }
 
   disconnectedCallback() {
@@ -753,6 +772,7 @@ class FppCard extends HTMLElement {
     this._followLogs();
     this._followDaylight();
     this._followAlerts();
+    this._followPower();
   }
 
   // Building the page, once
@@ -1187,8 +1207,53 @@ class FppCard extends HTMLElement {
     this._buildCheck(ref, toggle, block, check);
     this._buildDaylight(ref, pick, toggle, block);
     this._buildAlerts(ref, toggle, block, sky);
-    block("switches", ref("power", el("div", { className: "tiles" })));
-    block("automations", ref("automations", el("ul", { className: "automations" })));
+    // One heading for each kind, with how they are doing next to it
+    const section = (name, title, ...parts) =>
+      ref(
+        `${name}Section`,
+        el(
+          "section",
+          {},
+          el("h4", {}, el("span", {}, title), ref(`${name}Count`, el("span"))),
+          ...parts,
+        ),
+      );
+    block(
+      "entities",
+      section(
+        "outlets",
+        "Controller power",
+        ref("outlets", el("div", { className: "tiles" })),
+        ref(
+          "outletBox",
+          el(
+            "div",
+            { className: "linked" },
+            ref(
+              "outletButton",
+              el("button", { type: "button", className: "plain", "aria-expanded": "false", onclick: () => this._toggleOutlets() }),
+            ),
+            ref(
+              "outletForm",
+              el(
+                "div",
+                { className: "fields", hidden: true },
+                ref("outletFields", el("div", { className: "fields" })),
+                el(
+                  "p",
+                  { className: "muted" },
+                  "While its outlet is off, a controller is off on purpose, and not a problem. " +
+                    "Here are the switches of this card. All others are in the options of each controller, under Power.",
+                ),
+                ref("outletError", el("p", { className: "failed", role: "alert", hidden: true })),
+              ),
+            ),
+          ),
+        ),
+      ),
+      section("switches", "Switches", ref("switches", el("div", { className: "tiles" }))),
+      section("automations", "Automations", ref("automations", el("ul", { className: "automations" }))),
+    );
     block("cameras", ref("cameras", el("div", { className: "cameras" })));
     block("controllers", ref("controllers", el("ul", { className: "controllers" })));
     block("plugins", ref("services", el("ul", { className: "controllers services" })));
@@ -1300,8 +1365,9 @@ class FppCard extends HTMLElement {
       check: 420,
       daylight: 420,
       alerts: 560,
-      switches: rows(config.power.length, 144, 52),
-      automations: config.automations.length * 48,
+      entities:
+        (config.power.length ? rows(config.power.length, 144, 52) + 90 : 0) +
+        (config.automations.length ? config.automations.length * 48 + 40 : 0),
       cameras: pictures(config.cameras.length),
       controllers: refs.controllers.children.length * 44,
       plugins: refs.services.children.length * 44,
@@ -1479,8 +1545,7 @@ class FppCard extends HTMLElement {
     this._updateCheck();
     this._updateQueue(usable && active && !testing);
     this._updatePresets(usable);
-    this._updateSwitches();
-    this._updateAutomations();
+    this._updateEntities();
     this._updateCameras();
     this._updateControllers();
     this._updateServices();
@@ -1706,7 +1771,8 @@ class FppCard extends HTMLElement {
     refs.checkLamp.className = `lamp ${ready ? "" : current ? "bad" : "none"}`;
     // Home Assistant started while the player was off, and does not have it yet.
     const button = this._state(this._main, "button.check_show");
-    refs.checkButton.disabled = busy || !button || button.state === "unavailable";
+    const off = this._away(this._main)?.word === "Off" && missing(this._state(this._main, "media_player.player"));
+    refs.checkButton.disabled = busy || off || !button || button.state === "unavailable";
     const when = planned ? this._when(new Date(planned)) : "";
     this._summarize(
       "check",
@@ -1728,7 +1794,7 @@ class FppCard extends HTMLElement {
         `, checked ${when}`,
       );
     } else if (planned) {
-      this._say(refs.checkText, "Checks the controllers ", this._when(new Date(planned)));
+      this._say(refs.checkText, "Checks the controllers ", this._when(new Date(planned)), off ? ". They are off now" : "");
     } else this._say(refs.checkText, coming ? "Not checked for the next show" : "No show is scheduled");
     const lines = current ? [...problems.map((text) => [text, ""]), ...notes.map((text) => [text, "note"])] : [];
     const key = JSON.stringify(lines);
@@ -1878,53 +1944,181 @@ class FppCard extends HTMLElement {
 
   // Things from elsewhere in Home Assistant
 
-  _updateSwitches() {
-    const { _refs: refs, _config: config, _hass: hass } = this;
-    if (!this._offer("switches", config.power.length)) return;
-    const key = JSON.stringify(config.power);
-    if (key !== refs.power.dataset.key) {
-      refs.power.dataset.key = key;
-      refs.power.replaceChildren(
-        ...config.power.map((id) =>
-          el(
+  /** Hear which outlet powers which controller. */
+  _followPower() {
+    if (this.isConnected === Boolean(this._stopPower) || (this.isConnected && !this._hass)) return;
+    if (!this.isConnected) {
+      this._stopPower.then((stop) => stop()).catch(() => undefined);
+      this._stopPower = undefined;
+      return;
+    }
+    this._stopPower = this._hass.connection.subscribeMessage(
+      (power) => {
+        this._power = power;
+        this._watchExtras();
+        this._update();
+      },
+      { type: `${PLATFORM}/power` },
+    );
+    // Until Home Assistant restarts after an update, there is no such thing.
+    this._stopPower.catch(() => undefined);
+  }
+
+  /** Why a controller is expected not to answer: its outlet is off, or just went on. */
+  _away(controller) {
+    const outlet = this._hass.states[this._power?.[controller?.id]];
+    const name = outlet?.attributes.friendly_name ?? outlet?.entity_id;
+    if (outlet?.state === "off") return { word: "Off", text: `${name} is off.` };
+    if (outlet?.state !== "on") return undefined;
+    const left = START_TIME - (Date.now() - new Date(outlet.last_changed));
+    if (left <= 0) return undefined;
+    clearTimeout(this._startTimer);
+    this._startTimer = setTimeout(() => this._update(), left + 500);
+    return { word: "Starting", text: `${name} is on. The controller needs a moment to start.` };
+  }
+
+  _updateEntities() {
+    const { _refs: refs, _config: config, _hass: hass, _power: power } = this;
+    const powered = new Map();
+    for (const controller of this._controllers) {
+      const outlet = power?.[controller.id];
+      if (outlet) powered.set(outlet, [...(powered.get(outlet) ?? []), controller]);
+    }
+    const outlets = [...powered.keys()];
+    const others = config.power.filter((id) => !powered.has(id));
+    // A list from before keeps working until Home Assistant has the new version.
+    const can = power && this._controllers.length && config.power.length && hass.user?.is_admin !== false;
+    setHidden(refs.outletsSection, !outlets.length && !can);
+    setHidden(refs.outletBox, !can);
+    setText(refs.outletButton, outlets.length ? "Change which outlet powers what" : "Choose the outlets of your controllers");
+    setHidden(refs.switchesSection, !others.length);
+    setHidden(refs.automationsSection, !config.automations.length);
+    if (!this._offer("entities", outlets.length || config.power.length || config.automations.length)) return;
+
+    const lit = this._showTiles(refs.outlets, outlets, (id) => powered.get(id));
+    setHidden(refs.outlets, !outlets.length);
+    setText(refs.outletsCount, outlets.length ? `${lit} of ${outlets.length} on` : "");
+    const on = this._showTiles(refs.switches, others);
+    setText(refs.switchesCount, `${on} of ${others.length} on`);
+    const enabled = this._updateAutomations();
+    setText(refs.automationsCount, `${enabled} of ${config.automations.length} enabled`);
+    this._summarize(
+      "entities",
+      outlets.length
+        ? `Power ${lit === 0 ? "off" : lit === outlets.length ? "on" : `${lit} of ${outlets.length} on`}`
+        : others.length
+          ? `${on} of ${others.length} on`
+          : `${enabled} of ${config.automations.length} enabled`,
+    );
+    if (!refs.outletForm.hidden) this._showOutletForm();
+  }
+
+  /** Switches to tap, and how many of them are on. */
+  _showTiles(box, ids, controllersOf = () => []) {
+    const key = JSON.stringify(ids);
+    if (key !== box.dataset.key) {
+      box.dataset.key = key;
+      box.replaceChildren(
+        ...ids.map((id) => {
+          const tile = el(
             "button",
-            {
-              className: "tile",
-              type: "button",
-              role: "switch",
-              onclick: () =>
-                this._call(
-                  "homeassistant",
-                  this._hass.states[id]?.state === "on" ? "turn_off" : "turn_on",
-                  id,
-                ),
-            },
+            { className: "tile", type: "button", role: "switch", onclick: () => this._tapTile(tile, id) },
             el("ha-icon"),
-            el("span"),
-          ),
-        ),
+            el("div", {}, el("span"), el("small", { hidden: true })),
+          );
+          return tile;
+        }),
       );
     }
     let on = 0;
-    config.power.forEach((id, index) => {
-      const state = hass.states[id];
-      const tile = refs.power.children[index];
-      const [icon, name] = tile.children;
+    ids.forEach((id, index) => {
+      const state = this._hass.states[id];
+      const tile = box.children[index];
+      const [icon, words] = tile.children;
+      const [name, small] = words.children;
       const lit = state?.state === "on";
       on += lit;
       const label = state?.attributes.friendly_name ?? id;
       icon.setAttribute("icon", state?.attributes.icon ?? ICONS[id.split(".")[0]] ?? "mdi:power");
       setText(name, label);
+      const controllers = controllersOf(id);
+      tile.running = controllers.filter((one) => !missing(this._state(one, "media_player.player")));
+      if (!lit || !tile.running.length) tile.asked = false;
+      const names = (list) => list.map((one) => one.name).join(", ");
+      setText(small, tile.asked ? `${names(tile.running)} still on. Turn off anyway?` : names(controllers));
+      setHidden(small, !small.textContent);
+      tile.classList.toggle("asked", Boolean(tile.asked));
       tile.title = missing(state) ? `${label} is not available` : label;
       tile.setAttribute("aria-checked", String(lit));
       tile.disabled = missing(state);
     });
-    this._summarize("switches", `${on} of ${config.power.length} on`);
+    return on;
+  }
+
+  /** Cutting the power of a controller that runs takes a second tap. */
+  _tapTile(tile, id) {
+    clearTimeout(tile.timer);
+    const on = this._hass.states[id]?.state === "on";
+    tile.asked = on && !tile.asked && tile.running.length > 0;
+    if (tile.asked) {
+      tile.timer = setTimeout(() => {
+        tile.asked = false;
+        this._updateEntities();
+      }, 6000);
+    } else this._call("homeassistant", on ? "turn_off" : "turn_on", id);
+    this._updateEntities();
+  }
+
+  _toggleOutlets() {
+    const { _refs: refs } = this;
+    const open = refs.outletForm.hidden;
+    setHidden(refs.outletForm, !open);
+    refs.outletButton.setAttribute("aria-expanded", String(open));
+    setHidden(refs.outletError, true);
+    if (open) this._showOutletForm();
+  }
+
+  /** For each controller, where its power comes from. */
+  _showOutletForm() {
+    const { _refs: refs, _config: config, _hass: hass } = this;
+    const key = JSON.stringify(this._controllers.map(({ id, name }) => [id, name]));
+    if (refs.outletFields.dataset.key !== key) {
+      refs.outletFields.dataset.key = key;
+      refs.outletFields.replaceChildren(
+        ...this._controllers.map(({ id, name }) => {
+          const select = el("select", { "aria-label": `Outlet of ${name}`, onchange: () => this._chooseOutlet(id, select) });
+          return el("label", { className: "field" }, name, el("span", { className: "pick" }, select));
+        }),
+      );
+    }
+    const selects = refs.outletFields.querySelectorAll("select");
+    this._controllers.forEach(({ id }, index) => {
+      const chosen = this._power[id] ?? "";
+      const ids = [...new Set([...config.power, chosen])].filter(Boolean);
+      setOptions(
+        selects[index],
+        [["", "Not known"], ...ids.map((one) => [one, hass.states[one]?.attributes.friendly_name ?? one])],
+        chosen,
+      );
+    });
+  }
+
+  async _chooseOutlet(id, select) {
+    const { outletError } = this._refs;
+    select.disabled = true;
+    setHidden(outletError, true);
+    try {
+      await this._hass.callWS({ type: `${PLATFORM}/power/choose`, device_id: id, power_switch: select.value || null });
+    } catch (error) {
+      setText(outletError, `Could not save this: ${error.message}`);
+      setHidden(outletError, false);
+      this._showOutletForm();
+    }
+    select.disabled = false;
   }
 
   _updateAutomations() {
     const { _refs: refs, _config: config, _hass: hass } = this;
-    if (!this._offer("automations", config.automations.length)) return;
     const key = JSON.stringify(config.automations);
     if (key !== refs.automations.dataset.key) {
       refs.automations.dataset.key = key;
@@ -1965,7 +2159,7 @@ class FppCard extends HTMLElement {
       run.classList.toggle("main", Boolean(asked));
       run.disabled = missing(state) || current >= max;
     }
-    this._summarize("automations", `${enabled} of ${config.automations.length} enabled`);
+    return enabled;
   }
 
   /** Run it, also when it is disabled. One may turn off the power, so ask again during a show. */
@@ -2132,7 +2326,8 @@ class FppCard extends HTMLElement {
         : ["No controllers yet", "Add one under Settings > Devices & services."];
     }
     if (missing(player)) {
-      return ["Not reachable", "The controller is off, or not on the network."];
+      const away = this._away(this._main);
+      return away ? [away.word, away.text] : ["Not reachable", "The controller is off, or not on the network."];
     }
     if (player.state === "off") {
       return ["FPP is not running", "Restart the FPP service on the controller's device page."];
@@ -3268,10 +3463,19 @@ class FppCard extends HTMLElement {
       refs.controllers.replaceChildren(...items);
     }
     const levels = this._controllers.map((controller) => this._problems(controller).level);
-    const bad = levels.filter(Boolean).length;
+    const off = levels.filter((level) => level === "none").length;
+    const bad = levels.filter(Boolean).length - off;
+    const all = levels.length;
+    const word = this._controllers.some((one, index) => levels[index] === "none" && this._away(one)?.word === "Starting")
+      ? "starting"
+      : "off";
     this._summarize(
       "controllers",
-      bad ? `${bad} of ${levels.length} with problems` : levels.length > 1 ? `All ${levels.length} fine` : "Fine",
+      bad
+        ? `${bad} of ${all} with problems`
+        : off
+          ? off < all ? `${off} of ${all} ${word}` : `${all > 1 ? "All " : ""}${word}`.replace(/^[a-z]/, (letter) => letter.toUpperCase())
+          : all > 1 ? `All ${all} fine` : "Fine",
       levels.includes("bad"),
     );
   }
@@ -3359,7 +3563,7 @@ class FppCard extends HTMLElement {
     setText(
       row.status,
       [
-        missing(status) ? "Not reachable" : this._hass.formatEntityState(status),
+        missing(status) ? (this._away(controller)?.word ?? "Not reachable") : this._hass.formatEntityState(status),
         // The show lists the problems. Without it, there is more inside.
         problems.length && !missing(this._state(controller, "media_player.player"))
           ? `${problems.length} ${problems.length === 1 ? "problem" : "problems"}`
@@ -3771,8 +3975,9 @@ class FppCard extends HTMLElement {
         ? "Needs attention"
         : { on: "Connected", off: status === "starting" ? "Connecting" : "Turned off", unknown: "Status not known" }[
             state.state
-          ] ?? "Not reachable";
-      node.level = problems.length || state.state === "unknown" ? "warn" : { on: "", off: "none" }[state.state] ?? "bad";
+          ] ?? this._away(controller)?.word ?? "Not reachable";
+      node.level = problems.length || state.state === "unknown" ? "warn"
+        : { on: "", off: "none" }[state.state] ?? (this._away(controller) ? "none" : "bad");
       node.lamp.className = `lamp ${node.level}`;
       node.text = text;
       node.problem = problems.length > 0;
@@ -3944,7 +4149,7 @@ class FppCard extends HTMLElement {
       on: ["", "Connected"],
       off: ["warn", "Needs attention"],
       unknown: ["warn", falcon ? "The plugin does not report its status" : "Status not known"],
-    }[state.state] ?? ["bad", "Not reachable"];
+    }[state.state] ?? (this._away(controller) ? ["none", this._away(controller).word] : ["bad", "Not reachable"]);
     row.lamp.className = `lamp ${status[0]}`;
     const name = falcon ? "Remote Falcon" : "PulseMesh";
     setText(row.name, several ? `${name} on ${controller.name}` : name);
@@ -4098,7 +4303,13 @@ class FppCard extends HTMLElement {
 
   _problems(controller) {
     const player = this._state(controller, "media_player.player");
-    if (missing(player)) return { level: "bad", problems: ["Not reachable"] };
+    if (missing(player)) {
+      const away = this._away(controller);
+      if (!away) return { level: "bad", problems: ["Not reachable"] };
+      // With the lights of the others on, someone would like to know.
+      const alone = away.word === "Off" && this._isRunning(controller);
+      return alone ? { level: "bad", problems: [`No power: ${away.text.slice(0, -1)}`] } : { level: "none", problems: [] };
+    }
     if (player.state === "off") return { level: "bad", problems: ["FPP is not running"] };
     const problems = [];
     let level = "";
@@ -5011,7 +5222,9 @@ class FppCardEditor extends HTMLElement {
       const help = {
         entity: "Pick the player. Leave empty to have it found for you",
         blocks: "Drag them into the order you like. Blocks without anything to show stay away",
-        power: "For example the smart plugs of your power supplies, and lights that should be off during the show",
+        power:
+          "The outlets of your controllers, and other things such as lights that should be off during the show. " +
+          "Choose on the card itself which outlet powers which controller",
         automations:
           "To turn them on and off, and see when they last ran. Those that run within an hour after the show move with its end when you extend it or end it early, those before it run early when you start it early, and all of them stay off when you skip it",
         weather: "Shows the weather now and during the show",

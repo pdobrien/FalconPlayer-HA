@@ -231,6 +231,40 @@ async def test_problems_during_a_show(
     assert await wait(240) == []
 
 
+async def test_outlets_during_a_show(
+    hass: HomeAssistant, fpp: FakeFpp, second: FakeFpp, sent, freezer
+) -> None:
+    fpp.plugins = []
+    fpp.items = [song("Snow", duration=9000)]
+    hass.states.async_set("switch.porch", "on", {"friendly_name": "Porch"})
+    hass.states.async_set("switch.garage", "on", {"friendly_name": "Garage outlet"})
+    await add(hass, fpp, options={"notify": [PHONE], "power_switch": "switch.porch"})
+    await add(hass, second, options={"power_switch": "switch.garage"})
+    entries = hass.config_entries.async_entries(DOMAIN)
+
+    async def wait(seconds: int) -> list[str]:
+        sent.clear()
+        for _ in range(seconds // 15):
+            freezer.tick(15)
+            for item in entries:
+                await item.runtime_data.status.async_refresh()
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done()
+        return [text for _, _, text in sent]
+
+    fpp.play_item(1)
+    second.state, second.sequence = "playing", "Snow.fseq"
+    assert await wait(120) == []
+    # Part of the show stays dark.
+    hass.states.async_set("switch.garage", "off", {"friendly_name": "Garage outlet"})
+    second.off = True
+    assert await wait(240) == ["Garage has no power: Garage outlet is off"]
+    # Someone ends the show at the plug.
+    hass.states.async_set("switch.porch", "off", {"friendly_name": "Porch"})
+    fpp.off = True
+    assert await wait(600) == []
+
+
 async def test_diagnostics_leave_out_the_phone(hass: HomeAssistant, fpp: FakeFpp):
     from custom_components.fpp.diagnostics import async_get_config_entry_diagnostics
 

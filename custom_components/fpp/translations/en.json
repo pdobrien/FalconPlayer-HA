@@ -610,6 +610,7 @@
           "ignored_warnings": "Ignored warnings",
           "model_lights": "Add a light for each model",
           "mqtt_topic": "MQTT topic",
+          "power_switch": "Outlet that powers this controller",
           "scan_interval": "Update interval",
           "use_mqtt": "Use MQTT for instant updates"
         },
@@ -617,16 +618,17 @@
           "ignored_warnings": "FPP warnings that do not count as a problem. You can also choose them on the dashboard card",
           "model_lights": "Control each model by itself, with colors and effects. This can add many lights",
           "mqtt_topic": "Leave empty to detect it. It looks like falcon/player/FPP",
+          "power_switch": "While it is off, the controller is off on purpose, and not a problem. You can also choose it on the dashboard card",
           "scan_interval": "How often to ask the controller for its status",
           "use_mqtt": "Needs the MQTT integration, and FPP connected to the same broker"
         },
-        "title": "Updates, MQTT and lights"
+        "title": "Power, updates, MQTT and lights"
       },
       "init": {
         "menu_options": {
           "after_show": "After the show",
           "daylight": "Brightness by daylight",
-          "general": "Updates, MQTT and lights",
+          "general": "Power, updates, MQTT and lights",
           "link": "Brightness and volume of all controllers",
           "remote_falcon": "Remote Falcon",
           "show": "Show check and messages",

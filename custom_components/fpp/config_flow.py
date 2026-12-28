@@ -68,6 +68,7 @@ from .const import (
     CONF_MODEL_LIGHTS,
     CONF_MQTT_TOPIC,
     CONF_NOTIFY,
+    CONF_POWER_SWITCH,
     CONF_REMOTE_FALCON_SECRET,
     CONF_REMOTE_FALCON_TOKEN,
     CONF_REQUEST_PAUSE,
@@ -114,6 +115,7 @@ from .plugins import (
     RemoteFalconError,
     async_get_show,
 )
+from .power import POWER_DOMAINS
 
 HOST_SCHEMA = vol.Schema({vol.Required(CONF_HOST): TextSelector()})
 REMOTE_FALCON_SCHEMA = vol.Schema(
@@ -256,6 +258,9 @@ AUTH_SCHEMA = vol.Schema(
 )
 GENERAL_SCHEMA = vol.Schema(
     {
+        vol.Optional(CONF_POWER_SWITCH): EntitySelector(
+            EntitySelectorConfig(domain=list(POWER_DOMAINS))
+        ),
         vol.Required(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.All(
             NumberSelector(
                 NumberSelectorConfig(

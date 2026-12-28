@@ -29,6 +29,7 @@ from .const import (
 )
 from .coordinator import FppConfigEntry
 from .entity import base_id, device_id
+from .power import outlet_that_is_off
 
 INTERVAL = timedelta(seconds=15)
 # Short interruptions are not worth a message, and neither is their end.
@@ -95,6 +96,9 @@ class ShowWatch:
                 self._idle_since = self._idle_since or now
                 if now - self._idle_since >= LASTING:
                     self._running = False
+        elif outlet_that_is_off(self._hass, self._entry):
+            # Someone wanted that, for example to end the show at once.
+            self._running = False
         if not self._running:
             # The show is over. Turning everything off now is no problem.
             self._seen, self._gone, self._told, self._times = {}, {}, {}, {}
@@ -156,7 +160,7 @@ class ShowWatch:
 
     def _problems(self, there: bool) -> list[str]:
         entries = self._hass.data[DATA_CHECKS].controllers(self._entry)
-        problems = controller_problems(entries)[0]
+        problems = controller_problems(self._hass, entries)[0]
         if not there:
             return problems
         problems += out_of_step(self._hass, self._entry, entries)
