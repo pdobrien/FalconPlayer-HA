@@ -1606,6 +1606,26 @@ class FppCard extends HTMLElement {
     }
   }
 
+  /** The show check, also when Home Assistant started while the controllers were off. */
+  _showCheck() {
+    const check = this._state(this._main, "sensor.show_check");
+    if (check?.state !== "unavailable") {
+      this._remembers = this._askedCheck = undefined;
+      return check;
+    }
+    if (!(Date.now() - this._askedCheck < 30000)) {
+      this._askedCheck = Date.now();
+      this._hass
+        .callWS({ type: `${PLATFORM}/show_check`, entity_id: this._entity })
+        .then((known) => {
+          this._remembers = known;
+          this._update();
+        })
+        .catch(() => undefined);
+    }
+    return this._remembers;
+  }
+
   /** What the schedule starts next, and a way not to wait for it. */
   _updateNext(usable, active, testing) {
     const { _refs: refs, _config: config } = this;
@@ -1613,7 +1633,7 @@ class FppCard extends HTMLElement {
     const start = this._state(this._main, "sensor.next_start");
     const at = missing(start) ? undefined : new Date(start.state);
     // Home Assistant remembers the next show while the player is off.
-    const check = this._state(this._main, "sensor.show_check")?.attributes;
+    const check = this._showCheck()?.attributes;
     const [show, from] = usable
       ? [missing(name) ? undefined : name.state, at]
       : [check?.next_show, check?.next_start && new Date(check.next_start)];
@@ -1658,6 +1678,7 @@ class FppCard extends HTMLElement {
           button.disabled = true;
           try {
             await this._askSkip({ skip: false, start: Date.parse(start) / 1000 });
+            this._askedCheck = undefined;
             this._skipFailed = undefined;
           } catch (error) {
             this._skipFailed = error.message;
@@ -1677,7 +1698,7 @@ class FppCard extends HTMLElement {
   /** Whether everything is ready for the next show. Also works while the player is off. */
   _updateCheck(active) {
     const { _refs: refs, _config: config } = this;
-    const check = this._state(this._main, "sensor.show_check");
+    const check = this._showCheck();
     const { problems = [], notes = [], checked, start, next_start: coming, next_check: planned } =
       check?.attributes ?? {};
     // Once the show runs, the rest of the card tells how it goes.
@@ -1688,7 +1709,9 @@ class FppCard extends HTMLElement {
     const current = !busy && Boolean(checked) && (coming ? start === coming : !start);
     const ready = current && check.state === "ready";
     refs.checkLamp.className = `lamp ${ready ? "" : current ? "bad" : "none"}`;
-    refs.checkButton.disabled = busy;
+    // Home Assistant started while the player was off, and does not have it yet.
+    const button = this._state(this._main, "button.check_show");
+    refs.checkButton.disabled = busy || button?.state === "unavailable";
     if (busy) this._say(refs.checkText, "Checking the controllers");
     else if (current) {
       const day = this._day(new Date(checked));
@@ -4636,6 +4659,8 @@ class FppCard extends HTMLElement {
     try {
       await this._askEarly({ start: wanted === "now" ? Date.now() / 1000 : wanted, do: true });
       this._toggleEarly(false);
+      this._askedCheck = undefined;
+      this._update();
     } catch (error) {
       this._earlyWanted = undefined;
       this._showEarly({ problem: error.message });
@@ -4703,6 +4728,8 @@ class FppCard extends HTMLElement {
     try {
       await this._askSkip({ skip: true, start });
       this._toggleSkip(false);
+      this._askedCheck = undefined;
+      this._update();
     } catch (error) {
       this._showSkip({ problem: error.message });
     } finally {

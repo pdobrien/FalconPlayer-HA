@@ -40,7 +40,6 @@ from .coordinator import (
     FppStatusCoordinator,
     FppSystemCoordinator,
 )
-from .early import DATA_EARLY
 from .entity import (
     FppEntity,
     async_add_as_found,
@@ -58,7 +57,6 @@ from .plugins import (
     name_song,
     next_request,
 )
-from .skip import DATA_SKIPS
 
 PARALLEL_UPDATES = 0
 
@@ -635,19 +633,4 @@ class FppShowCheck(FppEntity[FppSystemCoordinator], SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return what is wrong, and which show this is about."""
-        known = self._checks.get(self._entry)
-        following = self._checks.next_show(self._entry)
-        next_check = self._checks.next_check(self._entry)
-        usual = self.hass.data[DATA_EARLY].usual_start(self._entry)
-        return {
-            "problems": known.problems,
-            "notes": known.notes,
-            "checked": known.checked and known.checked.isoformat(),
-            "start": known.show and known.show.start.isoformat(),
-            "next_show": following and following.name.removesuffix(".fseq"),
-            "next_start": following and following.start.isoformat(),
-            # When the schedule starts it, if it starts early today
-            "usual_start": usual and usual.isoformat(),
-            "next_check": next_check and next_check.isoformat(),
-            "skipped": self.hass.data[DATA_SKIPS].skipped(self._entry),
-        }
+        return self._checks.async_describe(self._entry)

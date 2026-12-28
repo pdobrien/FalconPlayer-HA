@@ -283,6 +283,8 @@ class ShowChecks:
         self._runs: dict[str, tuple[FppShow, asyncio.Task[None]]] = {}
         self._listeners: dict[str, list[Callable[[], None]]] = {}
         self._started = False
+        # What else there is to know about the next show
+        self.also: list[Callable[[FppConfigEntry], dict[str, Any]]] = []
         # Who wants to know each result that is worth a message
         self.on_result: list[Callable[[FppConfigEntry, Known], None]] = []
 
@@ -459,6 +461,25 @@ class ShowChecks:
         now = dt_util.utcnow()
         coming = [show for show in self.get(entry).shows if show.start > now]
         return min(coming, key=lambda show: show.start, default=None)
+
+    @callback
+    def async_describe(self, entry: FppConfigEntry) -> dict[str, Any]:
+        """Return the last check and the next show, for the sensor and the card."""
+        known = self.get(entry)
+        following = self.next_show(entry)
+        next_check = self.next_check(entry)
+        found = {
+            "problems": known.problems,
+            "notes": known.notes,
+            "checked": known.checked and known.checked.isoformat(),
+            "start": known.show and known.show.start.isoformat(),
+            "next_show": following and following.name.removesuffix(".fseq"),
+            "next_start": following and following.start.isoformat(),
+            "next_check": next_check and next_check.isoformat(),
+        }
+        for describe in self.also:
+            found |= describe(entry)
+        return found
 
     def next_check(self, entry: FppConfigEntry) -> datetime | None:
         """Return when the next check is."""

@@ -230,6 +230,11 @@ class EarlyStarts:
             return 0
         return known.usual + CLEAR + 60
 
+    def describe(self, entry: FppConfigEntry) -> dict[str, Any]:
+        """Return when the schedule starts the show, if it starts early today."""
+        usual = self.usual_start(entry)
+        return {"usual_start": usual and usual.isoformat()}
+
     @callback
     def async_check_free(self, entry: FppConfigEntry) -> None:
         """Raise an error while FPP leaves out what comes before the usual start.
@@ -774,6 +779,7 @@ async def async_setup_early(hass: HomeAssistant) -> None:
     """Read what still has to be done, and go on with it."""
     early = hass.data[DATA_EARLY] = EarlyStarts(hass)
     await early.async_load()
+    hass.data[DATA_CHECKS].also.append(early.describe)
 
     async def started(_: HomeAssistant) -> None:
         await early.async_start()

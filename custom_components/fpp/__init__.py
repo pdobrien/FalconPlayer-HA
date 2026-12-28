@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 
-from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY
+from homeassistant.config_entries import (
+    SOURCE_INTEGRATION_DISCOVERY,
+    ConfigEntryState,
+)
 from homeassistant.const import CONF_NAME, CONF_PASSWORD, CONF_URL, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import (
@@ -86,6 +89,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     """Set up one controller."""
+    # First of all: a dashboard needs its cards while the controllers are off, too.
+    await async_load_card(hass)
     checks = hass.data[DATA_CHECKS]
     # Options may have changed, also when the controller is off.
     checks.async_reschedule(entry)
@@ -217,7 +222,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     entry.async_on_unload(status.async_add_listener(push.async_start))
     push.async_start()
 
-    await async_load_card(hass)
     entry.async_create_background_task(
         hass, _async_offer_peers(hass, client), f"fpp peers {entry.title}"
     )
@@ -249,18 +253,26 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         await early.async_forget(entry)
     if skips := hass.data.get(DATA_SKIPS):
         await skips.async_forget(entry)
+    _async_unload_card(hass, entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     """Unload a controller."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
+    _async_unload_card(hass, entry)
+    return True
+
+
+@callback
+def _async_unload_card(hass: HomeAssistant, entry: FppConfigEntry) -> None:
+    """Do without the cards once no controller is left, whether it is on or off."""
     if not any(
         other.entry_id != entry.entry_id
-        for other in hass.config_entries.async_loaded_entries(DOMAIN)
+        and other.state is not ConfigEntryState.NOT_LOADED
+        for other in hass.config_entries.async_entries(DOMAIN)
     ):
         async_unload_card(hass)
-    return True
 
 
 @callback

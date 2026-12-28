@@ -10,12 +10,14 @@ from typing import Any
 from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 import voluptuous as vol
 
 from .api import FppClient, FppError, default_argument
+from .check import DATA_CHECKS
 from .const import (
     CONF_DARK,
     CONF_DARK_BRIGHTNESS,
@@ -89,6 +91,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_extend)
     websocket_api.async_register_command(hass, ws_end_early)
     websocket_api.async_register_command(hass, ws_skip)
+    websocket_api.async_register_command(hass, ws_show_check)
     websocket_api.async_register_command(hass, ws_daylight)
     websocket_api.async_register_command(hass, ws_choose_daylight)
     websocket_api.async_register_command(hass, ws_link)
@@ -589,6 +592,29 @@ async def ws_skip(
     else:
         await skips.async_play_after_all(entry, msg.get("start"))
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "fpp/show_check", vol.Required("entity_id"): cv.entity_id}
+)
+@callback
+def ws_show_check(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send what the sensor of the show check has.
+
+    When Home Assistant starts while the controllers are off, there is no such
+    sensor until they are on.
+    """
+    if entry := _async_get_entry(hass, connection, msg, loaded=False):
+        checks = hass.data[DATA_CHECKS]
+        connection.send_result(
+            msg["id"],
+            {
+                "state": checks.get(entry).result or STATE_UNKNOWN,
+                "attributes": checks.async_describe(entry),
+            },
+        )
 
 
 @websocket_api.websocket_command(

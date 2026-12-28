@@ -259,8 +259,12 @@ class Skips:
             skip.start for skip in (known.skips if known else [])
         }
 
+    def describe(self, entry: FppConfigEntry) -> dict[str, Any]:
+        """Return the shows that do not play."""
+        return {"skipped": self.skipped(entry)}
+
     def skipped(self, entry: FppConfigEntry) -> list[dict[str, Any]]:
-        """Return the shows that do not play, for the card."""
+        """Return the shows that do not play, with their usual times."""
         known = self._known.get(entry.entry_id)
         now = timestamp()
         return [
@@ -844,6 +848,7 @@ async def async_setup_skips(hass: HomeAssistant) -> None:
     """Read what still has to be done, and go on with it."""
     skips = hass.data[DATA_SKIPS] = Skips(hass)
     await skips.async_load()
+    hass.data[DATA_CHECKS].also.append(skips.describe)
 
     async def started(_: HomeAssistant) -> None:
         await skips.async_start()
