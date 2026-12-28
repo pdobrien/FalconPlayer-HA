@@ -30,6 +30,7 @@ The attributes of **Show check**:
 | `checked`, `start` | When it checked, and when the show starts that it checked for |
 | `next_show`, `next_start` | The next show of the schedule, also while the player is off |
 | `usual_start` | When the schedule starts it, if it [starts early](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-a-show-early) today |
+| `skipped` | The shows that you chose to [skip](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show) |
 | `next_check` | When it checks by itself |
 
 The event is described under [events](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events#events).

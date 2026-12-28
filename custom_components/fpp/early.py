@@ -48,12 +48,16 @@ from .journal import DATA_JOURNALS
 from .logs import FPP
 from .moves import (
     DATA_MOVED,
-    HOLD,
+    FREE,
+    HELD,
+    WAITING,
+    async_hold,
     async_run,
     async_turn,
     clock,
     describe,
     find_runs,
+    is_skipped,
     local,
     move_error,
     name_of,
@@ -103,11 +107,6 @@ AHEAD = "ahead"  # the end is later for a moment
 SKIPPED = "skipped"  # the commands of the schedule are in the past
 OVER = "over"  # stopped before its usual time
 DONE = "done"  # and FPP is back to normal
-
-# Whether an automation still has to be off around its usual time
-WAITING = "waiting"
-HELD = "held"
-FREE = "free"
 
 
 @dataclass(slots=True)
@@ -224,15 +223,20 @@ class EarlyStarts:
             return None
         return dt_util.utc_from_timestamp(known.usual)
 
+    def moved_until(self, entry: FppConfigEntry) -> float:
+        """Return until when FPP must not load its schedule."""
+        known = self._known.get(entry.entry_id)
+        if known is None or known.phase in (PLANNED, OVER, DONE):
+            return 0
+        return known.usual + CLEAR + 60
+
     @callback
     def async_check_free(self, entry: FppConfigEntry) -> None:
         """Raise an error while FPP leaves out what comes before the usual start.
 
         FPP adds up shifts of its schedule, so there can only be one.
         """
-        known = self._known.get(entry.entry_id)
-        if known and known.phase not in (PLANNED, OVER, DONE):
-            at = known.usual + CLEAR + 60
+        if at := self.moved_until(entry):
             raise move_error("extend_started_early", time=clock(at))
 
     # What to do
@@ -261,7 +265,11 @@ class EarlyStarts:
             if there and status.state != STATE_IDLE:
                 raise move_error("early_playing")
         show = min(
-            (self._as_scheduled(old, show) for show in shows),
+            (
+                self._as_scheduled(old, show)
+                for show in shows
+                if not is_skipped(self._hass, entry.entry_id, show.start)
+            ),
             key=lambda show: (show.start.timestamp() <= now, show.start),
             default=None,
         )
@@ -514,27 +522,9 @@ class EarlyStarts:
 
     async def _async_hold(self, step: Step) -> float | None:
         """Keep an automation that ran early from running at its usual time."""
-        if step.entity_id is None or not step.done or step.hold == FREE:
+        if not step.done:
             return None
-        now = timestamp()
-        if now < step.at - HOLD:
-            return step.at - HOLD
-        try:
-            if now < step.at + HOLD:
-                if self._hass.states.is_state(step.entity_id, STATE_ON):
-                    step.hold = HELD
-                    await self._async_save()
-                    await async_turn(self._hass, step.entity_id, False)
-                elif step.hold == WAITING:
-                    step.hold = FREE  # Someone turned it off.
-                    return None
-                return step.at + HOLD
-            if step.hold == HELD:
-                await async_turn(self._hass, step.entity_id, True)
-        except HomeAssistantError as err:
-            LOGGER.error("Could not hold %s: %s", step.entity_id, err)
-        step.hold = FREE
-        return None
+        return await async_hold(self._hass, step, self._async_save)
 
     async def _async_go_on(self, entry: FppConfigEntry, known: Early) -> float | None:
         """Take the show as far as it can go now. Return when to look again."""

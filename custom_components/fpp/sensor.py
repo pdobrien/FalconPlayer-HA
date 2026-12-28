@@ -58,6 +58,7 @@ from .plugins import (
     name_song,
     next_request,
 )
+from .skip import DATA_SKIPS
 
 PARALLEL_UPDATES = 0
 
@@ -648,4 +649,5 @@ class FppShowCheck(FppEntity[FppSystemCoordinator], SensorEntity):
             # When the schedule starts it, if it starts early today
             "usual_start": usual and usual.isoformat(),
             "next_check": next_check and next_check.isoformat(),
+            "skipped": self.hass.data[DATA_SKIPS].skipped(self._entry),
         }

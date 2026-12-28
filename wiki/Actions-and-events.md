@@ -46,6 +46,19 @@ data:
 
 Up to 120 minutes. When you do this again, it adds up. See [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show) for what moves with it, and the limits.
 
+### Skip next show
+
+```yaml
+action: fpp.skip_next_show
+target:
+  entity_id: media_player.fpp
+data:
+  automations:
+    - automation.outlets_on
+```
+
+With `skip: false`, a skipped show plays after all. See [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show) for what is left out.
+
 ### End show early
 
 ```yaml

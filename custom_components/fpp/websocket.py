@@ -57,6 +57,7 @@ from .levels import DATA_LEVELS, DATA_VOLUMES
 from .outlook import DATA_OUTLOOKS
 from .pixels import DATA_PIXELS
 from .plugins import name_item, name_request, next_request, wants_tags
+from .skip import DATA_SKIPS
 from .testing import PATTERNS
 from .wiring import DATA_WIRING
 
@@ -87,6 +88,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_early)
     websocket_api.async_register_command(hass, ws_extend)
     websocket_api.async_register_command(hass, ws_end_early)
+    websocket_api.async_register_command(hass, ws_skip)
     websocket_api.async_register_command(hass, ws_daylight)
     websocket_api.async_register_command(hass, ws_choose_daylight)
     websocket_api.async_register_command(hass, ws_link)
@@ -549,6 +551,43 @@ async def ws_early(
         await early.async_cancel(entry)
     else:
         await early.async_start_early(entry, start, automations)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/skip",
+        vol.Required("entity_id"): cv.entity_id,
+        # Which show this is about, by its usual start
+        vol.Optional("start"): vol.All(vol.Coerce(float), vol.Range(0)),
+        # Those on the card, which do not run if they are for the show.
+        vol.Optional("automations", default=[]): [cv.entity_domain("automation")],
+        # Without it, this only tells what would not happen. False takes it back.
+        vol.Optional("skip"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_skip(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Skip the next show, with everything that belongs to it.
+
+    This also works while the controllers are off.
+    """
+    if not (entry := _async_get_entry(hass, connection, msg, loaded=False)):
+        return
+    automations = msg["automations"]
+    for entity_id in automations:
+        if not connection.user.permissions.check_entity(entity_id, POLICY_CONTROL):
+            raise Unauthorized(entity_id=entity_id)
+    skips = hass.data[DATA_SKIPS]
+    if "skip" not in msg:
+        connection.send_result(msg["id"], await skips.async_preview(entry, automations))
+        return
+    if msg["skip"]:
+        await skips.async_skip(entry, automations, msg.get("start"))
+    else:
+        await skips.async_play_after_all(entry, msg.get("start"))
     connection.send_result(msg["id"])
 
 

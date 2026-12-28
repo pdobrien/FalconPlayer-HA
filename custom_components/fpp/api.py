@@ -985,6 +985,31 @@ class FppClient:
         """List what the schedule still does, with the times as they are now."""
         return parse_schedule(await self._get("fppd/schedule"))[1]
 
+    async def get_loaded_schedule(self) -> dict[str, Any]:
+        """Return the schedule as FPP has it now, with its entries."""
+        return _dict(_dict(await self._get("fppd/schedule")).get("schedule"))
+
+    async def get_schedule_entries(self) -> list[dict[str, Any]]:
+        """Return the saved schedule."""
+        entries = await self._get("schedule")
+        if not isinstance(entries, list) or not all(
+            isinstance(entry, dict) for entry in entries
+        ):
+            raise FppResponseError("The schedule is not a list")
+        return entries
+
+    async def save_schedule_entries(self, entries: list[dict[str, Any]]) -> None:
+        """Save a schedule. FPP answers with what it saved."""
+        status, text = await self._request("POST", "schedule", entries)
+        if status != HTTPStatus.OK:
+            raise FppResponseError(f"HTTP {status} when saving the schedule")
+        try:
+            saved = json.loads(text)
+        except ValueError:
+            saved = None
+        if saved != entries:
+            raise FppResponseError("The schedule was not saved")
+
     async def reload_schedule(self) -> None:
         """Make FPP read its schedule again."""
         status, _ = await self._request("POST", "schedule/reload")

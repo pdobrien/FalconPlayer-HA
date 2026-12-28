@@ -47,6 +47,7 @@ from .entity import FppEntity, is_remote
 from .extend import DATA_EXTENSIONS
 from .levels import DATA_VOLUMES
 from .plugins import name_song
+from .skip import DATA_SKIPS
 from .testing import DEFAULT_PATTERN, DEFAULT_SPEED
 
 PARALLEL_UPDATES = 0
@@ -450,6 +451,15 @@ class FppMediaPlayer(FppEntity[FppStatusCoordinator], MediaPlayerEntity):
         await self.hass.data[DATA_EXTENSIONS].async_extend(
             self.coordinator.config_entry, None, sooner=at.timestamp()
         )
+
+    async def async_skip_next_show(self, skip: bool, automations: list[str]) -> None:
+        """Do without the next show, or with it after all."""
+        skips = self.hass.data[DATA_SKIPS]
+        entry = self.coordinator.config_entry
+        if skip:
+            await skips.async_skip(entry, automations)
+        else:
+            await skips.async_play_after_all(entry)
 
     async def async_stop_test(self) -> None:
         """Stop testing."""

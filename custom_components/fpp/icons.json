@@ -200,6 +200,9 @@
     "run_command": {
       "service": "mdi:console-line"
     },
+    "skip_next_show": {
+      "service": "mdi:calendar-remove"
+    },
     "start_playlist": {
       "service": "mdi:playlist-play"
     },

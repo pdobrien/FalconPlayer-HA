@@ -17,6 +17,7 @@ Always on top. It has the song, the string of lights that shows how far it is, a
 
 - Start a playlist or a single sequence, and choose whether it repeats. During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing.
 - **Stop** asks whether to stop now, after this item, or after this loop.
+- **Skip** leaves out the next show, with everything that belongs to it. See [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show).
 - **End early** lets a show of the schedule end sooner, for tonight only, and moves everything that follows it. See [End a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/End-a-show-early).
 - **Extend** makes a show of the schedule longer, for tonight only, and the automations on this card that follow it wait. It is only there while such a show plays. See [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show).
 - Volume and brightness, of the player or of all controllers together. **Link the controllers** is where you choose that. Brightness needs the `fpp-brightness` plugin. See [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#choose-how-the-controllers-go-together).

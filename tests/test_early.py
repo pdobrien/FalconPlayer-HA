@@ -19,6 +19,7 @@ from custom_components.fpp.check import DATA_CHECKS
 from custom_components.fpp.early import DATA_EARLY, EarlyStarts
 from custom_components.fpp.extend import DATA_EXTENSIONS, Extensions
 from custom_components.fpp.journal import DATA_JOURNALS
+from custom_components.fpp.skip import Skips
 
 from .conftest import add
 from .fake_fpp import FakeFpp
@@ -169,10 +170,12 @@ class Day:
         self.freezer = freezer
         self.log: list[tuple[str, str]] = []
         self.waits: list[float] = []
+        self.player = Player
+        self.polls = False
 
     async def begin(self, when: str, power: bool, **options: Any) -> Any:
         self.freezer.move_to(dt_util.utc_from_timestamp(at(when)))
-        self.fpp = Player()
+        self.fpp = self.player()
         await self.fpp.start()
         assert await async_setup_component(
             self.hass,
@@ -211,10 +214,14 @@ class Day:
             fpp = self.fpp
             coming = [
                 end,
-                now + 300,
+                now + (900 if self.polls else 300),
                 *self.waits,
                 fpp.up_at,
-                *(at(clock) for clock in ("17:10", "17:15", "17:29:30", "22:01")),
+                *(
+                    at(clock, days)
+                    for clock in ("17:10", "17:15", "17:29:30", "22:01")
+                    for days in range(3)
+                ),
                 *(item[1] for item in (fpp.loaded or [])),
                 *(second for show in fpp.shows for second in show[1:]),
                 fpp.show_end or 0,
@@ -223,6 +230,9 @@ class Day:
             self.freezer.move_to(dt_util.utc_from_timestamp(then))
             fpp.tick()
             async_fire_time_changed(self.hass)
+            if self.polls:
+                # Timers of coordinators do not follow the time of a test.
+                await self.entry.runtime_data.status.async_refresh()
             await self.hass.async_block_till_done()
             fpp.tick()
 
@@ -256,7 +266,9 @@ async def day(
     monkeypatch.setattr("custom_components.fpp.extend.LOOK_DELAY", 0)
     new = Day(hass, freezer)
 
-    def listen(kind: type[EarlyStarts | Extensions]) -> None:
+    monkeypatch.setattr("custom_components.fpp.skip.LOOK_DELAY", 0)
+
+    def listen(kind: type[EarlyStarts | Extensions | Skips]) -> None:
         wait = kind._async_wait
 
         def tell(self: Any, entry_id: str, until: float) -> None:
@@ -267,6 +279,7 @@ async def day(
 
     listen(EarlyStarts)
     listen(Extensions)
+    listen(Skips)
     monkeypatch.setattr("custom_components.fpp.coordinator.RETRY_DELAY", 0)
     yield new
     # Their timers would outlast the test.

@@ -35,7 +35,7 @@ from .const import (
 )
 from .coordinator import FppConfigEntry
 from .entity import device_id, is_remote
-from .moves import moved_start
+from .moves import is_skipped, moved_start
 from .pixels import DATA_PIXELS
 from .wiring import DATA_WIRING
 
@@ -344,6 +344,12 @@ class ShowChecks:
                 # Then FPP lists none. That may be a mistake, so warn before
                 # the next one, and leave it at that.
                 shows = tuple(sorted(known.shows, key=lambda show: show.start)[:1])
+            # Someone wants to do without these.
+            shows = tuple(
+                show
+                for show in shows
+                if not is_skipped(self._hass, entry.entry_id, show.start)
+            )
             over = [
                 show.end.timestamp()
                 for show in (*shows, *known.shows)
@@ -380,6 +386,30 @@ class ShowChecks:
         ]
         self._save()
         self._schedule(entry.entry_id)
+
+    @callback
+    def async_leave_out(self, entry: FppConfigEntry, start: datetime) -> None:
+        """Do not expect a show, also while the player is off."""
+        known = self.get(entry)
+        known.shows = [
+            show
+            for show in known.shows
+            if abs(show.start - start) > timedelta(seconds=2)
+        ]
+        self._save()
+        self._schedule(entry.entry_id)
+
+    @callback
+    def async_put_back(self, entry: FppConfigEntry, show: FppShow) -> None:
+        """Expect a show after all."""
+        self.async_leave_out(entry, show.start)
+        self.get(entry).shows.append(show)
+        self._schedule(entry.entry_id)
+
+    @callback
+    def async_changed(self, entry: FppConfigEntry) -> None:
+        """Tell the entities that something else about the shows is new."""
+        self._changed(entry.entry_id)
 
     @callback
     def async_reschedule(self, entry: FppConfigEntry) -> None:

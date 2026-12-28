@@ -554,8 +554,15 @@ const STYLE = `
     border-radius: 50%; background: #fff; transition: transform .15s; }
   button.switch[aria-checked="true"]::before { background: var(--primary-color); }
   button.switch[aria-checked="true"]::after { transform: translateX(18px); }
-  .next { display: flex; gap: 12px; align-items: start; }
-  .next .plain { flex: 1; }
+  .next { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: start; }
+  .next .plain { flex: 100 1 210px; }
+  .next .row { flex: 1 0 auto; gap: 8px; }
+  .next .row > button { flex: 1 0 auto; white-space: nowrap; }
+  .skipped { display: grid; gap: 8px; }
+  .skipped > div { display: flex; gap: 12px; align-items: center; }
+  .skipped p { flex: 1; margin: 0; }
+  .skipped .failed { color: var(--error-color, #e5383b); }
+  .moves.gone li { grid-template-columns: 1fr auto; }
   .check { display: grid; grid-template-columns: 10px 1fr auto; gap: 2px 12px; align-items: center;
     font-size: 14px; line-height: 1.4; color: var(--secondary-text-color); }
   .check b { font-weight: 500; color: var(--primary-text-color); }
@@ -955,14 +962,39 @@ class FppCard extends HTMLElement {
         "div",
         { className: "next" },
         fold("shows"),
-        ref(
-          "early",
-          el(
-            "button",
-            { "aria-expanded": "false", onclick: () => this._toggleEarly(refs.earlyBox.hidden) },
-            "Start early",
+        el(
+          "div",
+          { className: "row" },
+          ref(
+            "skip",
+            el(
+              "button",
+              { "aria-expanded": "false", onclick: () => this._toggleSkip(refs.skipBox.hidden) },
+              "Skip",
+            ),
+          ),
+          ref(
+            "early",
+            el(
+              "button",
+              { "aria-expanded": "false", onclick: () => this._toggleEarly(refs.earlyBox.hidden) },
+              "Start early",
+            ),
           ),
         ),
+      ),
+    );
+    // The shows that do not play, each with a way back
+    const skipped = ref("skipped", el("div", { className: "skipped", role: "status", hidden: true }));
+    const skipBox = ref(
+      "skipBox",
+      el(
+        "div",
+        { className: "longer early", hidden: true },
+        ref("skipText", el("p", { role: "status", hidden: true })),
+        ref("skipMoves", el("ul", { className: "moves gone", hidden: true })),
+        ref("skipHint", el("p", { className: "muted", hidden: true })),
+        ref("skipDo", el("button", { className: "main", hidden: true, onclick: () => this._skipShow() })),
       ),
     );
     const earlyBox = ref(
@@ -1175,7 +1207,7 @@ class FppCard extends HTMLElement {
           "div",
           { className: "halves" },
           el("div", { className: "half" }, now, strand),
-          ref("coming", el("div", { className: "half" }, queue, next, earlyBox, check, sky)),
+          ref("coming", el("div", { className: "half" }, queue, skipped, next, skipBox, earlyBox, check, sky)),
         ),
       ),
       ref("errors", el("ul", { className: "errors", "aria-label": "Problems" })),
@@ -1598,6 +1630,11 @@ class FppCard extends HTMLElement {
     setHidden(refs.early, !early);
     setText(refs.early, usual ? "Change" : "Start early");
     if (!early && !refs.earlyBox.hidden) this._toggleEarly(false);
+    // An older version of the integration does not know about it.
+    const skip = known && !active && check?.skipped !== undefined;
+    setHidden(refs.skip, !skip);
+    if (!skip && !refs.skipBox.hidden) this._toggleSkip(false);
+    this._updateSkipped(config.schedule ? (check?.skipped ?? []) : []);
 
     const calendar = this._state(this._main, "calendar.shows");
     const key = `${calendar?.entity_id} ${start?.state} ${Math.floor(Date.now() / 36e5)}`;
@@ -1605,6 +1642,36 @@ class FppCard extends HTMLElement {
       this._showsKey = key;
       this._loadShows(calendar.entity_id);
     }
+  }
+
+  /** The shows that someone chose to skip. */
+  _updateSkipped(shows) {
+    const { skipped } = this._refs;
+    const key = JSON.stringify([shows, this._skipFailed, this._day(new Date())]);
+    if (key === this._skippedKey) return;
+    this._skippedKey = key;
+    setHidden(skipped, !shows.length);
+    skipped.replaceChildren(
+      ...shows.map(({ name, start }) => {
+        const button = el("button", {}, "Play after all");
+        button.onclick = async () => {
+          button.disabled = true;
+          try {
+            await this._askSkip({ skip: false, start: Date.parse(start) / 1000 });
+            this._skipFailed = undefined;
+          } catch (error) {
+            this._skipFailed = error.message;
+          }
+          button.disabled = false;
+          this._skippedKey = undefined;
+          this._update();
+        };
+        const text = el("p", {});
+        this._say(text, "Skipped: ", name, `, ${this._when(new Date(start))}`);
+        return el("div", {}, text, button);
+      }),
+      ...(this._skipFailed && shows.length ? [el("p", { className: "failed" }, this._skipFailed)] : []),
+    );
   }
 
   /** Whether everything is ready for the next show. Also works while the player is off. */
@@ -4474,6 +4541,7 @@ class FppCard extends HTMLElement {
 
   _toggleEarly(open) {
     const { _refs: refs } = this;
+    if (open) this._toggleSkip(false);
     setHidden(refs.earlyBox, !open);
     refs.early.setAttribute("aria-expanded", String(open));
     this._earlyPlan = this._earlyWanted = this._earlyAsked = undefined;
@@ -4573,6 +4641,72 @@ class FppCard extends HTMLElement {
       this._showEarly({ problem: error.message });
     } finally {
       for (const control of controls) control.disabled = false;
+    }
+  }
+
+  // A show that does not play, and what belongs to it
+
+  _askSkip(more = {}) {
+    const automations = this._config.automations.filter((id) => id.startsWith("automation."));
+    return this._hass.callWS({ type: `${PLATFORM}/skip`, entity_id: this._entity, automations, ...more });
+  }
+
+  async _toggleSkip(open) {
+    const { _refs: refs } = this;
+    if (open) this._toggleEarly(false);
+    setHidden(refs.skipBox, !open);
+    refs.skip.setAttribute("aria-expanded", String(open));
+    this._skipPlan = undefined;
+    const asked = (this._skipAsked = {});
+    this._showSkip();
+    if (!open) return;
+    let plan;
+    try {
+      plan = await this._askSkip();
+    } catch (error) {
+      plan = { problem: error.message };
+    }
+    if (asked === this._skipAsked) this._showSkip(plan);
+  }
+
+  _showSkip(plan = undefined) {
+    const { _refs: refs } = this;
+    const { problem, items = [], begun, other, start, show } = plan ?? {};
+    const time = (at) => this._time(new Date(at * 1000));
+    this._skipPlan = problem ? undefined : plan;
+    setHidden(refs.skipText, !plan);
+    refs.skipText.classList.toggle("failed", Boolean(problem));
+    const when = start ? this._when(new Date(start * 1000)) : "";
+    setText(refs.skipText, problem || (plan ? `${show}, ${when}, does not play, and this does not happen:` : ""));
+    setHidden(refs.skipMoves, !items.length);
+    refs.skipMoves.replaceChildren(
+      ...items.map(({ name, at }) => el("li", {}, el("span", {}, name), el("s", {}, time(at)))),
+    );
+    let hint = "";
+    if (begun) hint = "Some of what comes before the show has happened already. So everything after it still happens, such as turning the power off.";
+    else if (other)
+      hint = `${other.name} still plays ${this._when(new Date(other.start * 1000))}. So what comes before and after the shows of that evening still happens.`;
+    else if (items.length && !items.some(({ automation }) => automation))
+      hint = this._config.automations.length
+        ? "None of the automations on this card runs for this show at a fixed time, sunrise or sunset."
+        : "Do automations turn on the power of your controllers, or turn off the lights of your house? Add them to this card, and they are skipped too.";
+    setHidden(refs.skipHint, !hint);
+    setText(refs.skipHint, hint);
+    setHidden(refs.skipDo, !this._skipPlan);
+    setText(refs.skipDo, "Skip this show");
+  }
+
+  async _skipShow() {
+    const { skipDo } = this._refs;
+    const { start } = this._skipPlan;
+    skipDo.disabled = true;
+    try {
+      await this._askSkip({ skip: true, start });
+      this._toggleSkip(false);
+    } catch (error) {
+      this._showSkip({ problem: error.message });
+    } finally {
+      skipDo.disabled = false;
     }
   }
 

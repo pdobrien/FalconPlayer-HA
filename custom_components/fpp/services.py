@@ -123,6 +123,17 @@ def async_setup_services(hass: HomeAssistant) -> None:
     service.async_register_platform_entity_service(
         hass,
         DOMAIN,
+        "skip_next_show",
+        entity_domain=MEDIA_PLAYER_DOMAIN,
+        schema={
+            vol.Optional("skip", default=True): cv.boolean,
+            vol.Optional("automations", default=[]): cv.entities_domain("automation"),
+        },
+        func="async_skip_next_show",
+    )
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
         "stop_test",
         entity_domain=MEDIA_PLAYER_DOMAIN,
         schema=None,

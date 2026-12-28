@@ -46,7 +46,7 @@ from .const import (
     SYSTEM_SCAN_INTERVAL,
     TEST_SCAN_INTERVAL,
 )
-from .moves import moved_start, without_repeating
+from .moves import is_skipped, moved_start, without_repeating
 
 if TYPE_CHECKING:
     from .plugins import FppPluginCoordinator, RemoteFalconCoordinator
@@ -243,6 +243,11 @@ class FppStatusCoordinator(FppCoordinator[FppStatus]):
 
     async def _async_read(self) -> FppStatus:
         status = self._leave_out(await self.client.get_status())
+        if status.next_start and is_skipped(
+            self.hass, self.config_entry.entry_id, status.next_start
+        ):
+            # Until FPP can be told, or knows it
+            status = replace(status, next_playlist=None, next_start=None)
         if status.next_start:
             start = moved_start(
                 self.hass, self.config_entry.entry_id, status.next_start

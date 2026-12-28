@@ -14,7 +14,7 @@ from homeassistant.util import dt as dt_util
 from .api import FppShow
 from .coordinator import FppConfigEntry, FppSystemCoordinator
 from .entity import FppEntity, async_remove_entities, is_remote
-from .moves import moved_start
+from .moves import is_skipped, moved_start
 
 PARALLEL_UPDATES = 0
 
@@ -55,6 +55,7 @@ class FppShowCalendar(FppEntity[FppSystemCoordinator], CalendarEntity):
         return [
             replace(show, start=moved_start(self.hass, self._entry_id, show.start))
             for show in self.coordinator.data.shows
+            if not is_skipped(self.hass, self._entry_id, show.start)
         ]
 
     @property

@@ -47,6 +47,7 @@ from .pixels import DATA_PIXELS, PixelCounts
 from .plugins import FppPluginCoordinator, RemoteFalconCoordinator, wants_tags
 from .push import FppPush
 from .services import async_setup_services
+from .skip import DATA_SKIPS, async_setup_skips
 from .songs import FppFiles, FppSongs
 from .testing import FppTester
 from .watch import async_watch_show
@@ -78,6 +79,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     levels.on_by_hand.append(daylight.async_by_hand)
     await async_setup_early(hass)
     await async_setup_extensions(hass)
+    await async_setup_skips(hass)
     await async_setup_outlooks(hass)
     return True
 
@@ -131,6 +133,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     @callback
     def update_checks() -> None:
         checks.async_update(entry)
+        hass.data[DATA_SKIPS].async_seen(entry)
 
     update_checks()
     entry.async_on_unload(system.async_add_listener(update_checks))
@@ -244,6 +247,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         await extensions.async_forget(entry)
     if early := hass.data.get(DATA_EARLY):
         await early.async_forget(entry)
+    if skips := hass.data.get(DATA_SKIPS):
+        await skips.async_forget(entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:

@@ -516,6 +516,16 @@ class Extensions:
             self._note(entry, True, f"FPP did not move: {', '.join(missing)}")
             raise move_error("extend_not_moved", names=", ".join(missing))
 
+    def moved_until(self, entry: FppConfigEntry) -> float:
+        """Return until when FPP must not load its schedule.
+
+        It would forget what still waits after a longer show.
+        """
+        if not (known := self._known.get(entry.entry_id)) or not known.seconds:
+            return 0
+        last = max([known.end, *(at for _, at in known.items)])
+        return last + max(known.seconds, 0) + BEYOND
+
     @callback
     def _note(self, entry: FppConfigEntry, problem: bool, text: str) -> None:
         self._hass.data[DATA_JOURNALS].async_add(entry, FPP, problem, text)

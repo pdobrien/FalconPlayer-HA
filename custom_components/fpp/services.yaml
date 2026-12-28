@@ -147,6 +147,23 @@ test_lights:
       selector:
         duration:
 
+skip_next_show:
+  target:
+    entity:
+      integration: fpp
+      domain: media_player
+  fields:
+    automations:
+      selector:
+        entity:
+          multiple: true
+          filter:
+            domain: automation
+    skip:
+      default: true
+      selector:
+        boolean:
+
 end_show_early:
   target:
     entity:

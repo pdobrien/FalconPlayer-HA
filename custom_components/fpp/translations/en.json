@@ -494,6 +494,15 @@
     "same_light": {
       "message": "Enter two different values"
     },
+    "skip_changed": {
+      "message": "The next show is another one by now. Look again before you skip it"
+    },
+    "skip_no_show": {
+      "message": "There is no next show in the schedule that Home Assistant knows of"
+    },
+    "skip_none": {
+      "message": "No show is being skipped"
+    },
     "sun_order": {
       "message": "In daylight, the sun has to be higher than when it is dark"
     },
@@ -785,6 +794,20 @@
         }
       },
       "name": "Run command"
+    },
+    "skip_next_show": {
+      "name": "Skip next show",
+      "description": "Does without the next show of the schedule, and without what FPP does for it. The show after that plays as usual.",
+      "fields": {
+        "automations": {
+          "name": "Automations",
+          "description": "Those that belong to your shows, such as for the power of the controllers. They do not run for this show, if they run at a fixed time, sunrise or sunset."
+        },
+        "skip": {
+          "name": "Skip",
+          "description": "Turn this off to let a skipped show play after all."
+        }
+      }
     },
     "start_playlist": {
       "description": "Starts a playlist or sequence.",

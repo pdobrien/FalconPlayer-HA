@@ -228,6 +228,10 @@ class FakeFpp:
         # Commands of the schedule with their times, and how FPP has them now
         self.entries: list[tuple[str, int]] = []
         self.loaded: list[tuple[str, int]] | None = None
+        self.saves = 0
+        # The saved schedule, and what fppd makes of its entries
+        self.file: list[dict[str, Any]] = []
+        self.file_entries: list[dict[str, Any]] = []
         self.entry_args: dict[str, list[Any]] = {}
         self.entry_hosts: dict[str, str] = {}
         self.entry_ids: dict[str, int] = {}
@@ -396,6 +400,7 @@ class FakeFpp:
                     "args": [name, "true", "false"],
                     "startTime": start,
                     "endTime": end,
+                    "id": self.entry_ids.get(name),
                 }
                 for name, start, end in self.shows
             ]
@@ -419,6 +424,7 @@ class FakeFpp:
                     "schedule": {
                         "enabled": self.scheduler_enabled,
                         "items": [other, *items],
+                        "entries": self.file_entries,
                     }
                 }
             )
@@ -496,6 +502,13 @@ class FakeFpp:
             if name in self.settings:
                 result["value"] = self.settings[name]
             return web.json_response(result)
+        if path == "schedule":
+            if not get:
+                if self.stuck:
+                    return web.Response(status=500, text="Unable to open")
+                self.file = await request.json()
+                self.saves += 1
+            return web.json_response(self.file)
         if path == "schedule/reload" and request.method == "POST":
             self.load_schedule()
             return web.json_response({"Status": "OK", "Message": ""})
