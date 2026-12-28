@@ -34,7 +34,7 @@ During a show:
 - **End early** lets it end sooner, and moves everything that follows it. See [End a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/End-a-show-early).
 - **Extend** makes it longer, and what follows it waits. See [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show).
 
-The automations that move, or are left out, are those of the [Automations](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#automations) block. While something plays that FPP's schedule did not start, there is nothing to change here.
+The automations that move, or are left out, are those under [Automations](#automations). While something plays that FPP's schedule did not start, there is nothing to change here.
 
 ## Preshow check
 
@@ -53,17 +53,36 @@ Whether the brightness follows the light outside, and what it is doing now. Open
 
 The weather now, and rain, snow and wind that are expected in the next 24 hours, also while the block is closed. For the weather now, choose a weather entity in the settings of this card. Open it to see how the weather is during the show, and to choose the limits, the forecasts, the phones and the quiet hours, and to send a test message. Only an administrator can change them. The alerts need a weather integration with a forecast by the hour. See [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts).
 
-## Switches
+## Home Assistant entities
 
-The switches and lights you choose, such as those of your power supplies.
+What else belongs to your show: the outlets of the controllers, other switches and lights, and automations. Choose them in the settings of the card.
 
-### WLED
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/entities.png" alt="The outlets of the controllers, other switches, and automations" width="390">
 
-Home Assistant has its own [WLED integration](https://www.home-assistant.io/integrations/wled/), so this one does not add WLED controllers. Set that up first. It usually finds them by itself. Then add their lights in the settings of this card, under **Switches**, to turn them on and off next to your show. With several segments, the master light is the one for all of them.
+### Controller power
+
+If smart plugs power your controllers, tell which one powers what: select **Choose the outlets of your controllers**. Several controllers can share an outlet. You only have to do this once, also with several cards. The same setting is in the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#power-updates-mqtt-and-lights) of each controller, for outlets that are not on the card.
+
+Then a controller without power is no longer a surprise:
+
+- While its outlet is off, the controller is *Off*, and that is not a problem. For three minutes after the outlet goes on, it is *Starting*.
+- The [preshow check](#preshow-check) tells that a controller has no power, and which outlet is off.
+- During a show, you still hear about a remote whose outlet is off, because its lights stay dark. When the outlet of the player goes off, the show is over, and you hear nothing.
+- Turning an outlet off takes a second tap while a controller on it still runs. FPP writes to its SD card, and cutting the power can damage that. **Shutdown** in FPP's schedule or on the page of the device turns FPP off first.
+
+An outlet that is not available says nothing about its controllers, so then they are not reachable, as without an outlet.
+
+### Switches
+
+All others, such as the lights of your house.
+
+#### WLED
+
+Home Assistant has its own [WLED integration](https://www.home-assistant.io/integrations/wled/), so this one does not add WLED controllers. Set that up first. It usually finds them by itself. Then add their lights in the settings of this card, as switches, to turn them on and off next to your show. With several segments, the master light is the one for all of them.
 
 If FPP sends your show to a WLED controller, keep its **Live override** in Home Assistant off. When it is on, WLED plays its own effects and ignores what FPP sends.
 
-## Automations
+### Automations
 
 The ones you choose. Turn them on or off, and see when they last ran. **Run now** also works while one is disabled, and skips its conditions. During a show it asks again. Turning one off does not stop it when it is already running.
 
@@ -90,7 +109,7 @@ FPP turns the ports on when the lights start and off when they stop, so a port y
 
 A fuse trips because a port draws too much, often because of water or a damaged wire. Look at the props on that port before you reset it. If the cause is still there, it trips again.
 
-When you know that a warning of FPP is harmless, choose **Ignore** next to it. It no longer counts as a problem on that controller, also when the measured values in it change. To take that back, choose **Stop ignoring**, or use the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#updates-mqtt-and-lights) of that controller.
+When you know that a warning of FPP is harmless, choose **Ignore** next to it. It no longer counts as a problem on that controller, also when the measured values in it change. To take that back, choose **Stop ignoring**, or use the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#power-updates-mqtt-and-lights) of that controller.
 
 ![An opened controller with its ports, a light test, and the form of a command](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/sections.png)
 
@@ -131,15 +150,15 @@ blocks:  # in this order; all of them when left out. New blocks do not appear by
   - check
   - daylight
   - alerts
-  - switches
-  - automations
+  - entities
   - cameras
   - controllers
   - plugins
   - test
   - commands
   - logs
-power:  # switches and lights
+power:  # the outlets of your controllers, and other switches and lights
+  - switch.controllers
   - switch.porch_lights
 automations:
   - automation.turn_on_the_power_supplies
@@ -152,4 +171,4 @@ presets: true
 levels: true  # volume and brightness
 ```
 
-Before version 0.19.0, what is now in `timing`, `check` and the weather in `alerts` was a part of `show` and `play`. So these three do appear in a list with `show`, `alerts` only with a weather entity. To leave one out, add for example `timing: false`. The settings of the card do that by themselves.
+Before version 0.19.0, what is now in `timing`, `check` and the weather in `alerts` was a part of `show` and `play`. So these three do appear in a list with `show`, `alerts` only with a weather entity. To leave one out, add for example `timing: false`. The settings of the card do that by themselves. The blocks `switches` and `automations` are now one, `entities`, and the old names still work.

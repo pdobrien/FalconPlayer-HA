@@ -7,7 +7,7 @@
 - Look at its *Wi-Fi signal*. -70 dBm or lower is weak. The signal does not show interference, so a good value does not rule out Wi-Fi.
 - Use an IP address instead of a name that ends in *.local*. Select **Reconfigure** in the menu of the controller's entry.
 
-**It is off most of the day.** Turn your controllers off as you like. Home Assistant finds them again within a minute or two after they start.
+**It is off most of the day.** Turn your controllers off as you like. Home Assistant finds them again within a minute or two after they start. If a smart plug powers them, [choose it on the card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power). Then the card says *Off* in place of *Not reachable*.
 
 ## The cards
 

@@ -1,4 +1,4 @@
-Each controller has its own options. Go to **Settings > Devices & services > Falcon Player** and select the gear next to a controller. A player has all of these subjects. A controller in remote mode only has *Updates, MQTT and lights*.
+Each controller has its own options. Go to **Settings > Devices & services > Falcon Player** and select the gear next to a controller. A player has all of these subjects. A controller in remote mode only has *Power, updates, MQTT and lights*.
 
 ## Show check and messages
 
@@ -70,10 +70,11 @@ Only when the plugin is on the player.
 | --- | --- |
 | Remote Falcon API access token, API secret key | Shows requests as soon as visitors make them. See [how to get them](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token) |
 
-## Updates, MQTT and lights
+## Power, updates, MQTT and lights
 
 | Option | Default | What it does |
 | --- | --- | --- |
+| Outlet that powers this controller | none | A switch, light or toggle. While it is off, the controller is off on purpose, and not a problem. You can also choose it on the [dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power) |
 | Update interval | 10 seconds | How often to ask the controller for its status, from 2 to 300 seconds. See [what it asks](https://github.com/pdobrien/FalconPlayer-HA/wiki/How-it-works#what-it-asks-and-how-often). [Out of step](https://github.com/pdobrien/FalconPlayer-HA/wiki/Entities#playing) needs 30 seconds or less |
 | Use MQTT for instant updates | on | Does nothing until FPP [uses the same broker](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation#instant-updates-with-mqtt-optional) |
 | MQTT topic | found by itself | Only needed when it is not found. It looks like `falcon/player/FPP` |

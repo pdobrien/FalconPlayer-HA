@@ -14,7 +14,7 @@ This is for today only, and the show still ends at its usual time. What normally
 | 17:29 | Turn the lights of the house off | An automation on your card | 15:59 |
 | 17:30 | The show starts | FPP's schedule | 16:00 |
 
-- **Automations** move if they are in the **Automations** block of the card and run at a fixed time. All others are left alone. It is the same as when you [extend a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show#which-automations-move). At its usual time, such an automation is disabled for a minute, so it does not run twice.
+- **Automations** move if they are on the card, under **Automations**, and run at a fixed time. All others are left alone. It is the same as when you [extend a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show#which-automations-move). At its usual time, such an automation is disabled for a minute, so it does not run twice.
 - **Commands of FPP's schedule** run early too, and FPP leaves them out at their usual time.
 - **The rest follows:** *Next scheduled start*, the calendar, the [check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show) and the [brightness by daylight](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#brightness-by-daylight) go by the new time. So an automation that uses that sensor or the calendar as its trigger runs early by itself, also when it is not on the card.
 

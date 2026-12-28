@@ -23,7 +23,7 @@ Each controller is asked separately. Your lights never wait for Home Assistant: 
 | Tailscale | Every 5 minutes during a show, otherwise every minute | The same |
 | Logs | Every minute during a show, otherwise every 5. Every 15 seconds while you look at them. Only files that grew | `file/Logs/…` |
 
-This is about 20 small requests a minute for a controller without plugins, and about 30 when it measures current or has the brightness plugin. You can lower this with the [update interval](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#updates-mqtt-and-lights).
+This is about 20 small requests a minute for a controller without plugins, and about 30 when it measures current or has the brightness plugin. You can lower this with the [update interval](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#power-updates-mqtt-and-lights).
 
 ### What MQTT adds
 
@@ -103,7 +103,7 @@ All of it is in [custom_components/fpp](https://github.com/pdobrien/FalconPlayer
 | --- | --- |
 | `api.py` | Every request to FPP |
 | `coordinator.py`, `push.py`, `names.py` | Asking regularly, MQTT, and *.local* names |
-| `check.py`, `watch.py`, `alerts.py` | The check before a show, problems during it, and messages |
+| `check.py`, `watch.py`, `power.py`, `alerts.py` | The check before a show, problems during it, the outlets of the controllers, and messages |
 | `early.py`, `extend.py`, `skip.py`, `moves.py`, `schedule.py` | Starting early, extending, ending early and skipping, and what has to change for that |
 | `levels.py`, `daylight.py` | Brightness and volume |
 | `outlook.py` | Weather alerts |
