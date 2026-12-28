@@ -848,7 +848,7 @@ class FppCard extends HTMLElement {
     this._blocks = {};
     const block = (name, ...parts) => {
       // Something that also shows while it is closed
-      const glance = parts.filter((part) => [refs.expected, refs.volumeRow, refs.brightnessRow].includes(part));
+      const glance = parts.filter((part) => part === refs.expected);
       const body = el("div", { className: "body" }, ...parts.filter((part) => !glance.includes(part)));
       const built = (this._blocks[name] = { body });
       if (name === "show") {
@@ -1398,8 +1398,8 @@ class FppCard extends HTMLElement {
       show: 160,
       play: 190 + (config.presets && this._main?.presets.length ? 58 : 0),
       timing: 102,
-      volume: 90,
-      brightness: 560,
+      volume: 134,
+      brightness: 604,
       check: 420,
       alerts: 560,
       entities:
@@ -1412,10 +1412,8 @@ class FppCard extends HTMLElement {
       commands: 170,
       logs: 460,
     };
-    // Their sliders are there while they are closed, too.
-    const least = { volume: 100, brightness: 100 };
     const places = spread(
-      names.map((name) => (least[name] ?? 56) + (this._opened[name] ? heights[name] + 14 : 0)),
+      names.map((name) => 56 + (this._opened[name] ? heights[name] + 14 : 0)),
       columns,
     );
     const node = (name) => this._blocks[name].node;
@@ -1579,7 +1577,10 @@ class FppCard extends HTMLElement {
       this._linkable = linkable;
       if (this._opened.volume || this._opened.brightness) this._askLinks();
     }
-    this._setLevel("volume", together ? Number(sound.state) : Math.round((volume ?? 0) * 100));
+    const loud = together ? Number(sound.state) : Math.round((volume ?? 0) * 100);
+    this._setLevel("volume", loud);
+    // Only the number while the block is closed: a finger that scrolls must not move a slider.
+    this._summarize("volume", `${loud}%`, false, { brief: true });
     this._setLevel("brightness", Number(brightness?.state));
     this._updateDaylight();
     this._updateWeather();
@@ -2736,19 +2737,20 @@ class FppCard extends HTMLElement {
 
   _showDaylight() {
     const { _refs: refs, _daylight: now } = this;
+    const level = this._levelOf(this._main);
+    const bright = missing(level) ? undefined : Math.round(Number(level.state));
+    const number = bright === undefined ? "" : `${bright}%`;
     setHidden(refs.daylightForm, !now);
     setHidden(refs.daylightRow, !now && !this._daylightProblem);
     if (!now) {
       setHidden(refs.dusk, true);
       setHidden(refs.daylightSwitch, true);
       setText(refs.daylightText, this._daylightProblem);
-      this._summarize("brightness", "");
+      this._summarize("brightness", number, false, { brief: true });
       setText(refs.daylightCount, "");
       return;
     }
     const { doing, goal, share, options } = now;
-    const level = this._levelOf(this._main);
-    const bright = missing(level) ? undefined : Math.round(Number(level.state));
     const change = bright === undefined || goal === null ? 0 : Math.sign(goal - bright);
     const sun = options.daylight === "sun";
     const sensor = this._hass.states[options.daylight_sensor];
@@ -2766,16 +2768,13 @@ class FppCard extends HTMLElement {
         following: dark ? "No light sensor" : change ? moving : "On",
       }[doing],
     );
+    const why = {
+      paused: "daylight paused",
+      following: dark ? "no light sensor" : change ? moving.toLowerCase() : "by daylight",
+    }[doing];
     this._summarize(
       "brightness",
-      {
-        off: "",
-        stopped: "",
-        away: "",
-        waiting: "",
-        paused: "Daylight paused",
-        following: dark ? "No light sensor" : change ? moving : "By daylight",
-      }[doing],
+      [number, why].filter(Boolean).join(", "),
       lost,
       { brief: true },
     );

@@ -37,7 +37,7 @@ The automations that move, or are left out, are those under [Automations](#autom
 
 ## Volume
 
-The slider is always there. Open the block to [link the controllers](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#choose-how-the-controllers-go-together), so that it is for all of them.
+Next to the title is the volume now. Open the block to change it with the slider, and to [link the controllers](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#choose-how-the-controllers-go-together), so that it is for all of them.
 
 ## Brightness
 

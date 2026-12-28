@@ -59,7 +59,7 @@ You enter two pairs of numbers: how bright the lights are when it is dark, and i
 | The sun | -6° and 40% | 5° and 100% |
 | A sensor that measures lux | 5 lx and 40% | 1000 lx and 100% |
 
-While the block is closed and a show runs, it tells what is going on: *By daylight*, *Dimming*, *Getting brighter* or *Daylight paused*. Open it to see why. The bar shows where the light outside is between dark and daylight.
+While the block is closed, it shows the brightness, and during a show also what is going on: *by daylight*, *dimming*, *getting brighter* or *daylight paused*. Open it to see why. The bar shows where the light outside is between dark and daylight.
 
 What to know:
 
