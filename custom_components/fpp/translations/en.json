@@ -506,6 +506,9 @@
     "skip_none": {
       "message": "No show is being skipped"
     },
+    "still_on": {
+      "message": "{name} still answers after three minutes, so the outlet stays on"
+    },
     "sun_order": {
       "message": "In daylight, the sun has to be higher than when it is dark"
     },

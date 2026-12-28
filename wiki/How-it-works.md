@@ -105,7 +105,7 @@ All of it is in [custom_components/fpp](https://github.com/pdobrien/FalconPlayer
 | --- | --- |
 | `api.py` | Every request to FPP |
 | `coordinator.py`, `push.py`, `names.py` | Asking regularly, MQTT, and *.local* names |
-| `check.py`, `watch.py`, `power.py`, `waiting.py`, `alerts.py` | The check before a show, problems during it, the outlets of the controllers, and messages |
+| `check.py`, `watch.py`, `power.py`, `shutdown.py`, `waiting.py`, `alerts.py` | The check before a show, problems during it, the outlets of the controllers, and messages |
 | `early.py`, `extend.py`, `skip.py`, `moves.py`, `schedule.py` | Starting early, extending, ending early and skipping, and what has to change for that |
 | `levels.py`, `daylight.py` | Brightness and volume |
 | `outlook.py` | Weather alerts |

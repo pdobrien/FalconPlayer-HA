@@ -51,6 +51,7 @@ from .pixels import DATA_PIXELS, PixelCounts
 from .plugins import FppPluginCoordinator, RemoteFalconCoordinator, wants_tags
 from .push import FppPush
 from .services import async_setup_services
+from .shutdown import DATA_SHUTDOWNS, Shutdowns
 from .skip import DATA_SKIPS, async_setup_skips
 from .songs import FppFiles, FppSongs
 from .testing import FppTester
@@ -73,6 +74,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await favorites.async_load()
     wiring = hass.data[DATA_WIRING] = WiringStore(hass)
     await wiring.async_load()
+    hass.data[DATA_SHUTDOWNS] = Shutdowns(hass)
     pixels = hass.data[DATA_PIXELS] = PixelCounts(hass)
     await pixels.async_load()
     levels = hass.data[DATA_LEVELS] = LevelStore(hass, BRIGHTNESS)

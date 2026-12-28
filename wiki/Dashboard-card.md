@@ -73,7 +73,7 @@ Then a controller without power is no longer a surprise:
 - While its outlet is off, the controller is *Off*, and that is not a problem. For three minutes after the outlet goes on, it is *Starting*.
 - The [preshow check](#preshow-check) tells that a controller has no power, and which outlet is off.
 - During a show, you still hear about a remote whose outlet is off, because its lights stay dark. When the outlet of the player goes off, the show is over, and you hear nothing.
-- When you turn an outlet off while a controller on it still runs, the card asks first. Select **Turn off anyway** to go on. FPP writes to its SD card, and cutting the power can damage that. **Shutdown** in FPP's schedule or on the page of the device turns FPP off first.
+- When you turn an outlet off while a controller on it still runs, the card asks first. FPP writes to its SD card, and cutting the power can damage that. See [below](#shut-down-first).
 
 **Receivers,** also called remotes, are the boards at the other end of a cable from a controller, often with a power supply of their own. The integration finds them in FPP's string setup, and lists them below their controller with the props that are on them. Most receivers only listen, so FPP cannot tell whether they have power. Their outlet can:
 
@@ -81,6 +81,18 @@ Then a controller without power is no longer a surprise:
 - Each receiver is a binary sensor, such as *Receiver 33-36*, that is on when its outlet is on. Its attributes have the ports and props. Without an outlet, it is unknown.
 
 An outlet that is not available says nothing about what is on it. A controller is then not reachable, as without an outlet.
+
+#### Shut down first
+
+**Shut down, then turn off** does it properly, for all controllers on that outlet:
+
+1. If the player is one of them, it stops what plays.
+2. FPP shuts down on each controller. The integration waits until none of them answers any more.
+3. It waits another 30 seconds, because FPP's web server stops before the rest does. Then the outlet goes off.
+
+This usually takes about a minute, and goes on when you close the card. If a controller still answers after three minutes, the outlet stays on, and the card tells which one it is.
+
+**Turn off anyway** cuts the power at once.
 
 ### Outlets and switches
 

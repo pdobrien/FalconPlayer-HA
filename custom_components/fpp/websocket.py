@@ -15,7 +15,7 @@ from homeassistant.config_entries import (
     ConfigEntryChange,
     ConfigEntryState,
 )
-from homeassistant.const import STATE_UNKNOWN
+from homeassistant.const import STATE_UNKNOWN, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import config_validation as cv, entity_registry as er
@@ -76,6 +76,7 @@ from .outlook import DATA_OUTLOOKS
 from .pixels import DATA_PIXELS
 from .plugins import name_item, name_request, next_request, wants_tags
 from .power import ALWAYS, POWER_DOMAINS, async_receivers, outlet_of
+from .shutdown import DATA_SHUTDOWNS, controllers_on
 from .skip import DATA_SKIPS
 from .testing import PATTERNS
 from .wiring import DATA_WIRING
@@ -112,6 +113,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_check_options)
     websocket_api.async_register_command(hass, ws_power)
     websocket_api.async_register_command(hass, ws_choose_power)
+    websocket_api.async_register_command(hass, ws_shut_down)
     websocket_api.async_register_command(hass, ws_daylight)
     websocket_api.async_register_command(hass, ws_choose_daylight)
     websocket_api.async_register_command(hass, ws_link)
@@ -697,6 +699,7 @@ def ws_power(
 
     And again after changes. This also works while the controllers are off.
     """
+    shutdowns = hass.data[DATA_SHUTDOWNS]
     sent: dict[str, Any] | None = None
 
     @callback
@@ -705,6 +708,8 @@ def ws_power(
         now = {
             device: {
                 "outlet": outlet_of(entry),
+                "shutdown": (progress := shutdowns.get(outlet_of(entry)))
+                and asdict(progress),
                 "receivers": [
                     {
                         "key": receiver.key,
@@ -729,6 +734,7 @@ def ws_power(
     stops = [
         async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, changed),
         hass.data[DATA_WIRING].async_listen(send),
+        shutdowns.async_listen(send),
     ]
 
     @callback
@@ -781,6 +787,47 @@ def ws_choose_power(
     options = {key: item for key, item in entry.options.items() if key not in new}
     options |= {key: item for key, item in new.items() if item}
     hass.config_entries.async_update_entry(entry, options=options)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/power/shut_down",
+        vol.Required("outlet"): cv.entity_domain(POWER_DOMAINS),
+        # Only forget why it did not work the last time.
+        vol.Optional("dismiss", default=False): bool,
+    }
+)
+@callback
+def ws_shut_down(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Shut down the controllers on an outlet, and then turn it off.
+
+    This takes a minute or so, and goes on when the card is closed.
+    """
+    outlet = msg["outlet"]
+    entries = controllers_on(hass, outlet)
+    registry = er.async_get(hass)
+    players = [
+        entity.entity_id
+        for entry in entries
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if entity.domain == Platform.MEDIA_PLAYER
+    ]
+    for entity_id in (outlet, *players):
+        if not connection.user.permissions.check_entity(entity_id, POLICY_CONTROL):
+            raise Unauthorized(entity_id=entity_id)
+    if not entries:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "No controller is on this outlet"
+        )
+        return
+    shutdowns = hass.data[DATA_SHUTDOWNS]
+    if msg["dismiss"]:
+        shutdowns.async_dismiss(outlet)
+    else:
+        shutdowns.async_start(outlet, entries, connection.context(msg))
     connection.send_result(msg["id"])
 
 

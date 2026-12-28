@@ -245,6 +245,7 @@ class FakeFpp:
         self.contents: dict[str, list[str]] = {}
         self.scheduler_enabled = 1
         self.off = False  # no power
+        self.obeys = False  # goes off when it is told to shut down
         self.plugins_away = False
         # What the plugins and Remote Falcon answer; None for nothing useful
         self.listener: dict[str, Any] | None = None
@@ -518,6 +519,8 @@ class FakeFpp:
             if self.legacy_get_only != get:
                 return web.Response(status=404, text="Page not found")
             self.calls.append((path, []))
+            if path == "system/shutdown" and self.obeys:
+                self.off = True
             return web.json_response({"status": "OK"})
         return web.Response(status=404, text="Page not found")
 

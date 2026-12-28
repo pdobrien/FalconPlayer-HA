@@ -1245,11 +1245,12 @@ class FppCard extends HTMLElement {
             "div",
             { className: "cut", hidden: true },
             ref("cutText", el("p", { role: "alert" })),
+            el("button", { type: "button", className: "main", onclick: () => this._shutDown() }, "Shut down, then turn off"),
             el(
               "div",
               { className: "row" },
               el("button", { type: "button", className: "grow danger", onclick: () => this._cutPower() }, "Turn off anyway"),
-              el("button", { type: "button", className: "grow", onclick: () => this._askToCut(undefined) }, "Cancel"),
+              el("button", { type: "button", className: "grow", onclick: () => this._dismissCut() }, "Cancel"),
             ),
           ),
         ),
@@ -2012,6 +2013,9 @@ class FppCard extends HTMLElement {
     const name = outlet?.attributes.friendly_name ?? outlet?.entity_id;
     if (outlet?.state === "off") return { word: "Off", text: `${name} is off.` };
     if (outlet?.state !== "on") return undefined;
+    if (this._power[controller.id].shutdown?.stage) {
+      return { word: "Shutting down", text: `${name} goes off when it is done.` };
+    }
     const left = START_TIME - (Date.now() - new Date(outlet.last_changed));
     if (left <= 0) return undefined;
     clearTimeout(this._startTimer);
@@ -2069,6 +2073,9 @@ class FppCard extends HTMLElement {
     setHidden(refs.automationsSection, !config.automations.length);
     if (!this._offer("entities", outlets.length || config.power.length || config.automations.length)) return;
 
+    const shutdownOf = (id) => power[powered.get(id).controllers[0]?.id]?.shutdown;
+    // One that did not work asks again.
+    this._cutting ??= outlets.find((id) => shutdownOf(id)?.error);
     const lit = this._showTiles(refs.outlets, outlets, (id) => powered.get(id));
     setHidden(refs.outlets, !outlets.length);
     if (!outlets.includes(this._cutting)) this._cutting = undefined;
@@ -2078,10 +2085,14 @@ class FppCard extends HTMLElement {
       const names = new Intl.ListFormat("en").format(running.map(({ name }) => name));
       const several = running.length > 1;
       const outlet = hass.states[this._cutting].attributes.friendly_name ?? this._cutting;
+      const show = !this._isRunning(this._main) ? ""
+        : running.includes(this._main) ? " This ends the show."
+          : ` The show goes on without ${several ? "them" : "it"}.`;
+      const { error } = shutdownOf(this._cutting) ?? {};
       setText(
         refs.cutText,
-        `${names} ${several ? "are" : "is"} still running on ${outlet}. ` +
-          `Cutting the power can damage ${several ? "their SD cards" : "its SD card"}.`,
+        `${error ? `${error}. ` : ""}${names} ${several ? "are" : "is"} still running on ${outlet}. ` +
+          `Cutting the power can damage ${several ? "their SD cards" : "its SD card"}.${show}`,
       );
     }
     setText(refs.outletsCount, outlets.length ? `${lit} of ${outlets.length} on` : "");
@@ -2133,12 +2144,15 @@ class FppCard extends HTMLElement {
       if (this._cutting === id && (!lit || !tile.running.length)) this._cutting = undefined;
       // "45-48 A" stays on one line.
       const all = names.join(", ").replace(/(\d+)-(\d+)( [A-F])?/g, (text) => text.replace("-", "\u2011").replace(" ", "\u00a0"));
-      setText(small, all);
+      const stages = { stopping: "Stopping", shutting_down: "Shutting down", finishing: "Going off in a moment" };
+      const busy = stages[controllers.map((one) => this._power?.[one.id]?.shutdown?.stage).find(Boolean)];
+      if (busy && this._cutting === id) this._cutting = undefined;
+      setText(small, busy ?? all);
       setHidden(small, !small.textContent);
       tile.classList.toggle("asked", this._cutting === id);
       tile.title = missing(state) ? `${label} is not available` : label;
       tile.setAttribute("aria-checked", String(lit));
-      tile.disabled = missing(state);
+      tile.disabled = missing(state) || Boolean(busy);
     });
     return count;
   }
@@ -2156,9 +2170,34 @@ class FppCard extends HTMLElement {
     if (id) this._refs.cutBox.scrollIntoView({ block: "nearest" });
   }
 
+  /** Have FPP shut down on all controllers of the outlet, which then goes off. */
+  async _shutDown() {
+    const outlet = this._cutting;
+    this._askToCut(undefined);
+    try {
+      await this._hass.callWS({ type: `${PLATFORM}/power/shut_down`, outlet });
+    } catch (error) {
+      this._askToCut(outlet);
+      setText(
+        this._refs.cutText,
+        error.code === "unknown_command" ? "Restart Home Assistant to use this." : `Could not do this: ${error.message}`,
+      );
+    }
+  }
+
+  async _dismissCut() {
+    const outlet = this._cutting;
+    this._cutting = undefined;
+    const failed = Object.values(this._power).some((one) => one.outlet === outlet && one.shutdown?.error);
+    if (failed) {
+      await this._hass.callWS({ type: `${PLATFORM}/power/shut_down`, outlet, dismiss: true }).catch(() => undefined);
+    }
+    this._askToCut(undefined);
+  }
+
   _cutPower() {
     this._call("homeassistant", "turn_off", this._cutting);
-    this._askToCut(undefined);
+    this._dismissCut();
   }
 
   _toggleOutlets() {
