@@ -34,6 +34,12 @@ Rain, snow and wind that are expected in the next 24 hours, and whether you get 
 
 The switches and lights you choose, such as those of your power supplies.
 
+### WLED
+
+Home Assistant has its own [WLED integration](https://www.home-assistant.io/integrations/wled/), so this one does not add WLED controllers. Set that up first. It usually finds them by itself. Then add their lights in the settings of this card, under **Switches**, to turn them on and off next to your show. With several segments, the master light is the one for all of them.
+
+If FPP sends your show to a WLED controller, keep its **Live override** in Home Assistant off. When it is on, WLED plays its own effects and ignores what FPP sends.
+
 ## Automations
 
 The ones you choose. Turn them on or off, and see when they last ran. **Run now** also works while one is disabled, and skips its conditions. During a show it asks again. Turning one off does not stop it when it is already running.

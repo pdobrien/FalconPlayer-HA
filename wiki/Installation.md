@@ -3,7 +3,7 @@
 - Home Assistant 2026.5.2 or later
 - FPP 8.5 or later. Used with FPP 10.5.1 on PocketBeagle 2 and BeagleBone Black, and checked against the source of 8.5 and 9.5.3.
 
-Falcon, Kulp and other pixel controllers work when they run FPP themselves. Controllers with their own firmware, such as a Falcon F16V4, are not supported.
+Falcon, Kulp and other pixel controllers work when they run FPP themselves. Controllers with their own firmware, such as a Falcon F16V4, are not supported. For WLED, use its own integration, and [put its lights on the card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#wled) if you like.
 
 ## Install
 
