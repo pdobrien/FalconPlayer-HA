@@ -304,6 +304,55 @@ async def test_back_to_back(hass: HomeAssistant, fpp: FakeFpp, freezer, told) ->
     assert hass.states.get(CHECK).attributes["next_check"] is None
 
 
+async def test_options_on_the_card(
+    hass: HomeAssistant, fpp: FakeFpp, freezer, told, hass_ws_client, hass_admin_user
+) -> None:
+    entry = await add(hass, fpp, options={"song_names": "tags"})
+    client = await hass_ws_client(hass)
+
+    async def ask(**data: Any) -> dict[str, Any]:
+        await client.send_json_auto_id(
+            {"type": "fpp/check_options", "entity_id": "media_player.fpp", **data}
+        )
+        return await client.receive_json()
+
+    options = {
+        "check_minutes": 30,
+        "notify": [],
+        "alert_ready": True,
+        "alert_not_ready": True,
+    }
+    assert (await ask())["result"] == options
+
+    # A new time counts at once, without setting up the controller again.
+    setups = entry.runtime_data
+    options |= {"check_minutes": 45, "notify": ["notify.phone"], "alert_ready": False}
+    assert (await ask(options=options))["result"] == options
+    assert entry.options == {"song_names": "tags", **options}
+    assert entry.runtime_data is setups
+    attributes = hass.states.get(CHECK).attributes
+    assert attributes["next_check"] == before(45).isoformat()
+
+    # Turned off while it waits for a controller
+    fpp.off = True
+    await move(hass, freezer, before(44.9))
+    assert hass.states.get(CHECK).state in ("checking", "unavailable")
+    await ask(options=options | {"check_minutes": 0})
+    checks = hass.data[DATA_CHECKS]
+    assert checks.get(entry).result is None
+    assert not checks.is_busy(entry)
+    assert checks.next_check(entry) is None
+    assert told == []
+
+    for wrong in ({"check_minutes": 241}, {"notify": ["light.phone"]}):
+        assert not (await ask(options=options | wrong))["success"]
+    hass_admin_user.groups = []
+    hass_admin_user.mock_policy({"entities": True})
+    assert (await ask())["success"]
+    assert (await ask(options=options))["error"]["code"] == "unauthorized"
+    assert entry.options["check_minutes"] == 0
+
+
 async def test_alert(hass: HomeAssistant, phone) -> None:  # noqa: F811
     sent = await phone("show_check")
     data = {

@@ -40,9 +40,10 @@ const PLUGIN_ICONS = { remote_falcon: "mdi:bird", pulsemesh: "mdi:cast-audio", t
 
 // The parts of the card, in their usual order
 const BLOCKS = {
-  show: "Show and problems",
+  show: "Current status",
   play: "Play",
   timing: "Show timing",
+  check: "Preshow check",
   daylight: "Brightness by daylight",
   alerts: "Weather alerts",
   switches: "Switches",
@@ -54,7 +55,7 @@ const BLOCKS = {
   commands: "Run command",
   logs: "Logs",
 };
-const CLOSED = ["daylight", "alerts", "test", "commands", "logs"]; // until someone opens them
+const CLOSED = ["check", "daylight", "alerts", "test", "commands", "logs"]; // until someone opens them
 const OTHER = "other"; // no entity ID
 const LOG_SOURCES = {
   fpp: "FPP",
@@ -65,8 +66,6 @@ const LOG_SOURCES = {
 // Parts inside the blocks that can be left out
 const PARTS = {
   queue: "Up next",
-  schedule: "Next show",
-  check: "Check before the show",
   playlists: "Start playlists and sequences",
   presets: "Command presets",
   levels: "Volume and brightness",
@@ -75,13 +74,28 @@ const ICONS = { light: "mdi:lightbulb", switch: "mdi:power-plug", input_boolean:
 
 const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 
-/** The settings, with those of versions before 0.10.0 in their new place. */
-function modernize({ camera, controllers, services, test, commands, timing, ...config }) {
-  const old = { controllers, plugins: services, test, commands, timing };
+// Blocks that were a part of others before 0.19.0. They join those in a list that
+// someone made before, unless the setting with their name says that they were taken out.
+const NEWER = [
+  ["timing", ["play", "show"], () => true],
+  ["check", ["show"], () => true],
+  ["alerts", ["show"], ({ weather }) => Boolean(weather)],
+];
+
+/** The settings, with those of older versions in their new place. */
+function modernize({ camera, controllers, services, test, commands, timing, check, alerts, schedule: _, ...config }) {
+  const old = { controllers, plugins: services, test, commands, timing, check, alerts };
   const blocks = list(config.blocks).filter((name) => BLOCKS[name]);
-  // Before 0.19.0, its buttons were in these two. So it joins them, unless someone took it out.
-  const home = ["play", "show"].find((name) => blocks.includes(name));
-  if (home && timing !== false && !blocks.includes("timing")) blocks.splice(blocks.indexOf(home) + 1, 0, "timing");
+  if (blocks.length) {
+    let last;
+    for (const [name, homes, wanted] of NEWER) {
+      const home = homes.find((block) => blocks.includes(block));
+      if (home && old[name] !== false && !blocks.includes(name) && wanted(config)) {
+        blocks.splice(blocks.indexOf(blocks.includes(last) ? last : home) + 1, 0, name);
+      }
+      last = name;
+    }
+  }
   return {
     ...Object.fromEntries(Object.keys(PARTS).map((name) => [name, true])),
     ...config,
@@ -329,16 +343,15 @@ const STYLE = `
     padding: 0; background: none; border-radius: 6px; font-size: 15px; font-weight: 500; text-align: left; }
   button.title:hover { background: none; }
   button.title:active:not(:disabled) { transform: none; }
-  button.title span:last-child { margin-left: auto; font-size: 14px; font-weight: 400;
+  button.title > span:last-child { margin-left: auto; font-size: 14px; font-weight: 400;
     color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
   button.title span.bad { color: var(--error-color, #e5383b); }
   button.title::after { content: ""; flex: none; margin: -4px 4px 0 0; width: 7px; height: 7px;
     border: solid var(--secondary-text-color); border-width: 0 2px 2px 0; transform: rotate(45deg); }
   button.title[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 4px; }
-  h3 + .body { padding: 6px 0 8px; }
-  .halves { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .half { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
-  .wide .halves.both { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 40px; }
+  h3 ~ .body { padding: 6px 0 8px; }
+  button.title span.brief { display: inline-flex; gap: 8px; align-items: center; text-align: right; --mdc-icon-size: 20px; }
+  button.title[aria-expanded="true"] span.brief { visibility: hidden; max-height: 0; }
   .errors { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
   .errors li > * { display: grid; grid-template-columns: 10px 1fr; gap: 12px; align-items: center; box-sizing: border-box;
     width: 100%; min-height: 36px; padding: 4px 0; background: none; border-radius: 6px; text-align: left;
@@ -467,7 +480,8 @@ const STYLE = `
   .unit span { position: absolute; right: 12px; top: 0; line-height: 44px; pointer-events: none; }
   .daylight small { font-size: 13px; line-height: 1.45; color: var(--secondary-text-color); }
   .daylight .wrong { margin: 0; font-size: 14px; color: var(--error-color, #e5383b); }
-  .expected { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.4; }
+  .expected { display: grid; gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; font-size: 14px; line-height: 1.4; }
+  .expected ha-icon { color: var(--error-color, #e5383b); }
   .expected li { display: grid; grid-template-columns: 22px 1fr; gap: 10px; --mdc-icon-size: 22px; }
   .kinds { display: grid; gap: 6px; }
   .kinds > div { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 96px; gap: 10px; align-items: center;
@@ -480,6 +494,8 @@ const STYLE = `
     min-height: 44px; padding: 4px 0; box-sizing: border-box; font-size: 15px; cursor: pointer; overflow-wrap: anywhere; }
   .tick input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
   .tick small { display: block; }
+  .lead { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 10px; align-items: center; font-size: 15px; }
+  .lead .unit input { padding-right: 46px; }
   .quiet { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; font-size: 14px; color: var(--secondary-text-color); }
   .quiet label { display: grid; gap: 4px; min-width: 0; }
   .quiet input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 12px;
@@ -778,7 +794,9 @@ class FppCard extends HTMLElement {
     // A tile with a title that opens and closes it
     this._blocks = {};
     const block = (name, ...parts) => {
-      const body = el("div", { className: "body" }, ...parts);
+      // Something that also shows while it is closed
+      const glance = parts.filter((part) => part === refs.expected);
+      const body = el("div", { className: "body" }, ...parts.filter((part) => !glance.includes(part)));
       const built = (this._blocks[name] = { body });
       if (name === "show") {
         built.node = el("ha-card", { className: `block-${name}` }, body);
@@ -792,7 +810,7 @@ class FppCard extends HTMLElement {
         built.label,
         built.summary,
       );
-      built.node = el("ha-card", { className: `block-${name}` }, el("h3", {}, built.title), body);
+      built.node = el("ha-card", { className: `block-${name}` }, el("h3", {}, built.title), ...glance, body);
     };
 
     const now = el(
@@ -1159,21 +1177,16 @@ class FppCard extends HTMLElement {
     );
     block(
       "show",
-      ref(
-        "halves",
-        el(
-          "div",
-          { className: "halves" },
-          el("div", { className: "half" }, now, strand),
-          ref("coming", el("div", { className: "half" }, queue, next, check, sky)),
-        ),
-      ),
+      now,
+      strand,
+      queue,
       ref("errors", el("ul", { className: "errors", "aria-label": "Problems" })),
     );
     block("play", transport, stopChoices, start, presets, levels);
-    block("timing", skipped, timingText, options, earlyBox, skipBox, soonerBox, longerBox);
+    block("timing", next, skipped, timingText, options, earlyBox, skipBox, soonerBox, longerBox);
+    this._buildCheck(ref, toggle, block, check);
     this._buildDaylight(ref, pick, toggle, block);
-    this._buildAlerts(ref, toggle, block);
+    this._buildAlerts(ref, toggle, block, sky);
     block("switches", ref("power", el("div", { className: "tiles" })));
     block("automations", ref("automations", el("ul", { className: "automations" })));
     block("cameras", ref("cameras", el("div", { className: "cameras" })));
@@ -1229,7 +1242,8 @@ class FppCard extends HTMLElement {
     if (open && name === "cameras") this._tick();
     if (name === "logs") this._followLogs();
     if (open && name === "daylight") this._showDaylight();
-    if (open && name === "alerts") this._showAlerts();
+    if (name === "alerts") this._showAlerts();
+    if (open && name === "check") this._askCheckOptions();
   }
 
   _showOpen(name) {
@@ -1240,10 +1254,16 @@ class FppCard extends HTMLElement {
   }
 
   /** Say how a block is doing next to its title, also while it is closed. */
-  _summarize(name, text, bad = false) {
+  _summarize(name, text, bad = false, { brief = false, icon = "" } = {}) {
     const { summary } = this._blocks[name];
-    setText(summary, text);
+    const key = JSON.stringify([text, icon]);
+    if (summary.dataset.key !== key) {
+      summary.dataset.key = key;
+      summary.replaceChildren(...(icon ? [el("ha-icon", { icon })] : []), el("span", {}, text));
+    }
     summary.classList.toggle("bad", bad);
+    // With the block open, the same is below it.
+    summary.classList.toggle("brief", brief);
   }
 
   /** Whether a block is in the settings and has something to show. */
@@ -1253,14 +1273,13 @@ class FppCard extends HTMLElement {
     return shown;
   }
 
-  /** Divide the blocks over as many columns as fit, with the show above them. */
+  /** Divide the blocks over as many columns as fit. */
   _arrange() {
     const { _refs: refs, _config: config } = this;
     const names = config.blocks.filter((name) => this._blocks[name].shown);
     const width = this._width ?? 0;
     const fit = Math.floor((width + GAP) / (COLUMN + GAP));
-    const rest = names.filter((name) => name !== "show");
-    const columns = Math.max(1, Math.min(fit, width < FOUR_COLUMNS ? 3 : 4, rest.length));
+    const columns = Math.max(1, Math.min(fit, width < FOUR_COLUMNS ? 3 : 4, names.length));
     const key = JSON.stringify([columns, names]);
     if (key === this._arrangement) return;
     this._arrangement = key;
@@ -1275,8 +1294,10 @@ class FppCard extends HTMLElement {
       return pair * (each * 0.28 + 30) + (count - pair * 2) * (each * 0.56 + 30);
     };
     const heights = {
+      show: 160,
       play: 190 + (config.presets && this._main?.presets.length ? 58 : 0) + (config.levels ? 64 : 0),
-      timing: 44,
+      timing: 102,
+      check: 420,
       daylight: 420,
       alerts: 560,
       switches: rows(config.power.length, 144, 52),
@@ -1289,7 +1310,7 @@ class FppCard extends HTMLElement {
       logs: 460,
     };
     const places = spread(
-      rest.map((name) => 56 + (this._opened[name] ? heights[name] + 14 : 0)),
+      names.map((name) => 56 + (this._opened[name] ? heights[name] + 14 : 0)),
       columns,
     );
     const node = (name) => this._blocks[name].node;
@@ -1301,16 +1322,12 @@ class FppCard extends HTMLElement {
         el(
           "div",
           { className: "column" },
-          ...(columns === 1 ? names : rest.filter((_name, index) => places[index] === column)).map(node),
+          ...names.filter((_name, index) => places[index] === column).map(node),
         ),
       ),
     );
     grid.style.setProperty("--columns", columns);
-    refs.page.classList.toggle("wide", columns > 1);
-    refs.page.replaceChildren(
-      ...(columns > 1 && names.includes("show") ? [node("show")] : []),
-      grid,
-    );
+    refs.page.replaceChildren(grid);
     focused?.focus({ preventScroll: true });
   }
 
@@ -1357,6 +1374,10 @@ class FppCard extends HTMLElement {
         })),
       );
     }
+    const check = this._showCheck();
+    if (check?.state === "not_ready" && this._isChecked(check)) {
+      errors.push({ level: "bad", text: "Not ready for the next show", block: "check" });
+    }
     setHidden(refs.errors, !errors.length);
     const key = JSON.stringify(errors.map(({ level, text, block }) => [level, text, this._blocks[block].shown]));
     if (key === refs.errors.dataset.key) return;
@@ -1377,11 +1398,12 @@ class FppCard extends HTMLElement {
 
   _reveal(block, item) {
     this._open(block, true);
-    const details = item.querySelector("details");
-    details.open = true;
-    details.querySelector("summary").focus({ preventScroll: true });
+    const { node, title } = this._blocks[block];
+    const details = item?.querySelector("details");
+    if (details) details.open = true;
+    (details?.querySelector("summary") ?? title).focus({ preventScroll: true });
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    details.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+    (details ?? node).scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
   }
 
   // Showing the state
@@ -1425,7 +1447,7 @@ class FppCard extends HTMLElement {
     // With nothing playing, starting something is the main thing to do.
     refs.startButton.classList.toggle("main", !active && !testing);
     if (!active || !controls) this._toggleStop(false);
-    this._updateNext(usable, active, testing);
+    this._updateNext(usable, active);
     refs.start.hidden = !config.playlists || !controls;
     if (!refs.start.hidden) this._updateStart(player, active);
 
@@ -1451,15 +1473,15 @@ class FppCard extends HTMLElement {
     this._setLevel("volume", together ? Number(sound.state) : Math.round((volume ?? 0) * 100));
     this._setLevel("brightness", Number(brightness?.state));
     this._updateDaylight();
+    this._updateWeather();
     this._updateAlerts();
 
-    this._updateCheck(active);
+    this._updateCheck();
     this._updateQueue(usable && active && !testing);
     this._updatePresets(usable);
     this._updateSwitches();
     this._updateAutomations();
     this._updateCameras();
-    this._updateWeather();
     this._updateControllers();
     this._updateServices();
     this._updateTest();
@@ -1469,17 +1491,9 @@ class FppCard extends HTMLElement {
     this._offer("show", true);
     const { body } = this._blocks.play;
     this._offer("play", [...body.children].some((node) => !node.hidden));
-    this._updateHalves();
     for (const name of Object.keys(BLOCKS)) this._showOpen(name);
     this._arrange();
     this._tick();
-  }
-
-  /** Without anything next to it, the song gets all the room. */
-  _updateHalves() {
-    const { halves, coming } = this._refs;
-    setHidden(coming, [...coming.children].every((node) => node.hidden));
-    halves.classList.toggle("both", !coming.hidden);
   }
 
   /** How the show is doing, in a few words. */
@@ -1581,8 +1595,8 @@ class FppCard extends HTMLElement {
   }
 
   /** What the schedule starts next, and a way not to wait for it. */
-  _updateNext(usable, active, testing) {
-    const { _refs: refs, _config: config } = this;
+  _updateNext(usable, active) {
+    const { _refs: refs } = this;
     const name = this._state(this._main, "sensor.next_playlist");
     const start = this._state(this._main, "sensor.next_start");
     const at = missing(start) ? undefined : new Date(start.state);
@@ -1595,11 +1609,11 @@ class FppCard extends HTMLElement {
     const usual = check?.usual_start && new Date(check.usual_start);
     // Its new time has come, but controllers that just got power need a while.
     const waits = usual && !active && !(from > Date.now() && from < usual);
-    setHidden(refs.shows, !config.schedule || testing || (!known && !waits));
+    setHidden(refs.shows, !known && !waits);
     const instead = usual ? ` instead of ${this._time(usual)}` : "";
     if (waits) this._say(refs.showsText, "The show starts ", "once the controllers are ready");
     else if (known) this._say(refs.showsText, "Next show: ", show, `, ${this._when(from)}${instead}`);
-    this._updateTiming({ active, usable, from: known ? from : undefined, usual, waits, skipped: check?.skipped });
+    this._updateTiming({ active, usable, show, from: known ? from : undefined, usual, waits, skipped: check?.skipped });
 
     const calendar = this._state(this._main, "calendar.shows");
     const key = `${calendar?.entity_id} ${start?.state} ${Math.floor(Date.now() / 36e5)}`;
@@ -1610,7 +1624,7 @@ class FppCard extends HTMLElement {
   }
 
   /** Another start for the next show, another end for this one, and shows that do not play. */
-  _updateTiming({ active, usable, from, usual, waits, skipped }) {
+  _updateTiming({ active, usable, show: name, from, usual, waits, skipped }) {
     const { _refs: refs } = this;
     // Only what the schedule started has an end to move.
     const end = this._state(this._main, "sensor.show_end");
@@ -1638,9 +1652,8 @@ class FppCard extends HTMLElement {
     setHidden(refs.timingText, !text);
     setText(refs.timingText, text);
 
-    let when = waits ? "starting" : from ? this._when(from) : "";
-    if (ends) when = `until ${this._time(new Date(end.state))}`;
-    this._summarize("timing", when.charAt(0).toUpperCase() + when.slice(1));
+    if (ends) this._summarize("timing", `Until ${this._time(new Date(end.state))}`);
+    else this._summarize("timing", waits ? "Starting" : from ? `${name}, ${this._when(from)}` : "", false, { brief: true });
     this._offer("timing", ends || waits || from || skipped?.length);
   }
 
@@ -1675,23 +1688,34 @@ class FppCard extends HTMLElement {
     );
   }
 
+  /** Whether the last check was for the next show. An older one says nothing about it. */
+  _isChecked({ state, attributes: { checked, start, next_start: coming } }) {
+    return state !== "checking" && Boolean(checked) && (coming ? start === coming : !start);
+  }
+
   /** Whether everything is ready for the next show. Also works while the player is off. */
-  _updateCheck(active) {
-    const { _refs: refs, _config: config } = this;
+  _updateCheck() {
+    const { _refs: refs } = this;
     const check = this._showCheck();
-    const { problems = [], notes = [], checked, start, next_start: coming, next_check: planned } =
-      check?.attributes ?? {};
-    // Once the show runs, the rest of the card tells how it goes.
-    setHidden(refs.check, !config.check || !check || active || !(coming || checked));
-    if (refs.check.hidden) return;
+    this._offer("check", check);
+    if (!check) return;
+    const { problems = [], notes = [], checked, next_start: coming, next_check: planned } = check.attributes;
     const busy = check.state === "checking";
-    // An old result says nothing about the next show.
-    const current = !busy && Boolean(checked) && (coming ? start === coming : !start);
+    const current = this._isChecked(check);
     const ready = current && check.state === "ready";
     refs.checkLamp.className = `lamp ${ready ? "" : current ? "bad" : "none"}`;
     // Home Assistant started while the player was off, and does not have it yet.
     const button = this._state(this._main, "button.check_show");
-    refs.checkButton.disabled = busy || button?.state === "unavailable";
+    refs.checkButton.disabled = busy || !button || button.state === "unavailable";
+    const when = planned ? this._when(new Date(planned)) : "";
+    this._summarize(
+      "check",
+      busy ? "Checking" : current ? (ready ? "Ready" : "Not ready")
+        : when ? when[0].toUpperCase() + when.slice(1) : coming ? "Off" : "",
+      current && !ready,
+      { brief: true },
+    );
+    if (this._opened.check && this._checkOf !== this._entity) this._askCheckOptions();
     if (busy) this._say(refs.checkText, "Checking the controllers");
     else if (current) {
       const day = this._day(new Date(checked));
@@ -1705,7 +1729,7 @@ class FppCard extends HTMLElement {
       );
     } else if (planned) {
       this._say(refs.checkText, "Checks the controllers ", this._when(new Date(planned)));
-    } else this._say(refs.checkText, "Not checked for the next show");
+    } else this._say(refs.checkText, coming ? "Not checked for the next show" : "No show is scheduled");
     const lines = current ? [...problems.map((text) => [text, ""]), ...notes.map((text) => [text, "note"])] : [];
     const key = JSON.stringify(lines);
     if (key !== refs.checkList.dataset.key) {
@@ -1799,7 +1823,6 @@ class FppCard extends HTMLElement {
     }
     if (key !== this._queueKey) return;
     setHidden(refs.queue, !queue);
-    this._updateHalves();
     if (!queue) return;
     const { items } = queue;
     const artist = queue.next_artist ? ` by ${queue.next_artist}` : "";
@@ -2038,21 +2061,22 @@ class FppCard extends HTMLElement {
   _updateSky() {
     const { _refs: refs, _hass: hass } = this;
     const weather = hass.states[this._config.weather];
+    this._now = undefined;
     setHidden(refs.sky, missing(weather));
     if (refs.sky.hidden) return;
     const { temperature, temperature_unit, wind_speed, wind_speed_unit } = weather.attributes;
     const speed = (value) => `${Math.round(value)} ${wind_speed_unit ?? ""}`.trim();
-    const lines = [
-      [
-        hass.formatEntityState(weather),
-        temperature === undefined || temperature === null
-          ? ""
-          : `${Math.round(temperature)} ${temperature_unit ?? "°"}`,
-        wind_speed ? `wind ${speed(wind_speed)}` : "",
-      ]
-        .filter(Boolean)
-        .join(", "),
-    ];
+    const icon = `mdi:${WEATHER[weather.state] ?? `weather-${weather.state}`}`;
+    const text = [
+      hass.formatEntityState(weather),
+      temperature === undefined || temperature === null
+        ? ""
+        : `${Math.round(temperature)} ${temperature_unit ?? "°"}`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    this._now = { icon, text };
+    const lines = [wind_speed ? `${text}, wind ${speed(wind_speed)}` : text];
     const show = (this._shows ?? []).find(({ end }) => end > Date.now());
     const hours = (this._forecast ?? []).filter(({ datetime }) => {
       const at = new Date(datetime);
@@ -2072,7 +2096,7 @@ class FppCard extends HTMLElement {
       lines.push(`${now ? "Rest of the show" : "During the next show"}: ${during.join(", ")}`);
     }
     setText(refs.skyText, lines.join("\n"));
-    refs.skyIcon.setAttribute("icon", `mdi:${WEATHER[weather.state] ?? `weather-${weather.state}`}`);
+    refs.skyIcon.setAttribute("icon", icon);
   }
 
   /** A new picture now and then, more often while there is something to see. */
@@ -2582,9 +2606,195 @@ class FppCard extends HTMLElement {
     this._call("switch", on ? "turn_on" : "turn_off", this._main?.ids["switch.daylight"]);
   }
 
+  // The check before a show, with its options
+
+  _buildCheck(ref, toggle, block, check) {
+    const minutes = ref(
+      "check_minutes",
+      el("input", {
+        type: "number",
+        inputMode: "numeric",
+        min: 1,
+        step: 1,
+        "aria-label": "Minutes before the show",
+        oninput: () => this._editCheck({ minutes: minutes.value }),
+      }),
+    );
+    block(
+      "check",
+      check,
+      el(
+        "div",
+        { className: "daylight" },
+        ref(
+          "checkForm",
+          el(
+            "form",
+            {
+              className: "fields",
+              noValidate: true,
+              hidden: true,
+              onsubmit: (event) => {
+                event.preventDefault();
+                this._saveCheck();
+              },
+            },
+            el(
+              "div",
+              { className: "repeat" },
+              ref(
+                "checkSwitch",
+                toggle("Check before each show", () =>
+                  this._editCheck({ on: this._refs.checkSwitch.getAttribute("aria-checked") !== "true" }),
+                ),
+              ),
+              el("span", {}, "Check before each show"),
+            ),
+            ref(
+              "checkLead",
+              el(
+                "div",
+                { className: "lead" },
+                el("span", {}, "Start checking before the show"),
+                el("span", { className: "unit" }, minutes, el("span", {}, "min")),
+              ),
+            ),
+            ref(
+              "checkPower",
+              el("small", {}, "Your controllers need power by then, and get three minutes to start."),
+            ),
+            ref("check_notify", el("fieldset", { className: "tick" })),
+            ref("check_alerts", el("fieldset", { className: "tick" })),
+            ref(
+              "checkShared",
+              el(
+                "small",
+                {},
+                "Check now sends a message as well. These phones also get the messages about problems during the show and song requests. " +
+                  "Choose those in the options of the integration.",
+              ),
+            ),
+            ref(
+              "checkButtons",
+              el(
+                "div",
+                { className: "row", hidden: true },
+                ref("checkSave", el("button", { type: "submit", className: "grow main" }, "Save")),
+                el("button", { type: "button", className: "grow", onclick: () => this._editCheck(undefined) }, "Undo changes"),
+              ),
+            ),
+            ref("checkAdmin", el("small", {}, "Only an administrator can change this.")),
+          ),
+        ),
+        ref("checkError", el("p", { className: "wrong", role: "alert", hidden: true })),
+      ),
+    );
+  }
+
+  /** Get the options, or change them. */
+  async _askCheckOptions(options) {
+    const of = this._entity;
+    if (of !== this._checkOf) this._checkOptions = this._checkDraft = undefined;
+    this._checkOf = of;
+    if (!of) return;
+    this._checkError = "";
+    this._savingCheck = Boolean(options);
+    this._showCheckForm();
+    try {
+      const now = await this._hass.callWS({
+        type: `${PLATFORM}/check_options`,
+        entity_id: of,
+        ...(options ? { options } : {}),
+      });
+      if (of !== this._checkOf) return;
+      this._checkOptions = now;
+      if (options) this._checkDraft = undefined;
+    } catch (error) {
+      if (of !== this._checkOf) return;
+      this._checkError =
+        error.code === "unknown_command"
+          ? "Restart Home Assistant to change the options here."
+          : error.code === "invalid_format"
+            ? "Enter 1 to 240 minutes."
+            : `Could not do this: ${error.message}`;
+    }
+    this._savingCheck = false;
+    this._showCheckForm();
+  }
+
+  _savedCheck() {
+    const { check_minutes: minutes, notify, ...alerts } = this._checkOptions;
+    return {
+      on: minutes > 0,
+      minutes: minutes || 30,
+      check_notify: notify,
+      check_alerts: Object.keys(alerts).filter((name) => alerts[name]),
+    };
+  }
+
+  /** Change something in the form. Nothing happens before it is saved. */
+  _editCheck(change) {
+    this._checkError = "";
+    this._checkDraft = change && { ...(this._checkDraft ?? this._savedCheck()), ...change };
+    this._showCheckForm();
+  }
+
+  _showCheckForm() {
+    const { _refs: refs, _hass: hass, _checkDraft: draft } = this;
+    setText(refs.checkError, this._checkError ?? "");
+    setHidden(refs.checkError, !this._checkError);
+    setHidden(refs.checkForm, !this._checkOptions);
+    if (!this._checkOptions) return;
+    const form = draft ?? this._savedCheck();
+    const admin = hass.user?.is_admin !== false;
+    refs.checkSwitch.setAttribute("aria-checked", String(form.on));
+    refs.checkSwitch.disabled = !admin;
+    setHidden(refs.checkLead, !form.on);
+    setHidden(refs.checkPower, !form.on);
+    const minutes = String(form.minutes);
+    if (refs.check_minutes.value !== minutes && this.shadowRoot.activeElement !== refs.check_minutes) {
+      refs.check_minutes.value = minutes;
+    }
+    const edit = (change) => this._editCheck(change);
+    const phones = this._phones().map(({ entity_id: id }) => id);
+    this._showTicks(
+      "check_notify",
+      "Send messages to",
+      [...new Set([...phones, ...form.check_notify])].map((id) => [id, hass.states[id]?.attributes.friendly_name ?? id]),
+      form.check_notify,
+      "Install the Home Assistant app on your phone and sign in, and it shows up here.",
+      edit,
+    );
+    this._showTicks(
+      "check_alerts",
+      "When the check finds that",
+      [["alert_not_ready", "Something is wrong"], ["alert_ready", "Everything is ready"]],
+      form.check_alerts,
+      "",
+      edit,
+    );
+    setHidden(refs.check_alerts, !form.check_notify.length);
+    setHidden(refs.checkShared, !form.check_notify.length);
+    setHidden(refs.checkButtons, !draft);
+    setHidden(refs.checkAdmin, admin);
+    refs.checkSave.disabled = Boolean(this._savingCheck) || (form.on && !(form.minutes >= 1));
+    for (const input of refs.checkForm.querySelectorAll("input")) input.disabled = !admin;
+  }
+
+  _saveCheck() {
+    if (!this._checkDraft || this._refs.checkSave.disabled) return;
+    const { on, minutes, check_notify: notify, check_alerts: alerts } = this._checkDraft;
+    this._askCheckOptions({
+      check_minutes: on ? Number(minutes) : 0,
+      notify,
+      alert_ready: alerts.includes("alert_ready"),
+      alert_not_ready: alerts.includes("alert_not_ready"),
+    });
+  }
+
   // Messages about the weather that is coming
 
-  _buildAlerts(ref, toggle, block) {
+  _buildAlerts(ref, toggle, block, sky) {
     const kind = (name, label, words, field, extra) => {
       const input = ref(
         field,
@@ -2620,6 +2830,8 @@ class FppCard extends HTMLElement {
       );
     block(
       "alerts",
+      ref("expected", el("ul", { className: "expected", "aria-label": "Expected" })),
+      sky,
       el(
         "div",
         { className: "daylight" },
@@ -2632,7 +2844,6 @@ class FppCard extends HTMLElement {
             ref("alertsText", el("span", { role: "status" })),
           ),
         ),
-        ref("expected", el("ul", { className: "expected", "aria-label": "Expected" })),
         ref(
           "alertsForm",
           el(
@@ -2706,7 +2917,7 @@ class FppCard extends HTMLElement {
       ({ entity_id: id, attributes }) =>
         id.startsWith("weather.") && (attributes.supported_features ?? 0) & HOURLY_FORECAST,
     );
-    this._offer("alerts", this._entity && hourly);
+    this._offer("alerts", this._entity && (hourly || this._now));
     this._followAlerts();
     this._showAlerts();
   }
@@ -2746,18 +2957,13 @@ class FppCard extends HTMLElement {
       for (const name of ["alertsForm", "alertsSwitch", "expected"]) setHidden(refs[name], true);
       setHidden(refs.alertsRow, !this._alertsProblem);
       setText(refs.alertsText, this._alertsProblem);
-      this._summarize("alerts", "");
+      this._summarizeWeather("");
       return;
     }
     const { options, expected } = now;
     const on = options.weather;
-    const items = (on && expected) || [];
-    const names = items.map(({ kind }) => kind).join(", ");
-    this._summarize(
-      "alerts",
-      !on ? "Off" : !expected ? "No forecast" : names ? `${names[0].toUpperCase()}${names.slice(1)} expected` : "Nothing expected",
-      on && (!expected || Boolean(names)),
-    );
+    const items = on ? (expected ?? [{ text: "No forecast for the alerts" }]) : [];
+    this._summarizeWeather(on ? (expected?.length === 0 ? "Nothing expected" : "") : "Off");
     setHidden(refs.alertsRow, false);
     setHidden(refs.alertsSwitch, false);
     refs.alertsSwitch.setAttribute("aria-checked", String(Boolean(on || this._alertsDraft)));
@@ -2770,19 +2976,33 @@ class FppCard extends HTMLElement {
           ? "Sends a message to your phone when rain, snow or strong wind is in the forecast for the next 24 hours."
           : !expected
             ? "None of your forecasts answers. This looks again every 15 minutes."
-            : names
-              ? "In the next 24 hours:"
+            : items.length
+              ? "Alerts for the next 24 hours"
               : "Nothing to worry about in the next 24 hours.",
     );
     setHidden(refs.expected, !items.length);
-    const key = JSON.stringify(items);
+    // While the block is closed, only what and when
+    const open = this._opened.alerts;
+    const key = JSON.stringify([items, open]);
     if (refs.expected.dataset.key !== key) {
       refs.expected.dataset.key = key;
       refs.expected.replaceChildren(
-        ...items.map(({ kind, text }) => el("li", {}, el("ha-icon", { icon: EXPECTED[kind] }), el("span", {}, text))),
+        ...items.map(({ kind, text }) =>
+          el(
+            "li",
+            {},
+            el("ha-icon", { icon: EXPECTED[kind] ?? "mdi:alert-circle-outline" }),
+            el("span", {}, open ? text : text.replace(/ \([^)]*\)/, "").replace(/, also during the show\.$/, "").replace(/\.$/, "")),
+          ),
+        ),
       );
     }
     if (this._opened.alerts) this._showAlertsForm();
+  }
+
+  /** The weather now, or without a weather entity how the alerts are doing. */
+  _summarizeWeather(otherwise) {
+    this._summarize("alerts", this._now?.text ?? otherwise, false, { brief: Boolean(this._now), icon: this._now?.icon });
   }
 
   _savedAlerts() {
@@ -2810,7 +3030,7 @@ class FppCard extends HTMLElement {
   }
 
   /** Show boxes to tick, and keep them while someone uses them. */
-  _showTicks(name, title, items, chosen, nothing) {
+  _showTicks(name, title, items, chosen, nothing, edit = (change) => this._editAlerts(change)) {
     const box = this._refs[name];
     const key = JSON.stringify(items);
     if (box.dataset.key !== key) {
@@ -2825,7 +3045,7 @@ class FppCard extends HTMLElement {
               type: "checkbox",
               value: id,
               onchange: () =>
-                this._editAlerts({ [name]: [...box.querySelectorAll("input:checked")].map(({ value }) => value) }),
+                edit({ [name]: [...box.querySelectorAll("input:checked")].map(({ value }) => value) }),
             }),
             el("span", {}, label, ...(more ? [el("small", {}, more)] : [])),
           ),
@@ -4840,7 +5060,8 @@ class FppCardEditor extends HTMLElement {
   /** Only keep what differs from the usual. */
   _change(data) {
     const usual = modernize({});
-    if (data.blocks && !data.blocks.includes("timing")) data = { ...data, timing: false };
+    const gone = NEWER.map(([name]) => name).filter((name) => data.blocks && !data.blocks.includes(name));
+    data = { ...data, ...Object.fromEntries(gone.map((name) => [name, false])) };
     const config = Object.fromEntries(
       Object.entries(data).filter(
         ([name, value]) =>

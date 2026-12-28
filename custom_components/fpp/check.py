@@ -419,6 +419,20 @@ class ShowChecks:
         self._schedule(entry.entry_id)
 
     @callback
+    def async_choose(self, entry: FppConfigEntry, new: dict[str, Any]) -> None:
+        """Change the options, without setting up the controller again."""
+        self._hass.config_entries.async_update_entry(
+            entry, options={**entry.options, **new}
+        )
+        # One that already runs begins again, with the new time.
+        self._stop(entry.entry_id)
+        known = self.get(entry)
+        if known.result == CHECKING:
+            known.result = None
+        self._schedule(entry.entry_id)
+        self._changed(entry.entry_id)
+
+    @callback
     def _save(self) -> None:
         self._store.async_delay_save(
             lambda: {key: known.as_dict() for key, known in self._known.items()},

@@ -4,14 +4,12 @@ Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is no
 
 The card is made of blocks. Each has a title that opens and closes it, with a short summary next to it, and your browser remembers which ones you closed.
 
-## Show and problems
+## Current status
 
-Always on top. It has the song, the string of lights that shows how far it is, and everything that is wrong: tripped fuses, warnings, remotes that do not play along, and lost connections. Select a problem to go to its controller.
+It has the song, the string of lights that shows how far it is, and everything that is wrong: tripped fuses, warnings, remotes that do not play along, lost connections, and a [preshow check](#preshow-check) that found something. Select a problem to go to where it is.
 
 - The title, artist and artwork are those of Remote Falcon, if you use it with an API token. In the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#song-names), you can choose the tags of the media files or the file names instead.
 - **Up next** opens to the running playlist, in the order FPP shuffled it. Songs that visitors request through Remote Falcon only show once FPP plays them, unless you add an [API token](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token).
-- **Next show** opens to the shows of the next seven days.
-- You see whether everything is ready for the next show, and what is not. **Check now** looks right away.
 
 ## Play
 
@@ -22,7 +20,9 @@ Always on top. It has the song, the string of lights that shows how far it is, a
 
 ## Show timing
 
-Change when a show of FPP's schedule plays, for that one time only. Next to the title is when the next show starts, or when the one that plays ends. You always see what moves with it before you confirm.
+**Next show** opens to the shows of the next seven days. While the block is closed, the next one is next to the title, or during a show when that one ends.
+
+The buttons change when a show of FPP's schedule plays, for that one time only. You always see what moves with it before you confirm.
 
 While nothing plays, also when the controllers are off, and even when Home Assistant restarted since:
 
@@ -36,13 +36,22 @@ During a show:
 
 The automations that move, or are left out, are those of the [Automations](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#automations) block. While something plays that FPP's schedule did not start, there is nothing to change here.
 
+## Preshow check
+
+Next to the title is when the next [check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show) is, and after that whether everything is **Ready**. Open it to see what is wrong, or to look right away with **Check now**. There you also choose:
+
+- whether to check before each show, and how many minutes before it
+- who gets a message, and whether that is only when something is wrong or also when everything is ready
+
+Only an administrator can change this.
+
 ## Brightness by daylight
 
 Whether the brightness follows the light outside, and what it is doing now. Open it for all settings. Only an administrator can change them. It is there when the player has the `fpp-brightness` plugin. See [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#brightness-by-daylight).
 
 ## Weather alerts
 
-Rain, snow and wind that are expected in the next 24 hours, and whether you get a message about them. Open it to choose the limits, the forecasts, the phones and the quiet hours, and to send a test message. Only an administrator can change them. It is there when you have a weather integration with a forecast by the hour. See [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts).
+The weather now, and rain, snow and wind that are expected in the next 24 hours, also while the block is closed. For the weather now, choose a weather entity in the settings of this card. Open it to see how the weather is during the show, and to choose the limits, the forecasts, the phones and the quiet hours, and to send a test message. Only an administrator can change them. The alerts need a weather integration with a forecast by the hour. See [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts).
 
 ## Switches
 
@@ -107,7 +116,7 @@ The blocks fill up to four columns when the card has the room. In a dashboard wi
 
 ## Settings
 
-In the card's settings, choose the switches, automations and cameras, and drag the blocks into the order you like or take some out. You can also add the card more than once, each with other blocks, to put them anywhere on your dashboard. With a weather entity, the card tells the weather, and with hourly forecasts also the chance of rain or snow and the wind during the show.
+In the card's settings, choose the switches, automations and cameras, and drag the blocks into the order you like or take some out. You can also add the card more than once, each with other blocks, to put them anywhere on your dashboard. With a weather entity, **Weather alerts** tells the weather, and with hourly forecasts also the chance of rain or snow and the wind during the show.
 
 In YAML, everything is optional:
 
@@ -115,10 +124,11 @@ In YAML, everything is optional:
 type: custom:fpp-card
 entity: media_player.fpp  # the player; found by itself when left out
 name: Christmas lights
-blocks:  # in this order; all of them when left out. New blocks do not appear by themselves in a list of your own, except for timing
+blocks:  # in this order; all of them when left out. New blocks do not appear by themselves in a list of your own
   - show
   - play
   - timing
+  - check
   - daylight
   - alerts
   - switches
@@ -129,7 +139,6 @@ blocks:  # in this order; all of them when left out. New blocks do not appear by
   - test
   - commands
   - logs
-timing: false  # only with a list of your own, to leave that block out
 power:  # switches and lights
   - switch.porch_lights
 automations:
@@ -138,9 +147,9 @@ cameras:  # also image entities, or an address such as /local/yard.jpg
   - camera.front_yard
 weather: weather.home
 queue: true  # up next
-schedule: true  # next show
-check: true  # whether everything is ready for it
 playlists: true  # start playlists and sequences
 presets: true
 levels: true  # volume and brightness
 ```
+
+Before version 0.19.0, what is now in `timing`, `check` and the weather in `alerts` was a part of `show` and `play`. So these three do appear in a list with `show`, `alerts` only with a weather entity. To leave one out, add for example `timing: false`. The settings of the card do that by themselves.

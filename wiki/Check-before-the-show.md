@@ -1,4 +1,4 @@
-![The check before the show, and Remote Falcon with waiting requests](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/ready.png)
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/preshow.png" alt="The preshow check on the card, with its settings" width="390">
 
 ## What it checks
 
@@ -14,11 +14,13 @@ FPP's own warnings, weak Wi-Fi, a weak power supply, a needed restart and ports 
 
 ## When
 
-It starts 30 minutes before the show. Change that in the options of your player's integration entry, under **Show check and messages**, for example to 15 if that is when your controllers get power. 0 turns it off. Controllers get three minutes to start before they count as a problem. After that, the check goes on every minute until the show starts, so you also hear when something is solved or breaks. A new problem has to last three minutes, because controllers that restart go through several. The last look, a minute and a half before the show, tells anything that is different.
+It starts 30 minutes before the show. Change that under **Preshow check** on the dashboard card, for example to 15 if that is when your controllers get power. The same settings are in the options of your player's integration entry, under **Show check and messages**, where 0 turns the check off. Controllers get three minutes to start before they count as a problem. After that, the check goes on every minute until the show starts, so you also hear when something is solved or breaks. A new problem has to last three minutes, because controllers that restart go through several. The last look, a minute and a half before the show, tells anything that is different.
 
 The controllers can be off the rest of the time. Home Assistant remembers the schedule, so it also notices when the player does not turn on. After changing the schedule in FPP, leave the player on for a minute.
 
 ## The result
+
+On the [dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#preshow-check), **Preshow check** shows it, and **Check now** looks right away. What is wrong also appears at the top of the card, under the song.
 
 **Show check** is *Ready*, *Not ready* or *Checking*, with the details in its attributes. Each result worth a message is also the event `fpp_show_check`. It can also send [messages to your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone).
 

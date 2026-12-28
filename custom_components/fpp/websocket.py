@@ -19,6 +19,9 @@ import voluptuous as vol
 from .api import FppClient, FppError, default_argument
 from .check import DATA_CHECKS
 from .const import (
+    CONF_ALERT_NOT_READY,
+    CONF_ALERT_READY,
+    CONF_CHECK_MINUTES,
     CONF_DARK,
     CONF_DARK_BRIGHTNESS,
     CONF_DAYLIGHT,
@@ -27,6 +30,7 @@ from .const import (
     CONF_LIGHT_BRIGHTNESS,
     CONF_LINK_BRIGHTNESS,
     CONF_LINK_VOLUME,
+    CONF_NOTIFY,
     CONF_WEATHER,
     CONF_WEATHER_NOTIFY,
     CONF_WEATHER_QUIET,
@@ -42,10 +46,12 @@ from .const import (
     DAYLIGHT_OFF,
     DAYLIGHT_SENSOR,
     DAYLIGHT_SUN,
+    DEFAULT_CHECK_MINUTES,
     DOMAIN,
     LINKS,
     LOGGER,
     MAX_BRIGHTNESS,
+    MAX_CHECK_MINUTES,
     PLUGIN_PULSEMESH,
     PLUGIN_REMOTE_FALCON,
     PLUGIN_TAILSCALE,
@@ -92,6 +98,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_end_early)
     websocket_api.async_register_command(hass, ws_skip)
     websocket_api.async_register_command(hass, ws_show_check)
+    websocket_api.async_register_command(hass, ws_check_options)
     websocket_api.async_register_command(hass, ws_daylight)
     websocket_api.async_register_command(hass, ws_choose_daylight)
     websocket_api.async_register_command(hass, ws_link)
@@ -615,6 +622,48 @@ def ws_show_check(
                 "attributes": checks.async_describe(entry),
             },
         )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/check_options",
+        vol.Required("entity_id"): cv.entity_id,
+        # Without it, this only tells how it is.
+        vol.Optional("options"): {
+            # 0 is for no check.
+            vol.Required(CONF_CHECK_MINUTES): vol.All(
+                int, vol.Range(min=0, max=MAX_CHECK_MINUTES)
+            ),
+            vol.Required(CONF_NOTIFY): [cv.entity_domain("notify")],
+            vol.Required(CONF_ALERT_READY): bool,
+            vol.Required(CONF_ALERT_NOT_READY): bool,
+        },
+    }
+)
+@callback
+def ws_check_options(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Tell or choose when to check before a show, and who hears about it.
+
+    This also works while the controllers are off.
+    """
+    if not (entry := _async_get_entry(hass, connection, msg, loaded=False)):
+        return
+    if options := msg.get("options"):
+        if not connection.user.is_admin:
+            raise Unauthorized
+        hass.data[DATA_CHECKS].async_choose(entry, options)
+    usual = {
+        CONF_CHECK_MINUTES: DEFAULT_CHECK_MINUTES,
+        CONF_NOTIFY: [],
+        CONF_ALERT_READY: True,
+        CONF_ALERT_NOT_READY: True,
+    }
+    connection.send_result(
+        msg["id"],
+        {key: entry.options.get(key, value) for key, value in usual.items()},
+    )
 
 
 @websocket_api.websocket_command(

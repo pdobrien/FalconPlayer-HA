@@ -1,4 +1,4 @@
-![The check before the show, and Remote Falcon with waiting requests](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/ready.png)
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/plugins.png" alt="Remote Falcon with waiting requests, PulseMesh and Tailscale on the card" width="560">
 
 If your player has the plugin of [Remote Falcon](https://remotefalcon.com) or [PulseMesh](https://pulsemesh.io), or a controller has that of [Tailscale](https://github.com/ChonLee/fpp-tailscale), there is nothing to set up. The integration finds it within five minutes and watches:
 

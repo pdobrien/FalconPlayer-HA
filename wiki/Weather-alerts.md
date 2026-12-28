@@ -10,7 +10,7 @@ A message on your phone when rain, snow or strong wind is in the forecast for th
 
 If something is expected already, you get a message right away, unless it is in the quiet hours. **Send a test message** shows that messages arrive.
 
-The same settings are in the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#weather-alerts) of the player. Only an administrator can change them. If the block is missing, your card has its own list of blocks: add it in the settings of the card.
+The same settings are in the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#weather-alerts) of the player. Only an administrator can change them. If the block is missing, your card has its own list of blocks: add it in the settings of the card. There you can also choose a weather entity, and the block shows the weather now, too.
 
 ## Which forecasts
 
