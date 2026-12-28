@@ -89,11 +89,11 @@
           }
         }
       },
-      "playing": {
-        "name": "Playing"
-      },
       "pixels": {
         "name": "Pixels"
+      },
+      "playing": {
+        "name": "Playing"
       },
       "port_fuses": {
         "name": "Port fuses"
@@ -114,6 +114,9 @@
             "name": "Connector version"
           }
         }
+      },
+      "receiver": {
+        "name": "Receiver {ports}"
       },
       "remote_falcon": {
         "name": "Remote Falcon",

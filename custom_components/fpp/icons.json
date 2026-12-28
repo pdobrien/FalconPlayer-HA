@@ -7,16 +7,16 @@
           "on": "mdi:sync-alert"
         }
       },
-      "playing": {
-        "default": "mdi:string-lights-off",
-        "state": {
-          "on": "mdi:string-lights"
-        }
-      },
       "pixels": {
         "default": "mdi:led-strip-variant",
         "state": {
           "on": "mdi:led-strip-variant-off"
+        }
+      },
+      "playing": {
+        "default": "mdi:string-lights-off",
+        "state": {
+          "on": "mdi:string-lights"
         }
       },
       "port_fuses": {
@@ -27,6 +27,9 @@
         "state": {
           "off": "mdi:cloud-alert"
         }
+      },
+      "receiver": {
+        "default": "mdi:developer-board"
       },
       "remote_falcon": {
         "default": "mdi:bird",

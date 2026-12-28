@@ -216,6 +216,8 @@ function findControllers(hass) {
     const domain = entity.entity_id.split(".")[0];
     if (["port", "port_current"].includes(entity.translation_key)) {
       controller.ports.push(entity.entity_id);
+    } else if (entity.translation_key === "receiver") {
+      continue; // The card hears about them together with their outlets.
     } else if (entity.translation_key === "preset") {
       controller.presets.push(entity.entity_id);
     } else if (entity.translation_key) {
@@ -362,6 +364,12 @@ const STYLE = `
   section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
   h4 { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 14px; font-weight: 400;
     color: var(--secondary-text-color); }
+  .field.outlet { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; align-items: center;
+    color: var(--primary-text-color); }
+  .field.outlet small { display: block; font-size: 12px; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+  .field.outlet.receiver { padding-left: 14px; }
+  .field.outlet:not(.receiver):not(:first-child) { margin-top: 10px; }
+  .field.outlet:not(.receiver) > span:first-child { font-weight: 500; }
   .linked .failed { color: var(--error-color, #e5383b); }
   button.tile > div { display: grid; min-width: 0; }
   button.tile small { font-size: 12px; color: var(--secondary-text-color); overflow-wrap: anywhere; }
@@ -709,7 +717,8 @@ class FppCard extends HTMLElement {
 
   /** Also follow what is not part of a controller. */
   _watchExtras() {
-    this._extras = [...this._picked, ...Object.values(this._power ?? {}).filter(Boolean)];
+    const outlets = Object.values(this._power ?? {}).flatMap((one) => [one.outlet, ...one.receivers.map(({ outlet }) => outlet)]);
+    this._extras = [...this._picked, ...outlets.filter(Boolean)];
   }
 
   getCardSize() {
@@ -1242,8 +1251,8 @@ class FppCard extends HTMLElement {
                 el(
                   "p",
                   { className: "muted" },
-                  "While its outlet is off, a controller is off on purpose, and not a problem. " +
-                    "Here are the switches of this card. All others are in the options of each controller, under Power.",
+                  "While its outlet is off, a controller is off on purpose, and not a problem. A receiver cannot tell " +
+                    "whether it has power, so its outlet does. To choose another outlet, add it to the switches of this card.",
                 ),
                 ref("outletError", el("p", { className: "failed", role: "alert", hidden: true })),
               ),
@@ -1966,7 +1975,7 @@ class FppCard extends HTMLElement {
 
   /** Why a controller is expected not to answer: its outlet is off, or just went on. */
   _away(controller) {
-    const outlet = this._hass.states[this._power?.[controller?.id]];
+    const outlet = this._hass.states[this._power?.[controller?.id]?.outlet];
     const name = outlet?.attributes.friendly_name ?? outlet?.entity_id;
     if (outlet?.state === "off") return { word: "Off", text: `${name} is off.` };
     if (outlet?.state !== "on") return undefined;
@@ -1977,12 +1986,39 @@ class FppCard extends HTMLElement {
     return { word: "Starting", text: `${name} is on. The controller needs a moment to start.` };
   }
 
+  /** The receivers of a controller whose outlet is off, by outlet. */
+  _darkReceivers(controller) {
+    const off = new Map();
+    for (const { name, outlet } of this._power?.[controller.id]?.receivers ?? []) {
+      const state = this._hass.states[outlet];
+      if (state?.state !== "off") continue;
+      const label = state.attributes.friendly_name ?? outlet;
+      off.set(label, [...(off.get(label) ?? []), name]);
+    }
+    return [...off].map(([label, names]) =>
+      `${names.length > 1 ? "Receivers" : "Receiver"} ${names.join(", ")} without power: ${label} is off`,
+    );
+  }
+
   _updateEntities() {
     const { _refs: refs, _config: config, _hass: hass, _power: power } = this;
+    // For each outlet, the controllers on it, and what to call all that is on it
     const powered = new Map();
+    const of = (outlet) => {
+      if (!powered.has(outlet)) powered.set(outlet, { controllers: [], names: [] });
+      return powered.get(outlet);
+    };
     for (const controller of this._controllers) {
-      const outlet = power?.[controller.id];
-      if (outlet) powered.set(outlet, [...(powered.get(outlet) ?? []), controller]);
+      const { outlet, receivers = [] } = power?.[controller.id] ?? {};
+      if (outlet) {
+        of(outlet).controllers.push(controller);
+        of(outlet).names.push(controller.name);
+      }
+      const others = new Map();
+      for (const { name, outlet: other } of receivers) if (other) others.set(other, [...(others.get(other) ?? []), name]);
+      for (const [other, names] of others) {
+        of(other).names.push(`${controller.name} receiver${names.length > 1 ? "s" : ""} ${names.join(", ")}`);
+      }
     }
     const outlets = [...powered.keys()];
     const others = config.power.filter((id) => !powered.has(id));
@@ -1990,7 +2026,7 @@ class FppCard extends HTMLElement {
     const can = power && this._controllers.length && config.power.length && hass.user?.is_admin !== false;
     setHidden(refs.outletsSection, !outlets.length && !can);
     setHidden(refs.outletBox, !can);
-    setText(refs.outletButton, outlets.length ? "Change which outlet powers what" : "Choose the outlets of your controllers");
+    setText(refs.outletButton, outlets.length ? "Change which outlet powers what" : "Choose the outlets of your controllers and receivers");
     setHidden(refs.switchesSection, !others.length);
     setHidden(refs.automationsSection, !config.automations.length);
     if (!this._offer("entities", outlets.length || config.power.length || config.automations.length)) return;
@@ -2014,7 +2050,7 @@ class FppCard extends HTMLElement {
   }
 
   /** Switches to tap, and how many of them are on. */
-  _showTiles(box, ids, controllersOf = () => []) {
+  _showTiles(box, ids, on = () => ({ controllers: [], names: [] })) {
     const key = JSON.stringify(ids);
     if (key !== box.dataset.key) {
       box.dataset.key = key;
@@ -2030,29 +2066,31 @@ class FppCard extends HTMLElement {
         }),
       );
     }
-    let on = 0;
+    let count = 0;
     ids.forEach((id, index) => {
       const state = this._hass.states[id];
       const tile = box.children[index];
       const [icon, words] = tile.children;
       const [name, small] = words.children;
       const lit = state?.state === "on";
-      on += lit;
+      count += lit;
       const label = state?.attributes.friendly_name ?? id;
       icon.setAttribute("icon", state?.attributes.icon ?? ICONS[id.split(".")[0]] ?? "mdi:power");
       setText(name, label);
-      const controllers = controllersOf(id);
+      const { controllers, names } = on(id);
       tile.running = controllers.filter((one) => !missing(this._state(one, "media_player.player")));
       if (!lit || !tile.running.length) tile.asked = false;
-      const names = (list) => list.map((one) => one.name).join(", ");
-      setText(small, tile.asked ? `${names(tile.running)} still on. Turn off anyway?` : names(controllers));
+      const running = tile.running.map((one) => one.name).join(", ");
+      // "45-48 A" stays on one line.
+      const all = names.join(", ").replace(/(\d+)-(\d+)( [A-F])?/g, (text) => text.replace("-", "\u2011").replace(" ", "\u00a0"));
+      setText(small, tile.asked ? `${running} still on. Turn off anyway?` : all);
       setHidden(small, !small.textContent);
       tile.classList.toggle("asked", Boolean(tile.asked));
       tile.title = missing(state) ? `${label} is not available` : label;
       tile.setAttribute("aria-checked", String(lit));
       tile.disabled = missing(state);
     });
-    return on;
+    return count;
   }
 
   /** Cutting the power of a controller that runs takes a second tap. */
@@ -2081,19 +2119,35 @@ class FppCard extends HTMLElement {
   /** For each controller, where its power comes from. */
   _showOutletForm() {
     const { _refs: refs, _config: config, _hass: hass } = this;
-    const key = JSON.stringify(this._controllers.map(({ id, name }) => [id, name]));
+    const lines = this._controllers.flatMap(({ id, name }) => [
+      { id, name },
+      ...(this._power[id]?.receivers ?? []).map(({ key, name: ports, props }) => ({ id, name, key, ports, props })),
+    ]);
+    const key = JSON.stringify(lines);
     if (refs.outletFields.dataset.key !== key) {
       refs.outletFields.dataset.key = key;
       refs.outletFields.replaceChildren(
-        ...this._controllers.map(({ id, name }) => {
-          const select = el("select", { "aria-label": `Outlet of ${name}`, onchange: () => this._chooseOutlet(id, select) });
-          return el("label", { className: "field" }, name, el("span", { className: "pick" }, select));
+        ...lines.map(({ id, name, key: receiver, ports, props = [] }) => {
+          const label = receiver === undefined ? name : `Receiver ${ports}`;
+          const select = el("select", {
+            "aria-label": `Outlet of ${receiver === undefined ? name : `receiver ${ports} of ${name}`}`,
+            onchange: () => this._chooseOutlet(id, receiver, select),
+          });
+          const more = props.length > 3 ? ` and ${props.length - 2} more` : "";
+          const what = props.slice(0, more ? 2 : 3).join(", ") + more;
+          return el(
+            "label",
+            { className: receiver === undefined ? "field outlet" : "field outlet receiver" },
+            el("span", {}, el("span", {}, label), ...(what ? [el("small", {}, what)] : [])),
+            el("span", { className: "pick" }, select),
+          );
         }),
       );
     }
     const selects = refs.outletFields.querySelectorAll("select");
-    this._controllers.forEach(({ id }, index) => {
-      const chosen = this._power[id] ?? "";
+    lines.forEach(({ id, key: receiver }, index) => {
+      const { outlet, receivers = [] } = this._power[id] ?? {};
+      const chosen = (receiver === undefined ? outlet : receivers.find((one) => one.key === receiver)?.outlet) ?? "";
       const ids = [...new Set([...config.power, chosen])].filter(Boolean);
       setOptions(
         selects[index],
@@ -2103,12 +2157,17 @@ class FppCard extends HTMLElement {
     });
   }
 
-  async _chooseOutlet(id, select) {
+  async _chooseOutlet(id, receiver, select) {
     const { outletError } = this._refs;
     select.disabled = true;
     setHidden(outletError, true);
     try {
-      await this._hass.callWS({ type: `${PLATFORM}/power/choose`, device_id: id, power_switch: select.value || null });
+      await this._hass.callWS({
+        type: `${PLATFORM}/power/choose`,
+        device_id: id,
+        outlet: select.value || null,
+        ...(receiver === undefined ? {} : { receiver }),
+      });
     } catch (error) {
       setText(outletError, `Could not save this: ${error.message}`);
       setHidden(outletError, false);
@@ -4327,6 +4386,9 @@ class FppCard extends HTMLElement {
       );
     }
     if (this._is(controller, "binary_sensor.power")) problems.push("Power supply is too weak");
+    const dark = this._isRunning(controller) ? this._darkReceivers(controller) : [];
+    if (dark.length) level = "bad";
+    problems.push(...dark);
     const wifi = this._state(controller, "sensor.wifi_signal");
     if (!missing(wifi) && wifi.attributes.quality === "weak") {
       problems.push(`Wi-Fi is weak (${this._hass.formatEntityState(wifi)})`);

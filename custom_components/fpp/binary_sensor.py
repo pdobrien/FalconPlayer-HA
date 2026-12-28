@@ -13,10 +13,26 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
-from homeassistant.const import EntityCategory, Platform
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+)
+from homeassistant.const import STATE_OFF, STATE_ON, EntityCategory, Platform
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    callback,
+)
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_time_interval,
+)
 from homeassistant.util import dt as dt_util
 
 from .api import FppStatus
@@ -34,9 +50,17 @@ from .coordinator import (
     FppStatusCoordinator,
     FppSystemCoordinator,
 )
-from .entity import FppEntity, async_add_as_found, async_remove_entities, is_remote
+from .entity import (
+    FppEntity,
+    async_add_as_found,
+    async_remove_entities,
+    base_id,
+    is_remote,
+)
 from .pixels import DATA_PIXELS, PixelCounts
 from .plugins import FppPluginCoordinator
+from .power import Receiver, async_receivers, outlet_of
+from .wiring import DATA_WIRING
 
 PARALLEL_UPDATES = 0
 
@@ -156,6 +180,7 @@ async def async_setup_entry(
         lambda: ["fuses"] if hardware.data.has_fuses else [],
         lambda _: [FppPortFuses(entry)],
     )
+    _async_follow_receivers(hass, entry, async_add_entities)
     pixels = hass.data[DATA_PIXELS]
     async_add_as_found(
         entry,
@@ -164,6 +189,125 @@ async def async_setup_entry(
         lambda: ["pixels"] if pixels.async_countable(entry) else [],
         lambda _: [FppPixels(entry, pixels)],
     )
+
+
+@callback
+def _async_follow_receivers(
+    hass: HomeAssistant,
+    entry: FppConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Have an entity for each receiver, as long as FPP has pixels on it."""
+    prefix = f"{base_id(entry)}_receiver_"
+    known: set[str] = set()
+
+    @callback
+    def update() -> None:
+        found = {item.key: item for item in async_receivers(hass, entry)}
+        if found.keys() == known:
+            return
+        registry = er.async_get(hass)
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if (
+                entity.unique_id.startswith(prefix)
+                and entity.unique_id.removeprefix(prefix) not in found
+            ):
+                registry.async_remove(entity.entity_id)
+        async_add_entities(
+            FppReceiver(entry, item) for key, item in found.items() if key not in known
+        )
+        known.clear()
+        known.update(found)
+
+    update()
+    entry.async_on_unload(hass.data[DATA_WIRING].async_listen(update))
+
+
+class FppReceiver(FppEntity[FppSystemCoordinator], BinarySensorEntity):
+    """Whether a receiver has power, as far as its outlet tells.
+
+    It stays there while the controller is off: the outlet is another one.
+    """
+
+    _attr_device_class = BinarySensorDeviceClass.POWER
+    _attr_translation_key = "receiver"
+
+    def __init__(self, entry: FppConfigEntry, receiver: Receiver) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.system, f"receiver_{receiver.key}")
+        self._entry = entry
+        self._receiver = receiver
+        self._attr_translation_placeholders = {"ports": receiver.name}
+        self._stop_outlet: CALLBACK_TYPE | None = None
+        self._outlet: str | None = None
+
+    @property
+    def available(self) -> bool:
+        """Return that this does not depend on the controller."""
+        return True
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the outlet, also when someone chooses another one."""
+        await super().async_added_to_hass()
+
+        @callback
+        def changed(_: ConfigEntryChange, entry: ConfigEntry) -> None:
+            if entry.entry_id == self._entry.entry_id:
+                self._follow_outlet()
+                self.async_write_ha_state()
+
+        self.async_on_remove(
+            async_dispatcher_connect(self.hass, SIGNAL_CONFIG_ENTRY_CHANGED, changed)
+        )
+        self.async_on_remove(self._unfollow_outlet)
+        self._follow_outlet()
+
+    @callback
+    def _unfollow_outlet(self) -> None:
+        if self._stop_outlet:
+            self._stop_outlet()
+            self._stop_outlet = None
+
+    @callback
+    def _follow_outlet(self) -> None:
+        outlet = outlet_of(self._entry, self._receiver.key)
+        if outlet == self._outlet:
+            return
+        self._unfollow_outlet()
+        self._outlet = outlet
+
+        @callback
+        def changed(_: Event[EventStateChangedData]) -> None:
+            self.async_write_ha_state()
+
+        if outlet:
+            self._stop_outlet = async_track_state_change_event(
+                self.hass, outlet, changed
+            )
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Take over new props and ports."""
+        for receiver in async_receivers(self.hass, self._entry):
+            if receiver.key == self._receiver.key and receiver != self._receiver:
+                self._receiver = receiver
+                self.async_write_ha_state()
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the state of the outlet, if there is one that answers."""
+        state = self.hass.states.get(self._outlet) if self._outlet else None
+        return {STATE_ON: True, STATE_OFF: False}.get(state.state) if state else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return what is on it."""
+        return {
+            "outlet": self._outlet,
+            "ports": list(self._receiver.ports),
+            "props": list(self._receiver.props),
+            "protocol": self._receiver.kind,
+        }
 
 
 class FppBinarySensor(FppEntity[FppStatusCoordinator], BinarySensorEntity):

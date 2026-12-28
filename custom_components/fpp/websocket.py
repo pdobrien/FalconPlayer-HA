@@ -38,6 +38,7 @@ from .const import (
     CONF_LINK_VOLUME,
     CONF_NOTIFY,
     CONF_POWER_SWITCH,
+    CONF_RECEIVER_POWER,
     CONF_WEATHER,
     CONF_WEATHER_NOTIFY,
     CONF_WEATHER_QUIET,
@@ -73,7 +74,7 @@ from .levels import DATA_LEVELS, DATA_VOLUMES
 from .outlook import DATA_OUTLOOKS
 from .pixels import DATA_PIXELS
 from .plugins import name_item, name_request, next_request, wants_tags
-from .power import POWER_DOMAINS
+from .power import POWER_DOMAINS, async_receivers, outlet_of
 from .skip import DATA_SKIPS
 from .testing import PATTERNS
 from .wiring import DATA_WIRING
@@ -691,26 +692,50 @@ def _controllers(hass: HomeAssistant) -> dict[str, FppConfigEntry]:
 def ws_power(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Send which outlet powers which controller, and again after changes."""
+    """Send which outlets power the controllers and their receivers.
+
+    And again after changes. This also works while the controllers are off.
+    """
+    sent: dict[str, Any] | None = None
 
     @callback
     def send() -> None:
-        connection.send_event(
-            msg["id"],
-            {
-                device: entry.options.get(CONF_POWER_SWITCH)
-                for device, entry in _controllers(hass).items()
-            },
-        )
+        nonlocal sent
+        now = {
+            device: {
+                "outlet": outlet_of(entry),
+                "receivers": [
+                    {
+                        "key": receiver.key,
+                        "name": receiver.name,
+                        "props": receiver.props,
+                        "outlet": outlet_of(entry, receiver.key),
+                    }
+                    for receiver in async_receivers(hass, entry)
+                ],
+            }
+            for device, entry in _controllers(hass).items()
+        }
+        if now != sent:
+            sent = now
+            connection.send_event(msg["id"], now)
 
     @callback
     def changed(_: ConfigEntryChange, entry: ConfigEntry) -> None:
         if entry.domain == DOMAIN:
             send()
 
-    connection.subscriptions[msg["id"]] = async_dispatcher_connect(
-        hass, SIGNAL_CONFIG_ENTRY_CHANGED, changed
-    )
+    stops = [
+        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, changed),
+        hass.data[DATA_WIRING].async_listen(send),
+    ]
+
+    @callback
+    def stop() -> None:
+        for each in stops:
+            each()
+
+    connection.subscriptions[msg["id"]] = stop
     connection.send_result(msg["id"])
     send()
 
@@ -719,8 +744,10 @@ def ws_power(
     {
         vol.Required("type"): "fpp/power/choose",
         vol.Required("device_id"): str,
+        # One of its receivers. Without it, this is about the controller itself.
+        vol.Optional("receiver"): str,
         # None when nobody has to know
-        vol.Required("power_switch"): vol.Any(None, cv.entity_domain(POWER_DOMAINS)),
+        vol.Required("outlet"): vol.Any(None, cv.entity_domain(POWER_DOMAINS)),
     }
 )
 @websocket_api.require_admin
@@ -728,15 +755,30 @@ def ws_power(
 def ws_choose_power(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Choose the outlet of a controller."""
-    if (entry := _controllers(hass).get(msg["device_id"])) is None:
+    """Choose the outlet of a controller or a receiver."""
+    entry = _controllers(hass).get(msg["device_id"])
+    receiver = msg.get("receiver")
+    if entry is None or (
+        receiver is not None
+        and receiver not in {item.key for item in async_receivers(hass, entry)}
+    ):
         connection.send_error(
-            msg["id"], websocket_api.ERR_NOT_FOUND, "There is no such controller"
+            msg["id"], websocket_api.ERR_NOT_FOUND, "This is not there any more"
         )
         return
-    options = {k: v for k, v in entry.options.items() if k != CONF_POWER_SWITCH}
-    if msg["power_switch"]:
-        options[CONF_POWER_SWITCH] = msg["power_switch"]
+    outlet: Any = msg["outlet"]
+    option = CONF_POWER_SWITCH
+    if receiver is not None:
+        option = CONF_RECEIVER_POWER
+        others = {
+            key: value
+            for key, value in entry.options.get(option, {}).items()
+            if key != receiver
+        }
+        outlet = others | ({receiver: outlet} if outlet else {})
+    options = {key: value for key, value in entry.options.items() if key != option}
+    if outlet:
+        options[option] = outlet
     hass.config_entries.async_update_entry(entry, options=options)
     connection.send_result(msg["id"])
 

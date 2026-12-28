@@ -2,14 +2,16 @@
 
 from typing import Any
 
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 from custom_components.fpp.const import DOMAIN
 
 from .conftest import add
 from .fake_fpp import FakeFpp
+from .harness import async_fire_time_changed
 from .test_early import CARD, Day, at, day
 
 __all__ = ["day"]  # a fixture
@@ -60,3 +62,43 @@ async def test_next_show(day: Day, hass_ws_client) -> None:
     assert (await ask("early", start=at("16:30"), do=True, automations=CARD))["success"]
     attributes = (await ask("show_check"))["result"]["attributes"]
     assert attributes["usual_start"] == before.attributes["next_start"]
+
+
+async def test_there_soon_after_power(
+    hass: HomeAssistant, fpp: FakeFpp, freezer: FrozenDateTimeFactory
+) -> None:
+    """Home Assistant itself would wait up to ten minutes by then."""
+
+    async def wait(seconds: int) -> None:
+        for _ in range(seconds // 5):
+            freezer.tick(5)
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done(wait_background_tasks=True)
+
+    hass.states.async_set("switch.outlet", "off")
+    fpp.off = True
+    entry = await add(hass, fpp, options={"power_switch": "switch.outlet"})
+    await wait(1800)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    asked = len(fpp.requests)
+    # Without power, there is nobody to ask, apart from Home Assistant's own tries.
+    await wait(120)
+    assert len(fpp.requests) - asked < 5
+
+    hass.states.async_set("switch.outlet", "on")
+    await wait(60)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    fpp.off = False
+    await wait(20)
+    assert entry.state is ConfigEntryState.LOADED
+
+    # Once it is disabled, nobody looks any more.
+    fpp.off = True
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.config_entries.async_set_disabled_by(
+        entry.entry_id, ConfigEntryDisabler.USER
+    )
+    fpp.off = False
+    fpp.requests.clear()
+    await wait(60)
+    assert fpp.requests == []

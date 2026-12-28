@@ -1,6 +1,7 @@
 """The check before a show."""
 
 import asyncio
+from copy import deepcopy
 from datetime import datetime, timedelta
 import time
 from typing import Any
@@ -407,19 +408,40 @@ async def test_choose_outlet(
         return answer
 
     assert (await ask("power"))["success"]
-    device = next(iter((await client.receive_json())["event"]))
-    choice = {"device_id": device, "power_switch": "switch.outlet"}
+    known = (await client.receive_json())["event"]
+    device = next(iter(known))
+    assert known[device]["outlet"] is None
+    assert [
+        (item["key"], item["name"], item["props"], item["outlet"])
+        for item in known[device]["receivers"]
+    ] == [
+        ("45", "45-48 A", ["Tree 1"], None),
+        ("45B", "45-48 B", ["Tree 5"], None),
+    ]
+    choice = {"device_id": device, "outlet": "switch.outlet"}
     assert (await ask("power/choose", **choice))["success"]
     assert entry.options == {"power_switch": "switch.outlet"}
-    assert events[-1] == {device: "switch.outlet"}
-    assert (await ask("power/choose", **choice | {"power_switch": None}))["success"]
+    assert events[-1][device]["outlet"] == "switch.outlet"
+    for receiver in ("45", "45B"):
+        assert (await ask("power/choose", **choice, receiver=receiver))["success"]
+    assert entry.options["receiver_power"] == {
+        "45": "switch.outlet",
+        "45B": "switch.outlet",
+    }
+    assert events[-1][device]["receivers"][1]["outlet"] == "switch.outlet"
+    nothing = choice | {"outlet": None}
+    assert (await ask("power/choose", **nothing))["success"]
+    assert (await ask("power/choose", **nothing, receiver="45"))["success"]
+    assert entry.options == {"receiver_power": {"45B": "switch.outlet"}}
+    assert (await ask("power/choose", **nothing, receiver="45B"))["success"]
     assert entry.options == {}
-    assert events[-1] == {device: None}
 
-    wrong = choice | {"device_id": "x"}
-    assert (await ask("power/choose", **wrong))["error"]["code"] == "not_found"
-    wrong = choice | {"power_switch": "lock.door"}
-    assert not (await ask("power/choose", **wrong))["success"]
+    for wrong in ({"device_id": "x"}, {"receiver": "33"}):
+        answer = await ask("power/choose", **choice | wrong)
+        assert answer["error"]["code"] == "not_found"
+    assert not (await ask("power/choose", **choice | {"outlet": "lock.door"}))[
+        "success"
+    ]
     hass_admin_user.groups = []
     assert (await ask("power/choose", **choice))["error"]["code"] == "unauthorized"
 
@@ -436,3 +458,58 @@ async def test_outlet_is_off(hass: HomeAssistant, fpp: FakeFpp, freezer, told) -
     hass.states.async_set("switch.outlet", "unavailable")
     await move(hass, freezer, before(20))
     assert "FPP cannot be reached" in hass.data[DATA_CHECKS].get(entry).problems
+
+
+async def test_receivers(hass: HomeAssistant, fpp: FakeFpp, freezer, told) -> None:
+    """They cannot tell whether they have power, but their outlets can."""
+    outlet = "switch.yard"
+    hass.states.async_set(outlet, "on", {"friendly_name": "Yard"})
+    options = {"receiver_power": {"45": outlet, "45B": outlet}, "use_mqtt": False}
+    entry = await add(hass, fpp, options=options)
+    first, second = (f"binary_sensor.fpp_receiver_45_48_{x}" for x in "ab")
+    state = hass.states.get(first)
+    assert state.state == "on"
+    assert state.name == "FPP Receiver 45-48 A"
+    assert state.attributes["props"] == ["Tree 1"]
+    assert state.attributes["ports"] == ["45A"]
+
+    hass.states.async_set(outlet, "off", {"friendly_name": "Yard"})
+    await hass.async_block_till_done()
+    assert hass.states.get(first).state == hass.states.get(second).state == "off"
+    await move(hass, freezer, before(29.9))
+    await move(hass, freezer, before(26.4))
+    assert told[-1]["problems"] == [
+        "Receivers 45-48 A, 45-48 B of FPP have no power: Yard is off"
+    ]
+    hass.config_entries.async_update_entry(
+        entry, options={"receiver_power": {"45": outlet}, "use_mqtt": False}
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(second).state == "unknown"
+    await move(hass, freezer, before(20))
+    problems = hass.data[DATA_CHECKS].get(entry).problems
+    assert problems == ["Receiver 45-48 A of FPP has no power: Yard is off"]
+
+    # The controller goes off, but the receiver has an outlet of its own.
+    fpp.off = True
+    for _ in range(5):
+        freezer.tick(15)
+        await entry.runtime_data.status.async_refresh()
+        await entry.runtime_data.system.async_refresh()
+    hass.states.async_set(outlet, "on")
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.fpp_status").state == "unavailable"
+    assert hass.states.get(first).state == "on"
+    fpp.off = False
+
+    # Someone takes the second one out of FPP's setup.
+    outputs = deepcopy(fpp.strings)
+    for port in outputs["channelOutputs"][0]["outputs"]:
+        if port.pop("virtualStringsB", None):
+            port["differentialType"] = 1
+    fpp.strings = outputs
+    await entry.runtime_data.status.async_refresh()
+    await entry.runtime_data.system.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(second) is None
+    assert hass.states.get(first).state == "on"

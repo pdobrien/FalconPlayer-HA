@@ -10,6 +10,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_NAME, CONF_PASSWORD, CONF_URL, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import (
     config_validation as cv,
     discovery_flow,
@@ -53,6 +54,7 @@ from .services import async_setup_services
 from .skip import DATA_SKIPS, async_setup_skips
 from .songs import FppFiles, FppSongs
 from .testing import FppTester
+from .waiting import async_wait_for
 from .watch import async_watch_show
 from .websocket import async_setup_websocket
 from .wiring import DATA_WIRING, WiringStore
@@ -102,8 +104,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     client = FppClient(session, url, *login, name)
     status = FppStatusCoordinator(hass, entry, client)
     system = FppSystemCoordinator(hass, entry, client)
-    await status.async_config_entry_first_refresh()
-    await system.async_config_entry_first_refresh()
+    try:
+        await status.async_config_entry_first_refresh()
+        await system.async_config_entry_first_refresh()
+    except ConfigEntryNotReady:
+        async_wait_for(hass, entry, client)
+        raise
 
     hardware = FppHardwareCoordinator(hass, entry, client)
     await hardware.async_refresh()  # not every controller has any of it

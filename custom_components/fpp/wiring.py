@@ -82,6 +82,11 @@ class WiringStore:
         return list(_ports(wiring)) if wiring else []
 
     @callback
+    def async_groups(self, entry: FppConfigEntry) -> list[dict[str, Any]]:
+        """Return the board's own ports and those of each receiver."""
+        return list(self._known.get(entry.entry_id, {}).get("groups") or [])
+
+    @callback
     def async_measured(self, entry: FppConfigEntry, name: str) -> FppPort | None:
         """Return what the board measures on a port."""
         return _measured(entry, name)

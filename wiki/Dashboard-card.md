@@ -61,7 +61,7 @@ What else belongs to your show: the outlets of the controllers, other switches a
 
 ### Controller power
 
-If smart plugs power your controllers, tell which one powers what: select **Choose the outlets of your controllers**. Several controllers can share an outlet. You only have to do this once, also with several cards. The same setting is in the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#power-updates-mqtt-and-lights) of each controller, for outlets that are not on the card.
+If smart plugs power your controllers, tell which one powers what: select **Choose the outlets of your controllers and receivers**. Several of them can share an outlet. You only have to do this once, also with several cards. You can choose from the outlets under **Switches** in the settings of the card.
 
 Then a controller without power is no longer a surprise:
 
@@ -70,7 +70,12 @@ Then a controller without power is no longer a surprise:
 - During a show, you still hear about a remote whose outlet is off, because its lights stay dark. When the outlet of the player goes off, the show is over, and you hear nothing.
 - Turning an outlet off takes a second tap while a controller on it still runs. FPP writes to its SD card, and cutting the power can damage that. **Shutdown** in FPP's schedule or on the page of the device turns FPP off first.
 
-An outlet that is not available says nothing about its controllers, so then they are not reachable, as without an outlet.
+**Receivers,** also called remotes, are the boards at the other end of a cable from a controller, often with a power supply of their own. The integration finds them in FPP's string setup, and lists them below their controller with the props that are on them. Most receivers only listen, so FPP cannot tell whether they have power. Their outlet can:
+
+- The preshow check tells when the outlet of a receiver is off, and during a show you get a message.
+- Each receiver is a binary sensor, such as *Receiver 33-36*, that is on when its outlet is on. Its attributes have the ports and props. Without an outlet, it is unknown.
+
+An outlet that is not available says nothing about what is on it. A controller is then not reachable, as without an outlet.
 
 ### Switches
 

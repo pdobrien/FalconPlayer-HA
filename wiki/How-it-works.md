@@ -33,6 +33,8 @@ With [MQTT](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation#instan
 
 One lost request says little, above all on Wi-Fi. So the integration keeps the last known state, asks again within 10 seconds, and calls a controller unavailable after 30 seconds without an answer. The check before a show asks three times, five seconds apart, so it knows sooner.
 
+If a controller is off when Home Assistant starts, Home Assistant itself tries again less and less often, in the end every ten minutes. So the integration looks every 10 seconds until the controller answers. When you chose its [outlet](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power), it waits for that to be on first.
+
 A name that ends in *.local* is looked up with multicast DNS and is only valid for two minutes. Weak Wi-Fi often loses multicast, while everything else still gets through. So the integration remembers the last address and uses it until the name is back, after checking that the same controller still answers there.
 
 Controllers are recognized by the ID that FPP gives them, not by their address. That is why a controller can move to another address without becoming a new device.
@@ -103,7 +105,7 @@ All of it is in [custom_components/fpp](https://github.com/pdobrien/FalconPlayer
 | --- | --- |
 | `api.py` | Every request to FPP |
 | `coordinator.py`, `push.py`, `names.py` | Asking regularly, MQTT, and *.local* names |
-| `check.py`, `watch.py`, `power.py`, `alerts.py` | The check before a show, problems during it, the outlets of the controllers, and messages |
+| `check.py`, `watch.py`, `power.py`, `waiting.py`, `alerts.py` | The check before a show, problems during it, the outlets of the controllers, and messages |
 | `early.py`, `extend.py`, `skip.py`, `moves.py`, `schedule.py` | Starting early, extending, ending early and skipping, and what has to change for that |
 | `levels.py`, `daylight.py` | Brightness and volume |
 | `outlook.py` | Weather alerts |

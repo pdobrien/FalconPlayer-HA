@@ -45,6 +45,7 @@ Titles and artists come from Remote Falcon, from the tags of your media files, o
 | Wi-Fi signal | On controllers with Wi-Fi, in dBm. The `quality` attribute has FPP's word for it: excellent, good, fair or weak. Short dips are left out: it is the second best of the last five readings, a minute apart. So a real change takes a few minutes to show |
 | Storage used, CPU temperature, and what your cape measures | Diagnostics, with long-term statistics |
 | Power and current of each port | Turning a port on also resets its fuse |
+| Receiver … | One for each receiver with props on it, such as *Receiver 33-36*. On when the [outlet you chose for it](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power) is on, and unknown without one |
 | Reset tripped fuses | A button, on boards that tell about their fuses. Turns on the ports that tripped, and no others |
 | Remote Falcon, PulseMesh, Tailscale | Whether each one is connected and works. The `problems` attribute tells what is wrong. Only with the plugin installed |
 
@@ -99,6 +100,7 @@ For templates and automations:
 | Next item | `artist`, and `requested` when a visitor asked for it |
 | Out of step | `expected`, `actual` |
 | Port fuses | `tripped_ports` |
+| Receiver … | `outlet`, `ports`, `props`, `protocol` |
 | Pixels | `problems`, `counted` |
 | Restart needed | `fppd_restart`, `reboot` |
 | Show check | See [the result](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show#the-result) |

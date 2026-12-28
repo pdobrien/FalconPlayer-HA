@@ -37,7 +37,7 @@ from .coordinator import FppConfigEntry
 from .entity import device_id, is_remote
 from .moves import is_skipped, moved_start
 from .pixels import DATA_PIXELS
-from .power import outlet_that_is_off
+from .power import async_receiver_problems, outlet_that_is_off
 from .wiring import DATA_WIRING
 
 CHECKING = "checking"
@@ -217,6 +217,7 @@ def controller_problems(
             problems.append(f"FPP is not running on {name}")
             continue
         there.append(entry)
+        problems += async_receiver_problems(hass, entry)
         if status.testing:
             problems.append(f"A light test is still running on {name}")
         tripped = [
