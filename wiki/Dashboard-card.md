@@ -10,18 +10,31 @@ Always on top. It has the song, the string of lights that shows how far it is, a
 
 - The title, artist and artwork are those of Remote Falcon, if you use it with an API token. In the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#song-names), you can choose the tags of the media files or the file names instead.
 - **Up next** opens to the running playlist, in the order FPP shuffled it. Songs that visitors request through Remote Falcon only show once FPP plays them, unless you add an [API token](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token).
-- **Next show** opens to the shows of the next seven days. While nothing plays, **Start early** starts the one of today at a time that you choose, with everything that comes before it. See [Start a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-a-show-early).
+- **Next show** opens to the shows of the next seven days.
 - You see whether everything is ready for the next show, and what is not. **Check now** looks right away.
 
 ## Play
 
 - Start a playlist or a single sequence, and choose whether it repeats. During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing.
 - **Stop** asks whether to stop now, after this item, or after this loop.
-- **Skip** leaves out the next show, with everything that belongs to it. See [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show).
-- **End early** lets a show of the schedule end sooner, for tonight only, and moves everything that follows it. See [End a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/End-a-show-early).
-- **Extend** makes a show of the schedule longer, for tonight only, and the automations on this card that follow it wait. It is only there while such a show plays. See [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show).
 - Volume and brightness, of the player or of all controllers together. **Link the controllers** is where you choose that. Brightness needs the `fpp-brightness` plugin. See [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#choose-how-the-controllers-go-together).
 - Your command presets, except those that FPP runs by itself, such as *FPPD_STARTED*.
+
+## Show timing
+
+Change when a show of FPP's schedule plays, for that one time only. Next to the title is when the next show starts, or when the one that plays ends. You always see what moves with it before you confirm.
+
+While nothing plays, also when the controllers are off, and even when Home Assistant restarted since:
+
+- **Start early** starts the show of today at a time that you choose, with everything that comes before it. See [Start a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-a-show-early).
+- **Skip next show** leaves it out, with everything that belongs to it. Until it would have ended, **Play after all** takes that back. See [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show).
+
+During a show:
+
+- **End early** lets it end sooner, and moves everything that follows it. See [End a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/End-a-show-early).
+- **Extend** makes it longer, and what follows it waits. See [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show).
+
+The automations that move, or are left out, are those of the [Automations](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#automations) block. While something plays that FPP's schedule did not start, there is nothing to change here.
 
 ## Brightness by daylight
 
@@ -102,9 +115,10 @@ In YAML, everything is optional:
 type: custom:fpp-card
 entity: media_player.fpp  # the player; found by itself when left out
 name: Christmas lights
-blocks:  # in this order; all of them when left out. New blocks do not appear by themselves in a list of your own
+blocks:  # in this order; all of them when left out. New blocks do not appear by themselves in a list of your own, except for timing
   - show
   - play
+  - timing
   - daylight
   - alerts
   - switches
@@ -115,6 +129,7 @@ blocks:  # in this order; all of them when left out. New blocks do not appear by
   - test
   - commands
   - logs
+timing: false  # only with a list of your own, to leave that block out
 power:  # switches and lights
   - switch.porch_lights
 automations:

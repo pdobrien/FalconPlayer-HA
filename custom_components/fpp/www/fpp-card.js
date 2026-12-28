@@ -42,6 +42,7 @@ const PLUGIN_ICONS = { remote_falcon: "mdi:bird", pulsemesh: "mdi:cast-audio", t
 const BLOCKS = {
   show: "Show and problems",
   play: "Play",
+  timing: "Show timing",
   daylight: "Brightness by daylight",
   alerts: "Weather alerts",
   switches: "Switches",
@@ -75,9 +76,12 @@ const ICONS = { light: "mdi:lightbulb", switch: "mdi:power-plug", input_boolean:
 const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 
 /** The settings, with those of versions before 0.10.0 in their new place. */
-function modernize({ camera, controllers, services, test, commands, ...config }) {
-  const old = { controllers, plugins: services, test, commands };
+function modernize({ camera, controllers, services, test, commands, timing, ...config }) {
+  const old = { controllers, plugins: services, test, commands, timing };
   const blocks = list(config.blocks).filter((name) => BLOCKS[name]);
+  // Before 0.19.0, its buttons were in these two. So it joins them, unless someone took it out.
+  const home = ["play", "show"].find((name) => blocks.includes(name));
+  if (home && timing !== false && !blocks.includes("timing")) blocks.splice(blocks.indexOf(home) + 1, 0, "timing");
   return {
     ...Object.fromEntries(Object.keys(PARTS).map((name) => [name, true])),
     ...config,
@@ -395,8 +399,6 @@ const STYLE = `
   .row > .grow { flex: 1; min-width: 0; }
   .transport { flex-wrap: wrap; }
   .transport > .grow { flex: 1 1 64px; }
-  .transport > .ends { flex: 3 1 190px; }
-  .ends button { white-space: nowrap; }
   .starter { display: grid; gap: 8px; }
   .starter .row { gap: 12px; }
   .starter .row > button:last-child { flex: 1; }
@@ -554,10 +556,9 @@ const STYLE = `
     border-radius: 50%; background: #fff; transition: transform .15s; }
   button.switch[aria-checked="true"]::before { background: var(--primary-color); }
   button.switch[aria-checked="true"]::after { transform: translateX(18px); }
-  .next { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: start; }
-  .next .plain { flex: 100 1 210px; }
-  .next .row { flex: 1 0 auto; gap: 8px; }
-  .next .row > button { flex: 1 0 auto; white-space: nowrap; }
+  .timing { display: flex; flex-wrap: wrap; gap: 8px; }
+  .timing > button { flex: 1 1 120px; white-space: nowrap; }
+  .block-timing p { margin: 0; font-size: 14px; }
   .skipped { display: grid; gap: 8px; }
   .skipped > div { display: flex; gap: 12px; align-items: center; }
   .skipped p { flex: 1; margin: 0; }
@@ -834,37 +835,6 @@ class FppCard extends HTMLElement {
             "Stop",
           ),
         ),
-        ref(
-          "ends",
-          el(
-            "div",
-            { className: "row ends", hidden: true },
-            ref(
-              "sooner",
-              el(
-                "button",
-                {
-                  className: "grow",
-                  "aria-expanded": "false",
-                  onclick: () => this._toggleSooner(refs.soonerBox.hidden),
-                },
-                "End early",
-              ),
-            ),
-            ref(
-              "longer",
-              el(
-                "button",
-                {
-                  className: "grow",
-                  "aria-expanded": "false",
-                  onclick: () => this._toggleLonger(refs.longerBox.hidden),
-                },
-                "Extend",
-              ),
-            ),
-          ),
-        ),
       ),
     );
     const amounts = [15, 30, 60].map((minutes) =>
@@ -956,34 +926,22 @@ class FppCard extends HTMLElement {
         ),
       );
     const queue = fold("queue");
-    const next = ref(
-      "next",
+    const next = fold("shows");
+    // Another time for the next show, or for the end of this one
+    const option = (name, label, onclick) =>
+      ref(name, el("button", { "aria-expanded": "false", onclick }, label));
+    const options = ref(
+      "timing",
       el(
         "div",
-        { className: "next" },
-        fold("shows"),
-        el(
-          "div",
-          { className: "row" },
-          ref(
-            "skip",
-            el(
-              "button",
-              { "aria-expanded": "false", onclick: () => this._toggleSkip(refs.skipBox.hidden) },
-              "Skip",
-            ),
-          ),
-          ref(
-            "early",
-            el(
-              "button",
-              { "aria-expanded": "false", onclick: () => this._toggleEarly(refs.earlyBox.hidden) },
-              "Start early",
-            ),
-          ),
-        ),
+        { className: "timing" },
+        option("early", "Start early", () => this._toggleEarly(refs.earlyBox.hidden)),
+        option("skip", "Skip next show", () => this._toggleSkip(refs.skipBox.hidden)),
+        option("sooner", "End early", () => this._toggleSooner(refs.soonerBox.hidden)),
+        option("longer", "Extend", () => this._toggleLonger(refs.longerBox.hidden)),
       ),
     );
+    const timingText = ref("timingText", el("p", { role: "status", hidden: true }));
     // The shows that do not play, each with a way back
     const skipped = ref("skipped", el("div", { className: "skipped", role: "status", hidden: true }));
     const skipBox = ref(
@@ -1207,12 +1165,13 @@ class FppCard extends HTMLElement {
           "div",
           { className: "halves" },
           el("div", { className: "half" }, now, strand),
-          ref("coming", el("div", { className: "half" }, queue, skipped, next, skipBox, earlyBox, check, sky)),
+          ref("coming", el("div", { className: "half" }, queue, next, check, sky)),
         ),
       ),
       ref("errors", el("ul", { className: "errors", "aria-label": "Problems" })),
     );
-    block("play", transport, stopChoices, soonerBox, longerBox, start, presets, levels);
+    block("play", transport, stopChoices, start, presets, levels);
+    block("timing", skipped, timingText, options, earlyBox, skipBox, soonerBox, longerBox);
     this._buildDaylight(ref, pick, toggle, block);
     this._buildAlerts(ref, toggle, block);
     block("switches", ref("power", el("div", { className: "tiles" })));
@@ -1317,6 +1276,7 @@ class FppCard extends HTMLElement {
     };
     const heights = {
       play: 190 + (config.presets && this._main?.presets.length ? 58 : 0) + (config.levels ? 64 : 0),
+      timing: 44,
       daylight: 420,
       alerts: 560,
       switches: rows(config.power.length, 144, 52),
@@ -1465,12 +1425,6 @@ class FppCard extends HTMLElement {
     // With nothing playing, starting something is the main thing to do.
     refs.startButton.classList.toggle("main", !active && !testing);
     if (!active || !controls) this._toggleStop(false);
-    // Only what the schedule started has an end to move.
-    const longer = controls && playing && !missing(this._state(this._main, "sensor.show_end"));
-    setHidden(refs.ends, !longer);
-    if (!longer && !refs.longerBox.hidden) this._toggleLonger(false);
-    if (!longer && !refs.soonerBox.hidden) this._toggleSooner(false);
-
     this._updateNext(usable, active, testing);
     refs.start.hidden = !config.playlists || !controls;
     if (!refs.start.hidden) this._updateStart(player, active);
@@ -1637,24 +1591,15 @@ class FppCard extends HTMLElement {
     const [show, from] = usable
       ? [missing(name) ? undefined : name.state, at]
       : [check?.next_show, check?.next_start && new Date(check.next_start)];
-    const known = config.schedule && !testing && show && from > Date.now();
+    const known = show && from > Date.now();
     const usual = check?.usual_start && new Date(check.usual_start);
     // Its new time has come, but controllers that just got power need a while.
     const waits = usual && !active && !(from > Date.now() && from < usual);
-    setHidden(refs.next, !known && !waits);
+    setHidden(refs.shows, !config.schedule || testing || (!known && !waits));
     const instead = usual ? ` instead of ${this._time(usual)}` : "";
     if (waits) this._say(refs.showsText, "The show starts ", "once the controllers are ready");
     else if (known) this._say(refs.showsText, "Next show: ", show, `, ${this._when(from)}${instead}`);
-    // This is about one day, and works while the controllers are off.
-    const early = waits || (known && !active && this._day(from) === "today");
-    setHidden(refs.early, !early);
-    setText(refs.early, usual ? "Change" : "Start early");
-    if (!early && !refs.earlyBox.hidden) this._toggleEarly(false);
-    // An older version of the integration does not know about it.
-    const skip = known && !active && check?.skipped !== undefined;
-    setHidden(refs.skip, !skip);
-    if (!skip && !refs.skipBox.hidden) this._toggleSkip(false);
-    this._updateSkipped(config.schedule ? (check?.skipped ?? []) : []);
+    this._updateTiming({ active, usable, from: known ? from : undefined, usual, waits, skipped: check?.skipped });
 
     const calendar = this._state(this._main, "calendar.shows");
     const key = `${calendar?.entity_id} ${start?.state} ${Math.floor(Date.now() / 36e5)}`;
@@ -1662,6 +1607,41 @@ class FppCard extends HTMLElement {
       this._showsKey = key;
       this._loadShows(calendar.entity_id);
     }
+  }
+
+  /** Another start for the next show, another end for this one, and shows that do not play. */
+  _updateTiming({ active, usable, from, usual, waits, skipped }) {
+    const { _refs: refs } = this;
+    // Only what the schedule started has an end to move.
+    const end = this._state(this._main, "sensor.show_end");
+    const ends = usable && active && !missing(end);
+    const playing = this._hass.states[this._entity]?.state === "playing";
+    const show = (name, shown, enabled = true) => {
+      setHidden(refs[name], !shown);
+      refs[name].disabled = !enabled;
+      if (refs[`${name}Box`].hidden || (shown && enabled)) return;
+      this[`_toggle${name[0].toUpperCase()}${name.slice(1)}`](false);
+    };
+    show("sooner", ends, playing);
+    show("longer", ends, playing);
+    // This is about one day, and works while the controllers are off.
+    show("early", !active && (waits || (from && this._day(from) === "today")));
+    setText(refs.early, usual ? "Change start" : "Start early");
+    // An older version of the integration does not know about it.
+    show("skip", !active && from && skipped !== undefined);
+    setHidden(refs.timing, [...refs.timing.children].every((node) => node.hidden));
+    this._updateSkipped(skipped ?? []);
+
+    let text = "";
+    if (ends && !playing) text = "Resume the show to change its end.";
+    else if (active && !ends && from) text = "You can change the next show once nothing plays.";
+    setHidden(refs.timingText, !text);
+    setText(refs.timingText, text);
+
+    let when = waits ? "starting" : from ? this._when(from) : "";
+    if (ends) when = `until ${this._time(new Date(end.state))}`;
+    this._summarize("timing", when.charAt(0).toUpperCase() + when.slice(1));
+    this._offer("timing", ends || waits || from || skipped?.length);
   }
 
   /** The shows that someone chose to skip. */
@@ -4364,10 +4344,7 @@ class FppCard extends HTMLElement {
 
   _toggleLonger(open) {
     const { _refs: refs } = this;
-    if (open) {
-      this._toggleStop(false);
-      this._toggleSooner(false);
-    }
+    if (open) this._toggleSooner(false);
     setHidden(refs.longerBox, !open);
     refs.longer.setAttribute("aria-expanded", String(open));
     this._showLonger();
@@ -4438,10 +4415,7 @@ class FppCard extends HTMLElement {
 
   _toggleSooner(open) {
     const { _refs: refs } = this;
-    if (open) {
-      this._toggleStop(false);
-      this._toggleLonger(false);
-    }
+    if (open) this._toggleLonger(false);
     setHidden(refs.soonerBox, !open);
     refs.sooner.setAttribute("aria-expanded", String(open));
     this._soonerPlan = this._soonerWanted = this._soonerAsked = undefined;
@@ -4753,10 +4727,6 @@ class FppCard extends HTMLElement {
   }
 
   _toggleStop(open) {
-    if (open) {
-      this._toggleLonger(false);
-      this._toggleSooner(false);
-    }
     this._refs.stopChoices.hidden = !open;
     this._refs.stop.setAttribute("aria-expanded", String(open));
   }
@@ -4823,7 +4793,7 @@ class FppCardEditor extends HTMLElement {
         blocks: "Drag them into the order you like. Blocks without anything to show stay away",
         power: "For example the smart plugs of your power supplies, and lights that should be off during the show",
         automations:
-          "To turn them on and off, and see when they last ran. Those that run within an hour after the show move with its end when you extend it or end it early, and those before it run early when you start it early",
+          "To turn them on and off, and see when they last ran. Those that run within an hour after the show move with its end when you extend it or end it early, those before it run early when you start it early, and all of them stay off when you skip it",
         weather: "Shows the weather now and during the show",
       };
       this._form = el("ha-form");
@@ -4870,6 +4840,7 @@ class FppCardEditor extends HTMLElement {
   /** Only keep what differs from the usual. */
   _change(data) {
     const usual = modernize({});
+    if (data.blocks && !data.blocks.includes("timing")) data = { ...data, timing: false };
     const config = Object.fromEntries(
       Object.entries(data).filter(
         ([name, value]) =>

@@ -1,4 +1,4 @@
-A storm, an evening away, or just a quiet night. Select **Skip** next to the next show on the card. You first see everything that will not happen. Nothing changes until you confirm with **Skip this show**.
+A storm, an evening away, or just a quiet night. Select **Skip next show** under [Show timing](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#show-timing) on the card. You first see everything that will not happen. Nothing changes until you confirm with **Skip this show**.
 
 <img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/skip.png" alt="The card with everything that does not happen when the next show is skipped" width="390">
 
@@ -12,7 +12,7 @@ Only that one show, with everything that belongs to it:
 
 *Next scheduled start*, the calendar, the [check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show) and the [weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts) go by the show after it. You get no message that the controllers are not ready.
 
-You can skip several shows, one after the other. While a show plays, the card has no **Skip** button for the one after it. The action below does that too.
+You can skip several shows, one after the other. While a show plays, the card has no **Skip next show** for the one after it. The action below does that too.
 
 ## Change your mind
 

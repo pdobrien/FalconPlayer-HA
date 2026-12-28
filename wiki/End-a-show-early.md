@@ -1,4 +1,4 @@
-It starts to rain, or nobody is left outside. Select **End early** on the card, and choose a time or **Now**. You first see everything that moves, with its new time.
+It starts to rain, or nobody is left outside. Select **End early** under [Show timing](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#show-timing) on the card, and choose a time or **Now**. You first see everything that moves, with its new time.
 
 ![The card with the times that move when the show ends half an hour early](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/endearly.png)
 

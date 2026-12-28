@@ -1,4 +1,4 @@
-People are still coming, and the show is about to end. Select **Extend** next to **Stop** on the card, and choose how much longer. You first see everything that moves, with its new time.
+People are still coming, and the show is about to end. Select **Extend** under [Show timing](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#show-timing) on the card, and choose how much longer. You first see everything that moves, with its new time.
 
 ![The card with the times that move when the show runs 30 minutes longer](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/extend.png)
 

@@ -1,4 +1,4 @@
-Bad weather is coming later, or guests are here before it is dark. Select **Start early** next to the next show on the card, and choose a time, or **Now**. You first see everything that comes before the show, with its new time.
+Bad weather is coming later, or guests are here before it is dark. Select **Start early** under [Show timing](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#show-timing) on the card, and choose a time, or **Now**. You first see everything that comes before the show, with its new time.
 
 <img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/early.png" alt="The card with the times that move when the show starts 90 minutes early" width="390">
 
@@ -30,7 +30,7 @@ If the player does not answer within half an hour after the new time, the integr
 
 ## Change your mind
 
-Until the show starts, the button says **Change**. Choose another time, or **Start as usual**. What already happened is not undone: controllers that are on stay on. After **Start as usual**, everything runs again at its usual time.
+Until the show starts, the button says **Change start**. Choose another time, or **Start as usual**. What already happened is not undone: controllers that are on stay on. After **Start as usual**, everything runs again at its usual time.
 
 If you stop the show after it started early, it does not start again at its usual time. Start the playlist yourself if you want it back.
 
