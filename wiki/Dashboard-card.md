@@ -17,6 +17,7 @@ Always on top. It has the song, the string of lights that shows how far it is, a
 
 - Start a playlist or a single sequence, and choose whether it repeats. During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing.
 - **Stop** asks whether to stop now, after this item, or after this loop.
+- **End early** lets a show of the schedule end sooner, for tonight only, and moves everything that follows it. See [End a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/End-a-show-early).
 - **Extend** makes a show of the schedule longer, for tonight only, and the automations on this card that follow it wait. It is only there while such a show plays. See [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show).
 - Volume and brightness, of the player or of all controllers together. **Link the controllers** is where you choose that. Brightness needs the `fpp-brightness` plugin. See [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#choose-how-the-controllers-go-together).
 - Your command presets, except those that FPP runs by itself, such as *FPPD_STARTED*.
@@ -37,7 +38,7 @@ The switches and lights you choose, such as those of your power supplies.
 
 The ones you choose. Turn them on or off, and see when they last ran. **Run now** also works while one is disabled, and skips its conditions. During a show it asks again. Turning one off does not stop it when it is already running.
 
-Those that run at a fixed time within an hour after the show wait when you [extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show#which-automations-move). So only choose automations that belong to your show.
+Those that run at a fixed time within an hour after the show move with its end when you [extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show#which-automations-move) or [end it early](https://github.com/pdobrien/FalconPlayer-HA/wiki/End-a-show-early). So only choose automations that belong to your show.
 
 ## Cameras
 
@@ -49,12 +50,16 @@ Each controller with its highest temperature, lowest voltage, total current and 
 
 Open a controller for:
 
-- its problems, and a restart button when FPP needs one
+- its problems, with a restart button when FPP needs one, and a button that resets the fuses that tripped
 - its processor, memory and storage use
 - its own brightness and volume, when several controllers have one and they are not the same for all
-- its ports, with the props that are plugged in there. On boards that measure it, you also see the current of each port, with a switch for its power, and on others the number of pixels. Switching a port with a tripped fuse on resets the fuse
+- its ports, with the props that are plugged in there. On boards that measure it, you also see the current of each port, with a switch for its power, and on others the number of pixels. Switching a port with a tripped fuse on resets that fuse
+
+While lights are running, switching a port off takes a second tap, so that you do not do it by accident.
 
 FPP turns the ports on when the lights start and off when they stop, so a port you switch off here comes back with the next show.
+
+A fuse trips because a port draws too much, often because of water or a damaged wire. Look at the props on that port before you reset it. If the cause is still there, it trips again.
 
 When you know that a warning of FPP is harmless, choose **Ignore** next to it. It no longer counts as a problem on that controller, also when the measured values in it change. To take that back, choose **Stop ignoring**, or use the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#updates-mqtt-and-lights) of that controller.
 

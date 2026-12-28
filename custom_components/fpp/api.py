@@ -620,6 +620,8 @@ class FppStatus:
     up_since: float | None = field(default=None, compare=False)
     # Whether that is before the next item would start
     ending: bool = False
+    # How the schedule ends it: 0 after the item, 1 at once, 2 after the loop
+    stop_type: int | None = None
     # The playlist that goes on after this one, which was put in between
     resumes: str | None = None
     queue: FppQueue | None = None
@@ -674,6 +676,7 @@ class FppStatus:
         running_show = _dict(scheduler.get("currentPlaylist"))
         remaining = _int(data.get("seconds_remaining")) if busy else None
         show_end = None
+        stop_type = _int(running_show.get("stopType"))
         if busy and (timestamp := _int(running_show.get("actualEndTime"))):
             show_end = datetime.fromtimestamp(timestamp, UTC)
         planned = _int(running_show.get("scheduledEndTime"))
@@ -737,8 +740,9 @@ class FppStatus:
             ending=show_end is not None
             and remaining is not None
             # 2 lets the whole loop finish
-            and _int(running_show.get("stopType")) != 2
+            and stop_type != 2
             and datetime.now(UTC) + timedelta(seconds=remaining) >= show_end,
+            stop_type=stop_type,
             resumes=parents[-1] if parents else None,
             clock=_int(running_show.get("currentTime")),
             up_since=datetime.now(UTC).timestamp() - uptime

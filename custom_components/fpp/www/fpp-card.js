@@ -393,6 +393,10 @@ const STYLE = `
     outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .row { display: flex; gap: 8px; align-items: center; }
   .row > .grow { flex: 1; min-width: 0; }
+  .transport { flex-wrap: wrap; }
+  .transport > .grow { flex: 1 1 64px; }
+  .transport > .ends { flex: 3 1 190px; }
+  .ends button { white-space: nowrap; }
   .starter { display: grid; gap: 8px; }
   .starter .row { gap: 12px; }
   .starter .row > button:last-child { flex: 1; }
@@ -540,6 +544,7 @@ const STYLE = `
   .ports .bar i { display: block; height: 100%; width: var(--fill, 0%); background: var(--primary-color);
     border-radius: 2px; }
   .ports .switch { grid-area: 1 / 3 / 3; }
+  .ports .asked .amps { color: var(--primary-text-color); font-weight: 500; }
   .ports .tripped .amps { color: var(--error-color, #e5383b); font-weight: 500; }
   button.switch { position: relative; width: 44px; min-height: 44px; padding: 0; background: none; }
   button.switch:hover { background: none; }
@@ -806,7 +811,7 @@ class FppCard extends HTMLElement {
       "transport",
       el(
         "div",
-        { className: "row" },
+        { className: "row transport" },
         icon("previous", "Previous item", "mdi:skip-previous", () => this._player("media_previous_track")),
         icon("play", "Play", "mdi:play", () => this._playPause(), "main"),
         icon("next", "Next item", "mdi:skip-next", () => this._player("media_next_track")),
@@ -823,16 +828,34 @@ class FppCard extends HTMLElement {
           ),
         ),
         ref(
-          "longer",
+          "ends",
           el(
-            "button",
-            {
-              className: "grow",
-              "aria-expanded": "false",
-              hidden: true,
-              onclick: () => this._toggleLonger(refs.longerBox.hidden),
-            },
-            "Extend",
+            "div",
+            { className: "row ends", hidden: true },
+            ref(
+              "sooner",
+              el(
+                "button",
+                {
+                  className: "grow",
+                  "aria-expanded": "false",
+                  onclick: () => this._toggleSooner(refs.soonerBox.hidden),
+                },
+                "End early",
+              ),
+            ),
+            ref(
+              "longer",
+              el(
+                "button",
+                {
+                  className: "grow",
+                  "aria-expanded": "false",
+                  onclick: () => this._toggleLonger(refs.longerBox.hidden),
+                },
+                "Extend",
+              ),
+            ),
           ),
         ),
       ),
@@ -858,6 +881,46 @@ class FppCard extends HTMLElement {
           ref(
             "longerUndo",
             el("button", { className: "grow", hidden: true, onclick: () => this._extend(null) }, "End as usual"),
+          ),
+        ),
+      ),
+    );
+    const soonerBox = ref(
+      "soonerBox",
+      el(
+        "div",
+        { className: "longer early", hidden: true },
+        ref("soonerNow", el("p", { hidden: true })),
+        el(
+          "div",
+          { className: "row" },
+          el(
+            "label",
+            { className: "grow" },
+            "End at",
+            ref(
+              "soonerAt",
+              el("input", { type: "time", onchange: () => this._previewSooner(this._soonerTime()) }),
+            ),
+          ),
+          ref(
+            "soonerAtOnce",
+            el("button", { "aria-pressed": "false", onclick: () => this._previewSooner("now") }, "Now"),
+          ),
+        ),
+        ref("soonerText", el("p", { role: "status", hidden: true })),
+        ref("soonerMoves", el("ul", { className: "moves", hidden: true })),
+        ref("soonerHint", el("p", { className: "muted", hidden: true })),
+        el(
+          "div",
+          { className: "row" },
+          ref(
+            "soonerDo",
+            el("button", { className: "grow main", hidden: true, onclick: () => this._endEarly(this._soonerWanted) }),
+          ),
+          ref(
+            "soonerUndo",
+            el("button", { className: "grow", hidden: true, onclick: () => this._endEarly(null) }, "End as usual"),
           ),
         ),
       ),
@@ -1117,7 +1180,7 @@ class FppCard extends HTMLElement {
       ),
       ref("errors", el("ul", { className: "errors", "aria-label": "Problems" })),
     );
-    block("play", transport, stopChoices, longerBox, start, presets, levels);
+    block("play", transport, stopChoices, soonerBox, longerBox, start, presets, levels);
     this._buildDaylight(ref, pick, toggle, block);
     this._buildAlerts(ref, toggle, block);
     block("switches", ref("power", el("div", { className: "tiles" })));
@@ -1372,8 +1435,9 @@ class FppCard extends HTMLElement {
     if (!active || !controls) this._toggleStop(false);
     // Only what the schedule started has an end to move.
     const longer = controls && playing && !missing(this._state(this._main, "sensor.show_end"));
-    setHidden(refs.longer, !longer);
+    setHidden(refs.ends, !longer);
     if (!longer && !refs.longerBox.hidden) this._toggleLonger(false);
+    if (!longer && !refs.soonerBox.hidden) this._toggleSooner(false);
 
     this._updateNext(usable, active, testing);
     refs.start.hidden = !config.playlists || !controls;
@@ -2967,6 +3031,7 @@ class FppCard extends HTMLElement {
           "div",
           { className: "more" },
           part("problemList", el("ul", { className: "problems" })),
+          part("fuses", el("button", { hidden: true, onclick: () => this._resetFuses(row) })),
           part("fix", el("button", { hidden: true, onclick: () => this._restart(row) })),
           el(
             "dl",
@@ -3052,6 +3117,12 @@ class FppCard extends HTMLElement {
       input.value = level;
       showLevel(input, output);
     }
+
+    // A button that nobody has pressed yet is "unknown", and works.
+    const reset = this._state(controller, "button.reset_fuses");
+    const tripped = this._state(controller, "binary_sensor.port_fuses")?.attributes.tripped_ports ?? [];
+    setHidden(row.fuses, !tripped.length || !reset || reset.state === "unavailable");
+    setText(row.fuses, tripped.length > 1 ? `Reset ${tripped.length} fuses` : "Reset the fuse");
 
     row.restart = restart;
     setHidden(row.fix, !restart);
@@ -3216,10 +3287,9 @@ class FppCard extends HTMLElement {
       port.where.title = props ? `${name}: ${props}` : name;
       const fuse = tripped.includes(name);
       port.item.classList.toggle("tripped", fuse);
-      setText(
-        port.amps,
-        fuse ? "Fuse tripped" : missing(sensor) ? "" : this._hass.formatEntityState(sensor),
-      );
+      port.item.classList.toggle("asked", Boolean(port.asked));
+      const current = missing(sensor) ? "" : this._hass.formatEntityState(sensor);
+      setText(port.amps, port.asked ? "Tap again to turn off" : fuse ? "Fuse tripped" : current);
       port.bar.style.setProperty("--fill", `${fuse ? 0 : Math.round((amps(sensor) / most) * 100)}%`);
       setHidden(port.bar, !sensor);
       setHidden(port.power, !power);
@@ -3241,14 +3311,39 @@ class FppCard extends HTMLElement {
     const port = {};
     port.props = el("span");
     port.where = el("div", { className: "where" }, name, port.props);
-    port.amps = el("div", { className: "amps" });
+    port.amps = el("div", { className: "amps", role: "status" });
     port.bar = el("div", { className: "bar" }, el("i"));
     port.power = toggle(`Power of ${name}`, () => {
       const on = port.power.getAttribute("aria-checked") === "true";
-      this._call("switch", on ? "turn_off" : "turn_on", port.entity);
+      if (on && !port.asked && this._isRunning(row.controller)) {
+        // A tap by accident would turn lights off that people are looking at.
+        port.asked = true;
+        setTimeout(() => {
+          port.asked = false;
+          this._updatePorts(row);
+        }, 6000);
+      } else {
+        port.asked = false;
+        this._call("switch", on ? "turn_off" : "turn_on", port.entity);
+      }
+      this._updatePorts(row);
     });
     port.item = el("li", {}, port.where, port.amps, port.power, port.bar);
     return port;
+  }
+
+  /** Whether lights are running, here or on the player that it follows. */
+  _isRunning(controller) {
+    return [controller, this._main].some((one) =>
+      ["playing", "paused"].includes(this._state(one, "media_player.player")?.state),
+    );
+  }
+
+  /** Give power to the ports with a tripped fuse, and to no others. */
+  async _resetFuses(row) {
+    row.fuses.disabled = true;
+    await this._call("button", "press", row.controller.ids["button.reset_fuses"]);
+    row.fuses.disabled = false;
   }
 
   /** Restarting stops the show, so ask again while there is one. */
@@ -4179,7 +4274,10 @@ class FppCard extends HTMLElement {
 
   _toggleLonger(open) {
     const { _refs: refs } = this;
-    if (open) this._toggleStop(false);
+    if (open) {
+      this._toggleStop(false);
+      this._toggleSooner(false);
+    }
     setHidden(refs.longerBox, !open);
     refs.longer.setAttribute("aria-expanded", String(open));
     this._showLonger();
@@ -4212,7 +4310,7 @@ class FppCard extends HTMLElement {
     if (plan?.extended !== undefined || !plan) {
       this._extended = plan?.extended;
       setHidden(refs.longerNow, !this._extended);
-      setText(refs.longerNow, `This show runs ${this._extended} minutes longer already.`);
+      setText(refs.longerNow, this._moved(plan));
       setHidden(refs.longerUndo, !this._extended);
     }
     const chosen = minutes > 0 && plan;
@@ -4237,6 +4335,120 @@ class FppCard extends HTMLElement {
     );
     setHidden(refs.longerDo, !moves.length);
     setText(refs.longerDo, `Add ${minutes} minutes`);
+  }
+
+  /** What was done to the end of the show before. */
+  _moved({ extended = 0, usual, end } = {}) {
+    const time = (at) => this._time(new Date(at * 1000));
+    if (extended < 0) return `This show ends at ${time(end)} instead of ${time(usual)}.`;
+    return `This show runs ${extended} minutes longer already.`;
+  }
+
+  // A show that ends early, and what follows it
+
+  _toggleSooner(open) {
+    const { _refs: refs } = this;
+    if (open) {
+      this._toggleStop(false);
+      this._toggleLonger(false);
+    }
+    setHidden(refs.soonerBox, !open);
+    refs.sooner.setAttribute("aria-expanded", String(open));
+    this._soonerPlan = this._soonerWanted = this._soonerAsked = undefined;
+    refs.soonerAt.value = "";
+    this._showSooner();
+    if (open) this._previewSooner();
+  }
+
+  _askSooner(more = {}) {
+    const automations = this._config.automations.filter((id) => id.startsWith("automation."));
+    return this._hass.callWS({ type: `${PLATFORM}/end_early`, entity_id: this._entity, automations, ...more });
+  }
+
+  /** The chosen time, before or after the end by at most half a day. */
+  _soonerTime() {
+    const { value } = this._refs.soonerAt;
+    const end = this._soonerPlan?.end;
+    if (!value || !end) return undefined;
+    const minutes = (text) => text.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
+    const before = (minutes(this._clock(end)) - minutes(value) + 1440) % 1440;
+    return end - (end % 60) - (before > 720 ? before - 1440 : before) * 60;
+  }
+
+  /** What would happen when. Without a time, this is about how it is now. */
+  async _previewSooner(wanted = undefined) {
+    const { _refs: refs } = this;
+    const asked = (this._soonerAsked = {});
+    const end = wanted === "now" ? Date.now() / 1000 : wanted;
+    let plan;
+    try {
+      plan = await this._askSooner(end ? { end } : {});
+    } catch (error) {
+      plan = { problem: error.code === "unknown_command" ? "Restart Home Assistant to use this." : error.message };
+    }
+    if (asked !== this._soonerAsked) return;
+    if (!end) this._soonerPlan = plan.problem ? undefined : plan;
+    this._soonerWanted = plan.problem ? undefined : wanted;
+    if (!end && !plan.problem) {
+      this._showSooner(plan);
+      // Begin with half an hour, or what is left of it.
+      const first = Math.max(plan.end - 1800, Math.ceil(Date.now() / 3e5 + 1) * 300);
+      if (first < plan.end) {
+        refs.soonerAt.value = this._clock(first);
+        this._previewSooner(first);
+      }
+      return;
+    }
+    if (wanted === "now") refs.soonerAt.value = this._clock(end);
+    this._showSooner(plan);
+  }
+
+  _showSooner(plan = undefined) {
+    const { _refs: refs, _soonerWanted: wanted } = this;
+    const { problem, moves = [], extended } = plan ?? {};
+    refs.soonerAtOnce.setAttribute("aria-pressed", String(wanted === "now"));
+    if (!plan || extended !== undefined) {
+      setHidden(refs.soonerNow, !extended);
+      setText(refs.soonerNow, this._moved(plan));
+      setHidden(refs.soonerUndo, !extended);
+    }
+    setHidden(refs.soonerText, !problem && !wanted);
+    refs.soonerText.classList.toggle("failed", Boolean(problem));
+    const stops = {
+      after_item: "Tonight only. The song that plays at that time still finishes.",
+      after_loop: "Tonight only. The playlist still goes on until its last song.",
+      now: "Tonight only. As in your schedule, it stops right then, even in the middle of a song.",
+    };
+    setText(refs.soonerText, problem || stops[plan?.stops] || "Tonight only:");
+    const shown = wanted ? moves : [];
+    this._showMoves(refs.soonerMoves, shown);
+    setHidden(refs.soonerHint, !shown.length || shown.some(({ automation }) => automation));
+    setText(
+      refs.soonerHint,
+      this._config.automations.length
+        ? "None of the automations on this card runs at a fixed time within an hour after the show."
+        : "Do automations turn off the power of your controllers, or turn on the lights of your house? Add them to this card, and they run early too.",
+    );
+    setHidden(refs.soonerDo, !wanted);
+    const time = wanted && wanted !== "now" ? this._time(new Date(wanted * 1000)) : "";
+    setText(refs.soonerDo, time ? `End at ${time}` : "End now");
+  }
+
+  async _endEarly(wanted) {
+    const { _refs: refs } = this;
+    const controls = [refs.soonerAt, refs.soonerAtOnce, refs.soonerDo, refs.soonerUndo];
+    for (const control of controls) control.disabled = true;
+    this._soonerAsked = undefined;
+    try {
+      if (wanted === null) await this._askLonger(null, { do: true });
+      else await this._askSooner({ end: wanted === "now" ? Date.now() / 1000 : wanted, do: true });
+      this._toggleSooner(false);
+    } catch (error) {
+      this._soonerWanted = undefined;
+      this._showSooner({ problem: error.message });
+    } finally {
+      for (const control of controls) control.disabled = false;
+    }
   }
 
   /** What moves, with its usual time and the new one. */
@@ -4380,7 +4592,10 @@ class FppCard extends HTMLElement {
   }
 
   _toggleStop(open) {
-    if (open) this._toggleLonger(false);
+    if (open) {
+      this._toggleLonger(false);
+      this._toggleSooner(false);
+    }
     this._refs.stopChoices.hidden = !open;
     this._refs.stop.setAttribute("aria-expanded", String(open));
   }
@@ -4447,7 +4662,7 @@ class FppCardEditor extends HTMLElement {
         blocks: "Drag them into the order you like. Blocks without anything to show stay away",
         power: "For example the smart plugs of your power supplies, and lights that should be off during the show",
         automations:
-          "To turn them on and off, and see when they last ran. Those that run within an hour after the show wait when you extend it, and those before it run early when you start it early",
+          "To turn them on and off, and see when they last ran. Those that run within an hour after the show move with its end when you extend it or end it early, and those before it run early when you start it early",
         weather: "Shows the weather now and during the show",
       };
       this._form = el("ha-form");
@@ -5288,13 +5503,16 @@ class FppPortsCard extends HTMLElement {
     this._live();
   }
 
+  _isRunning() {
+    return [...(this._devices?.values() ?? [])].some(({ ids }) =>
+      ["playing", "paused"].includes(this._hass.states[ids["media_player.player"]]?.state),
+    );
+  }
+
   _test(line) {
     if (line.on) return this._send("stop");
     // Visitors would see it.
-    const playing = [...(this._devices?.values() ?? [])].some(({ ids }) =>
-      ["playing", "paused"].includes(this._hass.states[ids["media_player.player"]]?.state),
-    );
-    if (playing && !this._tested && this._sure !== line) {
+    if (this._isRunning() && !this._tested && this._sure !== line) {
       this._say("A show is running, and visitors would see the test. Press again to test anyway.");
       this._sure = line;
       return undefined;
@@ -5332,6 +5550,12 @@ class FppPortsCard extends HTMLElement {
 
   _turn(line) {
     const { controller, ports, prop, off, tripped } = line;
+    if (!off && !tripped && this._isRunning() && this._sure !== line.power) {
+      this._say(`A show is running. Press again to turn ${line.name} off.`);
+      this._sure = line.power;
+      return undefined;
+    }
+    this._sure = undefined;
     return this._send("turn", line, {
       entry_id: controller.entry_id,
       port: ports[0],

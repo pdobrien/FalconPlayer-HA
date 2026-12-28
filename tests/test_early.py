@@ -17,7 +17,7 @@ import pytest
 
 from custom_components.fpp.check import DATA_CHECKS
 from custom_components.fpp.early import DATA_EARLY, EarlyStarts
-from custom_components.fpp.extend import DATA_EXTENSIONS
+from custom_components.fpp.extend import DATA_EXTENSIONS, Extensions
 from custom_components.fpp.journal import DATA_JOURNALS
 
 from .conftest import add
@@ -84,8 +84,12 @@ class Player(FakeFpp):
         self.shows = []
         for name, start, end in self.usual:
             if end > now:
-                moves = self.delta and self.threshold > start > now
-                self.shows.append((name, start + self.delta if moves else start, end))
+                begin = start
+                if self.delta and self.threshold > start > now:
+                    begin += self.delta
+                if self.delta and self.threshold > end:
+                    end += self.delta
+                self.shows.append((name, begin, end))
 
     def coming(self) -> list[tuple[str, int, int]]:
         return [show for show in self.shows if show[1] not in self.done]
@@ -105,6 +109,9 @@ class Player(FakeFpp):
         if self.state != "idle" and self.show_end and now >= self.show_end:
             self.log.append(("end", clock(now)))
             self.idle()
+            for _, start, end in self.shows:
+                if start <= now < end:
+                    self.done.discard(start)  # The schedule still wants it.
         for name, start, end in self.coming():
             if start > now:
                 break
@@ -246,14 +253,20 @@ async def day(
     monkeypatch.setattr("custom_components.fpp.early.LOOK_DELAY", 0)
     # Before a test asks for a token, which is only good for half an hour
     freezer.move_to(dt_util.utc_from_timestamp(at("13:55")))
+    monkeypatch.setattr("custom_components.fpp.extend.LOOK_DELAY", 0)
     new = Day(hass, freezer)
-    wait = EarlyStarts._async_wait
 
-    def tell(self: EarlyStarts, entry_id: str, until: float) -> None:
-        new.waits.append(until)
-        wait(self, entry_id, until)
+    def listen(kind: type[EarlyStarts | Extensions]) -> None:
+        wait = kind._async_wait
 
-    monkeypatch.setattr(EarlyStarts, "_async_wait", tell)
+        def tell(self: Any, entry_id: str, until: float) -> None:
+            new.waits.append(until)
+            wait(self, entry_id, until)
+
+        monkeypatch.setattr(kind, "_async_wait", tell)
+
+    listen(EarlyStarts)
+    listen(Extensions)
     monkeypatch.setattr("custom_components.fpp.coordinator.RETRY_DELAY", 0)
     yield new
     # Their timers would outlast the test.

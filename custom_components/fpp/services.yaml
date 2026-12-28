@@ -147,6 +147,17 @@ test_lights:
       selector:
         duration:
 
+end_show_early:
+  target:
+    entity:
+      integration: fpp
+      domain: media_player
+  fields:
+    time:
+      example: "21:15:00"
+      selector:
+        time:
+
 extend_show:
   target:
     entity:

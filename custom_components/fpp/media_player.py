@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, time as dt_time, timedelta
 import json
 from typing import Any
 
@@ -439,6 +439,16 @@ class FppMediaPlayer(FppEntity[FppStatusCoordinator], MediaPlayerEntity):
         """Let the running show go on for longer, tonight only."""
         await self.hass.data[DATA_EXTENSIONS].async_extend(
             self.coordinator.config_entry, minutes
+        )
+
+    async def async_end_show_early(self, time: dt_time | None = None) -> None:
+        """Let the running show end sooner, tonight only."""
+        now = dt_util.now()
+        at = datetime.combine(now, time, now.tzinfo) if time else now
+        if now - at > timedelta(hours=12):
+            at += timedelta(days=1)  # after midnight
+        await self.hass.data[DATA_EXTENSIONS].async_extend(
+            self.coordinator.config_entry, None, sooner=at.timestamp()
         )
 
     async def async_stop_test(self) -> None:

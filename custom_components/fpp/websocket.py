@@ -86,6 +86,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_ignore_warning)
     websocket_api.async_register_command(hass, ws_early)
     websocket_api.async_register_command(hass, ws_extend)
+    websocket_api.async_register_command(hass, ws_end_early)
     websocket_api.async_register_command(hass, ws_daylight)
     websocket_api.async_register_command(hass, ws_choose_daylight)
     websocket_api.async_register_command(hass, ws_link)
@@ -474,6 +475,42 @@ async def ws_extend(
             msg["id"],
             await extensions.async_preview(entry, msg["minutes"], automations),
         )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/end_early",
+        vol.Required("entity_id"): cv.entity_id,
+        # Without it, this tells when the show ends now.
+        vol.Optional("end"): vol.All(vol.Coerce(float), vol.Range(0)),
+        # Those on the card, which run early if they run soon after the show.
+        vol.Optional("automations", default=[]): [cv.entity_domain("automation")],
+        # Without it, this only tells what would happen.
+        vol.Optional("do", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_end_early(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Let the running show end sooner, with everything that follows it.
+
+    To take it back, extend it by no minutes.
+    """
+    if not (entry := _async_get_entry(hass, connection, msg)):
+        return
+    automations = msg["automations"]
+    for entity_id in automations:
+        if not connection.user.permissions.check_entity(entity_id, POLICY_CONTROL):
+            raise Unauthorized(entity_id=entity_id)
+    extensions = hass.data[DATA_EXTENSIONS]
+    end = msg.get("end")
+    if msg["do"] and end is not None:
+        await extensions.async_extend(entry, None, automations, end)
+        connection.send_result(msg["id"])
+    else:
+        plan = await extensions.async_preview(entry, 0, automations, end)
+        connection.send_result(msg["id"], plan)
 
 
 @websocket_api.websocket_command(

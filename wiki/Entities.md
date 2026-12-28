@@ -45,6 +45,7 @@ Titles and artists come from Remote Falcon, from the tags of your media files, o
 | Wi-Fi signal | On controllers with Wi-Fi, in dBm. The `quality` attribute has FPP's word for it: excellent, good, fair or weak. Short dips are left out: it is the second best of the last five readings, a minute apart. So a real change takes a few minutes to show |
 | Storage used, CPU temperature, and what your cape measures | Diagnostics, with long-term statistics |
 | Power and current of each port | Turning a port on also resets its fuse |
+| Reset tripped fuses | A button, on boards that tell about their fuses. Turns on the ports that tripped, and no others |
 | Remote Falcon, PulseMesh, Tailscale | Whether each one is connected and works. The `problems` attribute tells what is wrong. Only with the plugin installed |
 
 FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. To keep a port or prop dark, turn it off on the [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card).

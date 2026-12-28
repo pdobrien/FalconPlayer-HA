@@ -117,6 +117,16 @@ class FppHardwareData:
     brightness: int | None = None
     models: dict[str, FppModelState] = field(default_factory=dict)
 
+    @property
+    def has_fuses(self) -> bool:
+        """Return whether the board tells about its electronic fuses."""
+        return any(port.fuse_ok is not None for port in self.ports.values())
+
+    @property
+    def tripped_ports(self) -> list[str]:
+        """Return the ports without power because of their fuse."""
+        return [port.name for port in self.ports.values() if port.fuse_ok is False]
+
 
 @contextmanager
 def _tell_errors(command: str) -> Iterator[None]:

@@ -3,7 +3,7 @@ A second card, **Falcon Player ports**, shows what is plugged in where: every co
 ![Three controllers with their ports, receivers and props, while one port is tested](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/ports.png)
 
 - **Test** any prop, port, receiver or whole controller with the light bulb next to it. A bar at the bottom has the pattern and brightness, which you can change during the test, and arrows that go to the next prop or port. One test runs at a time. During a show, the card asks again first.
-- **Turn off** a port or prop with the power button, for example when a prop is damaged. It stays dark during the show, while everything else on the port plays on, until you turn it on again. A test still lights it.
+- **Turn off** a port or prop with the power button, for example when a prop is damaged. It stays dark during the show, while everything else on the port plays on, until you turn it on again. A test still lights it. During a show, the card asks you to press again.
 - **Current** is shown for each port, receiver and controller, on boards that measure it. During a test it is read every 2 seconds. When a fuse trips, the power button of that port resets it.
 - **Check pixels** counts the pixels that respond, on boards that measure current, and tells in which prop a port breaks. See [Check pixels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-pixels).
 - **Find a prop or port** shows only what fits, for example `arch` or `port 45`.

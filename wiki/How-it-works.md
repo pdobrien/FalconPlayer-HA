@@ -60,9 +60,10 @@ Nothing, until you or an automation asks for it. Then it uses these:
 | Test lights | `Test Start` and `Test Stop` |
 | Check pixels | `Check Pixel Count` |
 | Brightness | `Brightness`, for each controller by itself |
+| Switch the power of a port, or reset fuses | `Set Port Status` |
 | Turn off a port or prop | `overlays/range/…`, and `Set Port Status` for a whole port with an electronic fuse |
 | Models as lights | `Overlay Model Fill`, `Overlay Model Effect`, `Overlay Model Clear` and `Overlay Model State` |
-| Extend | `Extend Schedule`. If FPP still remembers an earlier evening, `schedule/reload` first |
+| Extend, end early | `Extend Schedule`. If FPP still remembers an earlier evening, `schedule/reload` first. For an earlier end, also the commands of the schedule that would be too late |
 | Restart, reboot, shut down | FPP's own addresses for these |
 
 It never writes settings, schedules, playlists or files. The brightness plugin remembers its level, and FPP forgets the rest when it restarts.
@@ -80,7 +81,7 @@ Controllers are often off, so part of what you see comes from Home Assistant's o
 | `fpp.pixels` | The last count of pixels, and what you called normal |
 | `fpp.levels`, `fpp.volumes`, `fpp.daylight` | The brightness and volume of each controller, and whether the daylight is followed |
 | `fpp.weather` | Which weather you were told about |
-| `fpp.extend`, `fpp.early` | A show that you extended or that starts early, so that a restart does not lose it |
+| `fpp.extend`, `fpp.early` | A show that you extended, that ends early or that starts early, so that a restart does not lose it |
 | `fpp.logs` | The last three days of the [logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs), at most 1500 lines for each player |
 | `fpp.favorites` | How often each song was requested |
 
@@ -102,7 +103,7 @@ All of it is in [custom_components/fpp](https://github.com/pdobrien/FalconPlayer
 | `api.py` | Every request to FPP |
 | `coordinator.py`, `push.py`, `names.py` | Asking regularly, MQTT, and *.local* names |
 | `check.py`, `watch.py`, `alerts.py` | The check before a show, problems during it, and messages |
-| `early.py`, `extend.py`, `moves.py` | Starting early, and extending |
+| `early.py`, `extend.py`, `moves.py` | Starting early, extending, and ending early |
 | `levels.py`, `daylight.py` | Brightness and volume |
 | `outlook.py` | Weather alerts |
 | `wiring.py`, `pixels.py`, `testing.py` | Ports and props, counting pixels, and light tests |

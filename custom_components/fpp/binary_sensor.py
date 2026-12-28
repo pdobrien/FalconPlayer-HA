@@ -153,11 +153,7 @@ async def async_setup_entry(
         entry,
         hardware,
         async_add_entities,
-        lambda: (
-            ["fuses"]
-            if any(p.fuse_ok is not None for p in hardware.data.ports.values())
-            else []
-        ),
+        lambda: ["fuses"] if hardware.data.has_fuses else [],
         lambda _: [FppPortFuses(entry)],
     )
     pixels = hass.data[DATA_PIXELS]
@@ -249,19 +245,14 @@ class FppPortFuses(FppEntity[FppHardwareCoordinator], BinarySensorEntity):
         super().__init__(entry, entry.runtime_data.hardware, "port_fuses")
 
     @property
-    def _tripped(self) -> list[str]:
-        ports = self.coordinator.data.ports.values()
-        return [port.name for port in ports if port.fuse_ok is False]
-
-    @property
     def is_on(self) -> bool:
         """Return the state."""
-        return bool(self._tripped)
+        return bool(self.coordinator.data.tripped_ports)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return which ports."""
-        return {"tripped_ports": self._tripped}
+        return {"tripped_ports": self.coordinator.data.tripped_ports}
 
 
 class FppPixels(FppEntity[FppHardwareCoordinator], BinarySensorEntity):

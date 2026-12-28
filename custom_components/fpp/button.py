@@ -20,6 +20,7 @@ from .const import (
     CMD_NEXT,
     CMD_NEXT_SCHEDULED,
     CMD_PAUSE,
+    CMD_PORT,
     CMD_PRESET,
     CMD_PREV,
     CMD_RESUME,
@@ -157,6 +158,13 @@ async def async_setup_entry(
     )
     async_add_as_found(
         entry,
+        entry.runtime_data.hardware,
+        async_add_entities,
+        lambda: ["fuses"] if entry.runtime_data.hardware.data.has_fuses else [],
+        lambda _: [FppResetFuses(entry)],
+    )
+    async_add_as_found(
+        entry,
         system,
         async_add_entities,
         lambda: system.data.presets,
@@ -248,6 +256,25 @@ class FppCommandButton(FppEntity[FppSystemCoordinator], ButtonEntity):
     async def async_press(self) -> None:
         """Run the command."""
         await self._status.async_command(self._command)
+
+
+class FppResetFuses(FppEntity[FppHardwareCoordinator], ButtonEntity):
+    """Turns the ports on whose fuses tripped, and no others."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = "reset_fuses"
+
+    def __init__(self, entry: FppConfigEntry) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.hardware, "reset_fuses")
+        self._status = entry.runtime_data.status
+
+    async def async_press(self) -> None:
+        """Reset the fuses."""
+        await self.coordinator.async_refresh()
+        for port in self.coordinator.data.tripped_ports:
+            await self._status.async_command(CMD_PORT, port, True)
+        await self.coordinator.async_request_refresh()
 
 
 class FppCountPixels(FppEntity[FppHardwareCoordinator], ButtonEntity):

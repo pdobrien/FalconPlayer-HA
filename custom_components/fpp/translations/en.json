@@ -186,6 +186,9 @@
       "reboot": {
         "name": "Reboot"
       },
+      "reset_fuses": {
+        "name": "Reset tripped fuses"
+      },
       "restart_fppd": {
         "name": "Restart FPP service"
       },
@@ -428,6 +431,15 @@
     "early_unknown": {
       "message": "What the schedule does before the show is not known yet. Turn on {name} once, and try again after a minute"
     },
+    "end_next_show": {
+      "message": "The schedule starts another playlist right after this show, and that would start early too"
+    },
+    "end_not_earlier": {
+      "message": "The show ends at {time} anyway. Choose an earlier time"
+    },
+    "end_past": {
+      "message": "This time is over. Choose a later one, or end the show now"
+    },
     "extend_again_too_late": {
       "message": "This show was extended before, and FPP can only do that again until {time}. After that, it would forget what comes after the show"
     },
@@ -441,16 +453,16 @@
       "message": "The schedule starts another playlist before that"
     },
     "extend_no_show": {
-      "message": "Only a show that the schedule started, and that is playing now, can be extended"
+      "message": "Only a show that the schedule started, and that is playing now, can end at another time"
     },
     "extend_not_moved": {
-      "message": "The show runs longer, but FPP did not move this in its schedule: {names}. Check the schedule in FPP"
+      "message": "The end of the show moved, but FPP did not move this in its schedule: {names}. Check the schedule in FPP"
     },
     "extend_started_early": {
-      "message": "This show started early, and FPP still leaves out what usually comes before it. It can be extended from {time}"
+      "message": "This show started early, and FPP still leaves out what usually comes before it. Its end can change from {time}"
     },
     "extend_too_late": {
-      "message": "The show is about to end, so it is too late to extend it"
+      "message": "The show is about to end, so it is too late to change that"
     },
     "extend_too_long": {
       "message": "A show can run at most {minutes} minutes longer"
@@ -536,12 +548,12 @@
     "step": {
       "after_show": {
         "data": {
-          "later_automations": "Other automations that run later, too"
+          "later_automations": "Other automations that move with it"
         },
         "data_description": {
-          "later_automations": "They need a trigger with a fixed time, up to two hours after the show. The action Extend show only knows the ones that you choose here"
+          "later_automations": "They need a trigger with a fixed time, up to two hours after the show. The actions Extend show and End show early only know the ones that you choose here"
         },
-        "description": "When you make a show longer, FPP moves the entries of its own schedule. The automations on the dashboard card wait just as long, if they run at a fixed time within an hour after the show. Here you can choose others. On other evenings they all run as always.",
+        "description": "When you extend a show or end it early, FPP moves the entries of its own schedule. The automations on the dashboard card move with them, if they run at a fixed time within an hour after the show. Here you can choose others. On other evenings they all run as always.",
         "title": "After the show"
       },
       "daylight": {
@@ -736,6 +748,16 @@
     }
   },
   "services": {
+    "end_show_early": {
+      "name": "End show early",
+      "description": "Lets the running show end sooner, tonight only. What follows it in the schedule of FPP moves too, and so do the automations you chose in the options. Those on the card only move when you do this there.",
+      "fields": {
+        "time": {
+          "name": "Time",
+          "description": "When to end it. Without a time, it ends now, in the way that your schedule ends it, such as after the song."
+        }
+      }
+    },
     "extend_show": {
       "description": "Makes the running show longer, tonight only. What follows it in the schedule of FPP moves too, and so do the automations you chose in the options. Those on the card only move when you extend the show there.",
       "fields": {

@@ -176,6 +176,33 @@ async def test_ports(hass: HomeAssistant, fpp: FakeFpp) -> None:
     assert fpp.calls[-1] == ("Set Port Status", ["Port 45A", "true"])
 
 
+async def test_reset_fuses(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    """Only those that tripped, not those that someone turned off."""
+    fpp.ports = [
+        {"name": "Port 1", "enabled": False, "ma": 0, "status": False},
+        {"name": "Port 2", "enabled": False, "ma": 0, "status": True},
+        {"name": "Port 3", "enabled": True, "ma": 700, "status": True},
+    ]
+    await add(hass, fpp)
+    # Something else trips just before someone presses the button.
+    fpp.ports.append({"name": "Port 4", "enabled": False, "ma": 0, "status": False})
+    before = len(fpp.calls)
+    button = "button.fpp_reset_tripped_fuses"
+    await call(hass, "button", "press", entity_id=button)
+    assert fpp.calls[before:] == [
+        ("Set Port Status", ["Port 1", "true"]),
+        ("Set Port Status", ["Port 4", "true"]),
+    ]
+    await call(hass, "button", "press", entity_id=button)
+    assert len(fpp.calls) == before + 2
+
+
+async def test_no_fuses(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    fpp.ports = [{"name": "Port 1", "enabled": True, "ma": 1}]
+    await add(hass, fpp)
+    assert hass.states.get("button.fpp_reset_tripped_fuses") is None
+
+
 async def test_upgrade_enables_entities(hass: HomeAssistant, fpp: FakeFpp) -> None:
     fpp.ports = [{"name": f"Port {n}", "enabled": True, "ma": 1} for n in (1, 2)]
     entry = MockConfigEntry(

@@ -65,6 +65,7 @@ The second card, **Falcon Player ports**, shows what is plugged in where. Test o
 | [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts) | Rain, snow and wind a day ahead, and which forecasts to use |
 | [Start a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-a-show-early) | Another time for today, with everything that comes before the show |
 | <a name="a-longer-show"></a>[Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show) | Add time tonight, with everything that follows the show |
+| [End a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/End-a-show-early) | For rain or a quiet evening, also with everything that follows |
 | <a name="brightness-of-all-controllers"></a>[Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness) | Link the brightness and volume of your controllers, and dim the lights when it gets dark |
 | [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs) | What happened during the show |
 | [Remote Falcon and other plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins) | Requests, PulseMesh and Tailscale |

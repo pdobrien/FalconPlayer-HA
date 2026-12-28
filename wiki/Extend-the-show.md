@@ -13,7 +13,7 @@ On such an evening, the automation is disabled for a minute around its usual tim
 
 If the schedule already turned Remote Falcon requests off for the end of this show, they go on again, and off at the later time. This needs an API token (see [Remote Falcon](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins)).
 
-**End as usual** takes it back.
+**End as usual** takes it back. To let a show end sooner than usual, see [End a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/End-a-show-early).
 
 ## Which automations move
 

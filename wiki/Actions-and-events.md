@@ -46,6 +46,18 @@ data:
 
 Up to 120 minutes. When you do this again, it adds up. See [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show) for what moves with it, and the limits.
 
+### End show early
+
+```yaml
+action: fpp.end_show_early
+target:
+  entity_id: media_player.fpp
+data:
+  time: "21:15:00"
+```
+
+Leave out `time` to end it now. See [End a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/End-a-show-early) for what moves with it, and the limits.
+
 ### Test lights
 
 ```yaml

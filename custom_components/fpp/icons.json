@@ -63,6 +63,9 @@
       "preset": {
         "default": "mdi:gesture-tap-button"
       },
+      "reset_fuses": {
+        "default": "mdi:fuse"
+      },
       "shutdown": {
         "default": "mdi:power"
       },
@@ -185,6 +188,9 @@
     }
   },
   "services": {
+    "end_show_early": {
+      "service": "mdi:clock-end"
+    },
     "extend_show": {
       "service": "mdi:clock-plus-outline"
     },
