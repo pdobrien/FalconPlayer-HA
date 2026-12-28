@@ -12,6 +12,7 @@ FalconPlayer-HA runs your [Falcon Player](https://github.com/FalconChristmas/fpp
 
 - [Check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show): know that everything is ready while there is still time to fix it
 - [Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone): what you can hear about, and how to change it
+- [Start a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-a-show-early): another time for today, with everything that comes before the show
 - [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show): add time tonight, with everything that follows the show
 - [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness): one slider for all controllers, and lights that dim when it gets dark
 - [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts): hear about rain, snow and wind a day ahead

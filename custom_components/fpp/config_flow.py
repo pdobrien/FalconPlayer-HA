@@ -105,8 +105,8 @@ from .const import (
 )
 from .coordinator import FppConfigEntry
 from .daylight import is_lux, levels_problem, source_problem, sun_height
-from .extend import async_without_time
 from .levels import BRIGHTNESS, DATA_LEVELS, VOLUME, Quantity
+from .moves import async_without_time
 from .outlook import usual_options, weather_problem, wind_unit
 from .plugins import (
     RemoteFalconAuthError,

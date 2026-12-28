@@ -8,6 +8,7 @@
 **The show**
 - [Check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show)
 - [Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone)
+- [Start a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-a-show-early)
 - [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show)
 - [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness)
 - [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts)

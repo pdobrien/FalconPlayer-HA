@@ -50,6 +50,7 @@ from .const import (
 )
 from .coordinator import FppConfigEntry
 from .daylight import DATA_DAYLIGHT
+from .early import DATA_EARLY
 from .extend import DATA_EXTENSIONS, MAX_MINUTES
 from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
 from .levels import DATA_LEVELS, DATA_VOLUMES
@@ -83,6 +84,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_logs)
     websocket_api.async_register_command(hass, ws_ports)
     websocket_api.async_register_command(hass, ws_ignore_warning)
+    websocket_api.async_register_command(hass, ws_early)
     websocket_api.async_register_command(hass, ws_extend)
     websocket_api.async_register_command(hass, ws_daylight)
     websocket_api.async_register_command(hass, ws_choose_daylight)
@@ -472,6 +474,45 @@ async def ws_extend(
             msg["id"],
             await extensions.async_preview(entry, msg["minutes"], automations),
         )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/early",
+        vol.Required("entity_id"): cv.entity_id,
+        # None is for the usual time. Left out, this tells what is planned.
+        vol.Optional("start"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(0))),
+        # Those on the card, which run early if they run before the show.
+        vol.Optional("automations", default=[]): [cv.entity_domain("automation")],
+        # Without it, this only tells what would happen.
+        vol.Optional("do", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_early(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Start the next show early, with everything that comes before it.
+
+    This also works while the controllers are off.
+    """
+    if not (entry := _async_get_entry(hass, connection, msg, loaded=False)):
+        return
+    automations = msg["automations"]
+    for entity_id in automations:
+        if not connection.user.permissions.check_entity(entity_id, POLICY_CONTROL):
+            raise Unauthorized(entity_id=entity_id)
+    early = hass.data[DATA_EARLY]
+    start = msg.get("start")
+    if not msg["do"]:
+        plan = await early.async_preview(entry, start, automations)
+        connection.send_result(msg["id"], plan)
+        return
+    if start is None:
+        await early.async_cancel(entry)
+    else:
+        await early.async_start_early(entry, start, automations)
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(

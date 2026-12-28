@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import astuple, dataclass, field, replace
 from datetime import datetime, timedelta
 import re
 from typing import Any
@@ -24,7 +24,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
 from .alerts import async_send_check
-from .api import FppError, FppShow
+from .api import FppError, FppScheduled, FppShow
 from .const import (
     CONF_CHECK_MINUTES,
     DEFAULT_CHECK_MINUTES,
@@ -35,6 +35,7 @@ from .const import (
 )
 from .coordinator import FppConfigEntry
 from .entity import device_id, is_remote
+from .moves import moved_start
 from .pixels import DATA_PIXELS
 from .wiring import DATA_WIRING
 
@@ -54,6 +55,8 @@ LAST_LOOK = timedelta(seconds=90)
 # Look again this often, before and after the first result
 PAUSES = (timedelta(seconds=30), timedelta(minutes=1))
 SAVE_DELAY = 10
+# Remember what the schedule does for this long
+REMEMBER = timedelta(days=8)
 # Name this many missing sequences or tripped fuses
 NAMED = 3
 
@@ -67,6 +70,10 @@ class Known:
     remote: bool | None = None
     multisync: bool = True
     shows: list[FppShow] = field(default_factory=list)
+    # What else the schedule does, and when the last show ended
+    # Versions before 0.17.0 did not keep it, and then it is None at first.
+    commands: list[FppScheduled] | None = None
+    ended: float | None = None
     # The last check
     result: str | None = None
     problems: list[str] = field(default_factory=list)
@@ -83,6 +90,9 @@ class Known:
             "remote": self.remote,
             "multisync": self.multisync,
             "shows": [_pack(show) for show in self.shows],
+            "commands": self.commands
+            and [list(astuple(item)) for item in self.commands],
+            "ended": self.ended,
             "result": self.result,
             "problems": self.problems,
             "notes": self.notes,
@@ -99,6 +109,12 @@ class Known:
             remote=data["remote"],
             multisync=data["multisync"],
             shows=[_unpack(show) for show in data["shows"]],
+            commands=(commands := data.get("commands"))
+            and [
+                FppScheduled(command, tuple(args), *more)
+                for command, args, *more in commands
+            ],
+            ended=data.get("ended"),
             # A check that was cut off has no result.
             result=data["result"] if data["result"] != CHECKING else None,
             problems=data["problems"],
@@ -315,12 +331,12 @@ class ShowChecks:
         """Learn from a controller that is there."""
         known = self.get(entry)
         data = entry.runtime_data
-        before = (known.remote, known.multisync, known.shows)
+        before = (known.remote, known.multisync, known.shows, known.commands)
         known.remote = is_remote(entry)
         if data.status.data.running:
             known.multisync = data.status.data.multisync
         if known.remote:
-            known.shows = []
+            known.shows, known.commands = [], None
         elif data.system.data.schedule_known:
             now = dt_util.utcnow()
             shows = data.system.data.shows
@@ -328,9 +344,41 @@ class ShowChecks:
                 # Then FPP lists none. That may be a mistake, so warn before
                 # the next one, and leave it at that.
                 shows = tuple(sorted(known.shows, key=lambda show: show.start)[:1])
-            known.shows = [show for show in shows if show.end > now]
-        if before != (known.remote, known.multisync, known.shows):
+            over = [
+                show.end.timestamp()
+                for show in (*shows, *known.shows)
+                if show.start < show.end <= now
+            ]
+            known.ended = max([*over, known.ended or 0]) or None
+            known.shows = [
+                replace(show, start=moved_start(self._hass, entry.entry_id, show.start))
+                for show in shows
+                if show.end > now
+            ]
+            # A schedule goes on for weeks. This is for when the power is off.
+            until = (now + REMEMBER).timestamp()
+            known.commands = [
+                item
+                for item in data.system.data.commands_ahead
+                if now.timestamp() < item.start < until
+            ]
+        if before != (known.remote, known.multisync, known.shows, known.commands):
             self._save()
+        self._schedule(entry.entry_id)
+
+    @callback
+    def async_move(
+        self, entry: FppConfigEntry, start: datetime, instead: datetime
+    ) -> None:
+        """Expect a show at another time, also while the player is off."""
+        known = self.get(entry)
+        known.shows = [
+            replace(show, start=instead)
+            if abs(show.start - start) <= timedelta(seconds=2)
+            else show
+            for show in known.shows
+        ]
+        self._save()
         self._schedule(entry.entry_id)
 
     @callback

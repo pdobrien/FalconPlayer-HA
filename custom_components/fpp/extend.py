@@ -15,20 +15,15 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
-from homeassistant.components.automation import DATA_COMPONENT, DOMAIN as AUTOMATION
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import (
-    ATTR_ENTITY_ID,
     EVENT_HOMEASSISTANT_STOP,
-    SERVICE_TURN_OFF,
-    SERVICE_TURN_ON,
     STATE_ON,
-    WEEKDAYS,
 )
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -41,7 +36,6 @@ from homeassistant.util.hass_dict import HassKey
 from .api import FppError, FppScheduled
 from .const import (
     CMD_EXTEND,
-    CMD_START,
     CMD_VIEWER_CONTROL_OFF,
     CMD_VIEWER_CONTROL_ON,
     CONF_LATER_AUTOMATIONS,
@@ -50,8 +44,21 @@ from .const import (
     STATE_PLAYING,
 )
 from .coordinator import FppConfigEntry
+from .early import DATA_EARLY
 from .journal import DATA_JOURNALS
 from .logs import FPP
+from .moves import (
+    HOLD,
+    async_run,
+    async_turn,
+    clock,
+    describe,
+    find_runs,
+    local,
+    move_error,
+    name_of,
+    timestamp,
+)
 
 MAX_MINUTES = 120
 # What starts this long after a show still belongs to it.
@@ -62,8 +69,6 @@ SOON_AFTER = timedelta(hours=1).total_seconds()
 MARGIN = 10
 # How much further than the last entry to tell FPP to look
 BEYOND = 30
-# An automation is off from this long before its usual time until this long after.
-HOLD = 30
 # How long after its time something still makes sense, when Home Assistant was off
 LATE = timedelta(hours=2).total_seconds()
 # Requests that were turned off this long ago were turned off for this show.
@@ -130,97 +135,6 @@ class Plan:
     leftover: bool
 
 
-def _error(key: str, **placeholders: str) -> HomeAssistantError:
-    return HomeAssistantError(
-        translation_domain=DOMAIN,
-        translation_key=key,
-        translation_placeholders=placeholders,
-    )
-
-
-def _now() -> float:
-    return dt_util.utcnow().timestamp()
-
-
-def _local(at: float) -> datetime:
-    return dt_util.as_local(dt_util.utc_from_timestamp(at))
-
-
-def _clock(at: float) -> str:
-    return f"{_local(at):%H:%M}"
-
-
-def describe(item: FppScheduled) -> str:
-    """Name an entry of FPP's schedule."""
-    if item.command == CMD_START:
-        return f"Start {', '.join(item.args[:1])}"
-    return f"{item.command} (MultiSync)" if item.multisync else item.command
-
-
-def _times(
-    hass: HomeAssistant, entity_id: str
-) -> Iterator[tuple[time, list[str], dict[str, Any]]]:
-    """Yield the fixed times at which an automation runs, on which days, and why."""
-    component = hass.data.get(DATA_COMPONENT)
-    automation = component and component.get_entity(entity_id)
-    config = (automation and automation.raw_config) or {}
-    triggers = config.get("triggers", config.get("trigger")) or []
-    for index, trigger in enumerate(
-        triggers if isinstance(triggers, list) else [triggers]
-    ):
-        if (
-            not isinstance(trigger, dict)
-            or trigger.get("trigger", trigger.get("platform")) != "time"
-            or trigger.get("enabled") is False
-        ):
-            continue
-        days = trigger.get("weekday") or WEEKDAYS
-        times = trigger.get("at")
-        for at in times if isinstance(times, list) else [times]:
-            text = str(at)
-            # A helper with a time. One with a date is not for every evening.
-            if text.startswith("input_datetime.") and (state := hass.states.get(text)):
-                text = state.state
-            if parsed := dt_util.parse_time(text):
-                about = {
-                    "id": str(trigger.get("id", index)),
-                    "idx": str(index),
-                    "alias": trigger.get("alias"),
-                }
-                yield parsed, [days] if isinstance(days, str) else days, about
-
-
-@callback
-def async_without_time(hass: HomeAssistant, entity_ids: list[str]) -> list[str]:
-    """Return the automations that do not run at a fixed time."""
-    return [item for item in entity_ids if not any(_times(hass, item))]
-
-
-def _runs(
-    hass: HomeAssistant, entity_ids: Iterable[str], after: float, until: float
-) -> list[Run]:
-    """Find when automations run within a time, at most once each."""
-    found = []
-    for entity_id in entity_ids:
-        if not hass.states.is_state(entity_id, STATE_ON):
-            continue
-        times: dict[float, dict[str, Any]] = {}
-        for clock, weekdays, about in _times(hass, entity_id):
-            for day in (0, 1):
-                at = datetime.combine(
-                    _local(after).date() + timedelta(days=day),
-                    clock,
-                    dt_util.get_default_time_zone(),
-                )
-                if (
-                    after < at.timestamp() <= until
-                    and WEEKDAYS[at.weekday()] in weekdays
-                ):
-                    times.setdefault(at.timestamp(), about)
-        found += [Run(entity_id, at, trigger=times[at]) for at in sorted(times)]
-    return found
-
-
 class Extensions:
     """Makes shows longer, also over restarts of Home Assistant."""
 
@@ -265,7 +179,7 @@ class Extensions:
             if known := self._known.pop(entry.entry_id, None):
                 for run in known.runs:
                     if run.state == HELD:
-                        await self._async_turn(run.entity_id, True)
+                        await async_turn(self._hass, run.entity_id, True)
                 await self._async_save()
 
     # What to do
@@ -274,25 +188,26 @@ class Extensions:
         self, entry: FppConfigEntry, minutes: int | None, on_card: Iterable[str]
     ) -> Plan:
         """Find out what has to move. None is for back to normal."""
+        self._hass.data[DATA_EARLY].async_check_free(entry)
         if entry.state is not ConfigEntryState.LOADED:
-            raise _error("not_running")
+            raise move_error("not_running")
         client = entry.runtime_data.client
         try:
             status, schedule = await asyncio.gather(
                 client.get_status(), client.get_schedule()
             )
         except FppError as err:
-            raise _error("update_failed", error=str(err)) from err
-        now = _now()
+            raise move_error("update_failed", error=str(err)) from err
+        now = timestamp()
         if (
             not status.show_end
             or not status.show_end_planned
             or status.state != STATE_PLAYING
         ):
-            raise _error("extend_no_show")
+            raise move_error("extend_no_show")
         end = status.show_end.timestamp()
         if end - now < MARGIN:
-            raise _error("extend_too_late")
+            raise move_error("extend_too_late")
 
         scheduled = status.show_end_planned.timestamp()
         old = known = self._known.get(entry.entry_id)
@@ -305,7 +220,7 @@ class Extensions:
         end -= before
         seconds = before + minutes * 60 if minutes is not None else 0
         if seconds > MAX_MINUTES * 60:
-            raise _error("extend_too_long", minutes=str(MAX_MINUTES))
+            raise move_error("extend_too_long", minutes=str(MAX_MINUTES))
 
         # Moving another show would not move its end.
         following = min(
@@ -324,30 +239,30 @@ class Extensions:
         for _, at in items:
             if known and at <= now + MARGIN:
                 # FPP would forget it, and never shut down for example.
-                raise _error(
+                raise move_error(
                     "extend_again_too_late",
-                    time=_clock(min(when for _, when in known.items)),
+                    time=clock(min(when for _, when in known.items)),
                 )
             if at <= now + MARGIN:
-                raise _error("extend_in_a_moment")
-            if _local(at).date() != _local(at + seconds).date():
+                raise move_error("extend_in_a_moment")
+            if local(at).date() != local(at + seconds).date():
                 # FPP forgets what it moved when the date changes.
-                raise _error("extend_midnight")
+                raise move_error("extend_midnight")
         last = max([end, *(at for _, at in items)])
         if last + seconds >= following:
-            raise _error("extend_next_show")
+            raise move_error("extend_next_show")
 
         runs = [Run(**asdict(run)) for run in old.runs] if old else []
         chosen = entry.options.get(CONF_LATER_AUTOMATIONS, [])
         listed = {(run.entity_id, run.at) for run in runs}
-        for run in (
-            *_runs(self._hass, chosen, now, end + AFTER),
+        for found in (
+            *find_runs(self._hass, chosen, now, end + AFTER),
             # Also when it runs at the very moment that the show ends
-            *_runs(self._hass, on_card, max(now, end - 1), end + SOON_AFTER),
+            *find_runs(self._hass, on_card, max(now, end - 1), end + SOON_AFTER),
         ):
-            if (run.entity_id, run.at) not in listed:
-                listed.add((run.entity_id, run.at))
-                runs.append(run)
+            if (found.entity_id, found.at) not in listed:
+                listed.add((found.entity_id, found.at))
+                runs.append(Run(found.entity_id, found.at, trigger=found.trigger))
         return Plan(
             known,
             seconds,
@@ -375,7 +290,7 @@ class Extensions:
         for item in schedule:
             # What ran is gone from the list. The one of tomorrow is there.
             if item.command == CMD_VIEWER_CONTROL_OFF:
-                at = (_local(item.start) - timedelta(days=1)).timestamp()
+                at = (local(item.start) - timedelta(days=1)).timestamp()
                 if now - JUST < at <= now:
                     return at
         return None
@@ -392,9 +307,9 @@ class Extensions:
         moves = [
             ("The show ends", plan.end, False),
             *((name, at, False) for name, at in plan.items),
-            *((self._name(run.entity_id), run.at, True) for run in plan.runs),
+            *((name_of(self._hass, run.entity_id), run.at, True) for run in plan.runs),
         ]
-        now = _now()
+        now = timestamp()
         return {
             "extended": before // 60,
             "moves": [
@@ -409,10 +324,6 @@ class Extensions:
             # Until when requests that were off are on again
             "requests": plan.requests and max(plan.requests + plan.seconds, now),
         }
-
-    def _name(self, entity_id: str) -> str:
-        state = self._hass.states.get(entity_id)
-        return state.name if state else entity_id
 
     # Doing it
 
@@ -438,9 +349,9 @@ class Extensions:
             await self._async_save()
             text = (
                 f"Show extended by {plan.seconds // 60} minutes, "
-                f"until {_clock(plan.end + plan.seconds)}"
+                f"until {clock(plan.end + plan.seconds)}"
                 if plan.seconds
-                else f"Show ends at {_clock(plan.end)} again"
+                else f"Show ends at {clock(plan.end)} again"
             )
             self._hass.data[DATA_JOURNALS].async_add(entry, FPP, False, text)
         await self._async_work(entry.entry_id)
@@ -457,13 +368,13 @@ class Extensions:
         if missing:
             text = f"FPP did not move: {', '.join(missing)}"
             self._hass.data[DATA_JOURNALS].async_add(entry, FPP, True, text)
-            raise _error("extend_not_moved", names=", ".join(missing))
+            raise move_error("extend_not_moved", names=", ".join(missing))
 
     async def _async_clear(self, entry: FppConfigEntry) -> None:
         try:
             await entry.runtime_data.client.reload_schedule()
         except FppError as err:
-            raise _error("update_failed", error=str(err)) from err
+            raise move_error("update_failed", error=str(err)) from err
         await asyncio.sleep(2 * LOOK_DELAY)
 
     async def _async_tell_fpp(
@@ -479,13 +390,13 @@ class Extensions:
             except FppError:
                 end = None
             if end is None or abs(end.timestamp() - plan.end - plan.seconds) > 2:
-                raise _error(
+                raise move_error(
                     "command_not_sent", command=CMD_EXTEND, error=str(err)
                 ) from err
             return
         # This is no error to FPP.
         if "error" in answer.casefold():
-            raise _error("extend_no_show")
+            raise move_error("extend_no_show")
 
     async def _async_missing(self, entry: FppConfigEntry, plan: Plan) -> list[str]:
         """Return what FPP did not move."""
@@ -517,14 +428,6 @@ class Extensions:
 
     # Later
 
-    async def _async_turn(self, entity_id: str, on: bool) -> None:
-        data: dict[str, Any] = {ATTR_ENTITY_ID: entity_id}
-        if not on:
-            data["stop_actions"] = False
-        await self._hass.services.async_call(
-            AUTOMATION, SERVICE_TURN_ON if on else SERVICE_TURN_OFF, data, blocking=True
-        )
-
     async def _async_work(self, entry_id: str) -> None:
         """Do what is due, and wait for the next thing."""
         if not self._started:
@@ -543,7 +446,7 @@ class Extensions:
                         known.runs.remove(run)
             await self._async_requests_off(entry_id, known)
 
-            now = _now()
+            now = timestamp()
             coming = [self._next(known, run) for run in known.runs]
             if known.requests:
                 coming.append(known.requests + known.seconds)
@@ -551,7 +454,7 @@ class Extensions:
                 # FPP remembers an extension until the date changes.
                 coming.append(
                     dt_util.start_of_local_day(
-                        _local(known.end).date() + timedelta(days=1)
+                        local(known.end).date() + timedelta(days=1)
                     ).timestamp()
                 )
                 if coming[0] <= now:
@@ -584,7 +487,7 @@ class Extensions:
 
     async def _async_step(self, known: Extension, run: Run) -> None:
         """Take an automation as far as it can go now."""
-        now = _now()
+        now = timestamp()
         on = self._hass.states.is_state(run.entity_id, STATE_ON)
         if run.state == WAITING and now >= run.at - HOLD:
             if not known.seconds or not on:
@@ -595,11 +498,11 @@ class Extensions:
             run.state = HELD if now < run.at + HOLD else DUE
             await self._async_save()
             if run.state == HELD:
-                await self._async_turn(run.entity_id, False)
+                await async_turn(self._hass, run.entity_id, False)
         elif run.state == HELD and now < run.at + HOLD and on:
-            await self._async_turn(run.entity_id, False)
+            await async_turn(self._hass, run.entity_id, False)
         if run.state == HELD and now >= run.at + HOLD:
-            await self._async_turn(run.entity_id, True)
+            await async_turn(self._hass, run.entity_id, True)
             run.state = DUE
             await self._async_save()
         if run.state == DUE and now >= run.at + known.seconds:
@@ -609,32 +512,10 @@ class Extensions:
                 LOGGER.warning("It is too late to run %s", run.entity_id)
             elif self._hass.states.is_state(run.entity_id, STATE_ON):
                 LOGGER.debug("Running %s now", run.entity_id)
-                self._run(run)
-
-    @callback
-    def _run(self, run: Run) -> None:
-        """Run an automation as if it were its usual time.
-
-        The action for this does not tell which trigger it is, and then an
-        automation that looks at that does nothing.
-        """
-        component = self._hass.data.get(DATA_COMPONENT)
-        if not (automation := component and component.get_entity(run.entity_id)):
-            return
-        about = {
-            **(run.trigger or {}),
-            "platform": "time",
-            "now": dt_util.now(),
-            "description": "time",
-            "entity_id": None,
-        }
-        self._hass.async_create_task(
-            automation.async_trigger({"trigger": about}),
-            f"fpp later {run.entity_id}",
-        )
+                async_run(self._hass, run.entity_id, run.trigger)
 
     async def _async_requests_off(self, entry_id: str, known: Extension) -> None:
-        if not known.requests or _now() < known.requests + known.seconds:
+        if not known.requests or timestamp() < known.requests + known.seconds:
             return
         known.requests = None
         entry = self._hass.config_entries.async_get_entry(entry_id)

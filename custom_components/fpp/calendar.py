@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
@@ -13,6 +14,7 @@ from homeassistant.util import dt as dt_util
 from .api import FppShow
 from .coordinator import FppConfigEntry, FppSystemCoordinator
 from .entity import FppEntity, async_remove_entities, is_remote
+from .moves import moved_start
 
 PARALLEL_UPDATES = 0
 
@@ -46,12 +48,20 @@ class FppShowCalendar(FppEntity[FppSystemCoordinator], CalendarEntity):
     def __init__(self, entry: FppConfigEntry) -> None:
         """Initialize."""
         super().__init__(entry, entry.runtime_data.system, "shows")
+        self._entry_id = entry.entry_id
+
+    @property
+    def _shows(self) -> list[FppShow]:
+        return [
+            replace(show, start=moved_start(self.hass, self._entry_id, show.start))
+            for show in self.coordinator.data.shows
+        ]
 
     @property
     def event(self) -> CalendarEvent | None:
         """Return the show that runs, or the next one."""
         now = dt_util.utcnow()
-        coming = [show for show in self.coordinator.data.shows if show.end > now]
+        coming = [show for show in self._shows if show.end > now]
         if not coming:
             return None
         return _event(min(coming, key=lambda show: show.start))
@@ -62,6 +72,6 @@ class FppShowCalendar(FppEntity[FppSystemCoordinator], CalendarEntity):
         """Return the shows in a period."""
         return [
             _event(show)
-            for show in self.coordinator.data.shows
+            for show in self._shows
             if show.start < end_date and show.end > start_date
         ]

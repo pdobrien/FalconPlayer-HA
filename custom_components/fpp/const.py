@@ -166,6 +166,7 @@ CMD_EXTEND: Final = "Extend Schedule"
 CMD_TEST_START: Final = "Test Start"
 CMD_TEST_STOP: Final = "Test Stop"
 CMD_ALL_OFF: Final = "All Lights Off"
+CMD_SHUTDOWN: Final = "Shutdown"
 CMD_PORT: Final = "Set Port Status"
 CMD_COUNT_PIXELS: Final = "Check Pixel Count"
 CMD_BRIGHTNESS: Final = "Brightness"  # from the fpp-brightness plugin

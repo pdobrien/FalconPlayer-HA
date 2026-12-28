@@ -40,6 +40,7 @@ from .coordinator import (
     FppStatusCoordinator,
     FppSystemCoordinator,
 )
+from .early import DATA_EARLY
 from .entity import (
     FppEntity,
     async_add_as_found,
@@ -636,6 +637,7 @@ class FppShowCheck(FppEntity[FppSystemCoordinator], SensorEntity):
         known = self._checks.get(self._entry)
         following = self._checks.next_show(self._entry)
         next_check = self._checks.next_check(self._entry)
+        usual = self.hass.data[DATA_EARLY].usual_start(self._entry)
         return {
             "problems": known.problems,
             "notes": known.notes,
@@ -643,5 +645,7 @@ class FppShowCheck(FppEntity[FppSystemCoordinator], SensorEntity):
             "start": known.show and known.show.start.isoformat(),
             "next_show": following and following.name.removesuffix(".fseq"),
             "next_start": following and following.start.isoformat(),
+            # When the schedule starts it, if it starts early today
+            "usual_start": usual and usual.isoformat(),
             "next_check": next_check and next_check.isoformat(),
         }

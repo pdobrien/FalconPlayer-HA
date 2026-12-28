@@ -228,6 +228,9 @@ class FakeFpp:
         # Commands of the schedule with their times, and how FPP has them now
         self.entries: list[tuple[str, int]] = []
         self.loaded: list[tuple[str, int]] | None = None
+        self.entry_args: dict[str, list[Any]] = {}
+        self.entry_hosts: dict[str, str] = {}
+        self.entry_ids: dict[str, int] = {}
         self.delta = self.threshold = 0
         self.stuck = False  # does not move entries
         self.stop_type = 0
@@ -398,7 +401,15 @@ class FakeFpp:
             ]
             now = time.time()
             items += [
-                {"command": name, "args": [], "startTime": at, "endTime": at}
+                {
+                    "command": name,
+                    "args": self.entry_args.get(name, []),
+                    "startTime": at,
+                    "endTime": at,
+                    "id": self.entry_ids.get(name),
+                    "multisyncCommand": name in self.entry_hosts,
+                    "multisyncHosts": self.entry_hosts.get(name, ""),
+                }
                 for name, at in (self.entries if self.loaded is None else self.loaded)
                 if at > now
             ]

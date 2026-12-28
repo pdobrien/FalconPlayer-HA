@@ -29,6 +29,7 @@ from .api import (
     FppNotRunningError,
     FppPort,
     FppQueue,
+    FppScheduled,
     FppShow,
     FppStatus,
     FppWifi,
@@ -45,6 +46,7 @@ from .const import (
     SYSTEM_SCAN_INTERVAL,
     TEST_SCAN_INTERVAL,
 )
+from .moves import moved_start, without_repeating
 
 if TYPE_CHECKING:
     from .plugins import FppPluginCoordinator, RemoteFalconCoordinator
@@ -95,6 +97,8 @@ class FppSystemData:
     sequences: tuple[str, ...] = ()
     presets: tuple[str, ...] = ()
     shows: tuple[FppShow, ...] = ()
+    # What else the schedule does, except for what it does all the time
+    commands_ahead: tuple[FppScheduled, ...] = ()
     # Whether that is what FPP said, and not just nothing yet
     schedule_known: bool = False
     # Name -> FPP's description, with the arguments
@@ -229,6 +233,11 @@ class FppStatusCoordinator(FppCoordinator[FppStatus]):
 
     async def _async_read(self) -> FppStatus:
         status = self._leave_out(await self.client.get_status())
+        if status.next_start:
+            start = moved_start(
+                self.hass, self.config_entry.entry_id, status.next_start
+            )
+            status = replace(status, next_start=start)
         return replace(status, queue=await self._async_get_queue(status))
 
     def _leave_out(self, status: FppStatus) -> FppStatus:
@@ -347,6 +356,7 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
         commands = old.commands if old else {}
         models = old.models if old else ()
         shows = old.shows if old else ()
+        commands_ahead = old.commands_ahead if old else ()
         schedule_known = old.schedule_known if old else False
         try:
             presets = tuple(await self.client.get_presets())
@@ -363,7 +373,9 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
                 self._commands_age = 0
             models = tuple((await self.client.get_models())[0])
             if info.mode != MODE_REMOTE:
-                shows = tuple(await self.client.get_shows())
+                found, scheduled = await self.client.get_shows()
+                shows = tuple(found)
+                commands_ahead = tuple(without_repeating(scheduled))
                 schedule_known = True
         except FppError as err:
             LOGGER.debug(
@@ -378,6 +390,7 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
             sequences=tuple(sequences),
             presets=presets,
             shows=shows,
+            commands_ahead=commands_ahead,
             schedule_known=schedule_known,
             commands=commands,
             test_ports=tuple(test_ports),

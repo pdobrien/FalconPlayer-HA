@@ -35,6 +35,7 @@ from .coordinator import (
     FppSystemCoordinator,
 )
 from .daylight import DATA_DAYLIGHT, DaylightStore
+from .early import DATA_EARLY, async_setup_early
 from .entity import base_id, is_port_used, is_remote
 from .extend import DATA_EXTENSIONS, async_setup_extensions
 from .favorites import DATA_FAVORITES, FavoritesStore
@@ -75,6 +76,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     daylight = hass.data[DATA_DAYLIGHT] = DaylightStore(hass)
     await daylight.async_load()
     levels.on_by_hand.append(daylight.async_by_hand)
+    await async_setup_early(hass)
     await async_setup_extensions(hass)
     await async_setup_outlooks(hass)
     return True
@@ -240,6 +242,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         outlooks.async_forget(entry)
     if extensions := hass.data.get(DATA_EXTENSIONS):
         await extensions.async_forget(entry)
+    if early := hass.data.get(DATA_EARLY):
+        await early.async_forget(entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:

@@ -407,6 +407,27 @@
     "count_in_show": {
       "message": "The pixels cannot be counted during a show, or less than 10 minutes before one"
     },
+    "early_last_show": {
+      "message": "Something still follows the last show, such as {name}. Try again at {time}"
+    },
+    "early_no_show": {
+      "message": "The schedule does not start another show today"
+    },
+    "early_not_earlier": {
+      "message": "The show starts at {time} anyway. Choose an earlier time"
+    },
+    "early_past": {
+      "message": "This time is over. Choose a later one, or start now"
+    },
+    "early_playing": {
+      "message": "Something is playing now. Stop it first"
+    },
+    "early_too_early": {
+      "message": "A show can start at most {hours} hours early"
+    },
+    "early_unknown": {
+      "message": "What the schedule does before the show is not known yet. Turn on {name} once, and try again after a minute"
+    },
     "extend_again_too_late": {
       "message": "This show was extended before, and FPP can only do that again until {time}. After that, it would forget what comes after the show"
     },
@@ -424,6 +445,9 @@
     },
     "extend_not_moved": {
       "message": "The show runs longer, but FPP did not move this in its schedule: {names}. Check the schedule in FPP"
+    },
+    "extend_started_early": {
+      "message": "This show started early, and FPP still leaves out what usually comes before it. It can be extended from {time}"
     },
     "extend_too_late": {
       "message": "The show is about to end, so it is too late to extend it"

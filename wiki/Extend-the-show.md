@@ -43,6 +43,7 @@ If Home Assistant restarts in the meantime, it still runs the automation at the 
 - You can extend again, or go back with **End as usual**, but only until the first entry of FPP's schedule would have run without this. After that, FPP would forget those entries, and your controllers would stay on. So when in doubt, choose more time at once.
 - Nothing can move past midnight, for the same reason.
 - FPP keeps this in memory. When FPP restarts or you save its schedule in the meantime, look at your controllers before you turn off their power.
+- A show that [started early](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-a-show-early) can only be extended after its usual start.
 - It only works for a show that the schedule started. One that you started by hand has no end to move.
 - When the schedule starts another playlist before the new end, there is no room to extend.
 

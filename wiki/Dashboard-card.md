@@ -10,7 +10,7 @@ Always on top. It has the song, the string of lights that shows how far it is, a
 
 - The title, artist and artwork are those of Remote Falcon, if you use it with an API token. In the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#song-names), you can choose the tags of the media files or the file names instead.
 - **Up next** opens to the running playlist, in the order FPP shuffled it. Songs that visitors request through Remote Falcon only show once FPP plays them, unless you add an [API token](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token).
-- **Next show** opens to the shows of the next seven days. While nothing plays, **Start early** starts the next one now, and it still ends when it was scheduled to.
+- **Next show** opens to the shows of the next seven days. While nothing plays, **Start early** starts the one of today at a time that you choose, with everything that comes before it. See [Start a show early](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-a-show-early).
 - You see whether everything is ready for the next show, and what is not. **Check now** looks right away.
 
 ## Play

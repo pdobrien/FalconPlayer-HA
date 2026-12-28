@@ -409,6 +409,12 @@ const STYLE = `
   .longer p { margin: 0; font-size: 14px; }
   .longer .choices { grid-template-columns: repeat(3, 1fr); }
   .longer [aria-pressed="true"] { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+  .early { padding-bottom: 6px; }
+  .early .row { align-items: end; }
+  .early label { display: grid; gap: 4px; font-size: 14px; color: var(--secondary-text-color); }
+  .early input { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px;
+    border: 1px solid var(--divider-color); font: inherit; font-size: 15px; color: var(--primary-text-color);
+    background: var(--card-background-color, #fff); }
   .moves { margin: 0; padding: 0; list-style: none; font-size: 14px; }
   .moves li { display: grid; grid-template-columns: 1fr auto minmax(68px, auto); gap: 10px; padding: 5px 0;
     align-items: baseline; border-bottom: 1px solid var(--divider-color); }
@@ -890,11 +896,47 @@ class FppCard extends HTMLElement {
           "early",
           el(
             "button",
-            {
-              onclick: () =>
-                this._call("button", "press", this._main?.ids["button.next_scheduled"]),
-            },
+            { "aria-expanded": "false", onclick: () => this._toggleEarly(refs.earlyBox.hidden) },
             "Start early",
+          ),
+        ),
+      ),
+    );
+    const earlyBox = ref(
+      "earlyBox",
+      el(
+        "div",
+        { className: "longer early", hidden: true },
+        el(
+          "div",
+          { className: "row" },
+          el(
+            "label",
+            { className: "grow" },
+            "Start at",
+            ref(
+              "earlyAt",
+              el("input", { type: "time", onchange: () => this._previewEarly(this._earlyTime()) }),
+            ),
+          ),
+          ref(
+            "earlyNow",
+            el("button", { "aria-pressed": "false", onclick: () => this._previewEarly("now") }, "Now"),
+          ),
+        ),
+        ref("earlyText", el("p", { role: "status", hidden: true })),
+        ref("earlyMoves", el("ul", { className: "moves", hidden: true })),
+        ref("earlyHint", el("p", { className: "muted", hidden: true })),
+        el(
+          "div",
+          { className: "row" },
+          ref(
+            "earlyDo",
+            el("button", { className: "grow main", hidden: true, onclick: () => this._startEarly(this._earlyWanted) }),
+          ),
+          ref(
+            "earlyUndo",
+            el("button", { className: "grow", hidden: true, onclick: () => this._startEarly(null) }, "Start as usual"),
           ),
         ),
       ),
@@ -1070,7 +1112,7 @@ class FppCard extends HTMLElement {
           "div",
           { className: "halves" },
           el("div", { className: "half" }, now, strand),
-          ref("coming", el("div", { className: "half" }, queue, next, check, sky)),
+          ref("coming", el("div", { className: "half" }, queue, next, earlyBox, check, sky)),
         ),
       ),
       ref("errors", el("ul", { className: "errors", "aria-label": "Problems" })),
@@ -1480,11 +1522,18 @@ class FppCard extends HTMLElement {
       ? [missing(name) ? undefined : name.state, at]
       : [check?.next_show, check?.next_start && new Date(check.next_start)];
     const known = config.schedule && !testing && show && from > Date.now();
-    setHidden(refs.next, !known);
-    if (known) this._say(refs.showsText, "Next show: ", show, `, ${this._when(from)}`);
-    // During a show, FPP would cut it off to start the next one.
-    const button = this._state(this._main, "button.next_scheduled");
-    setHidden(refs.early, active || !button || button.state === "unavailable");
+    const usual = check?.usual_start && new Date(check.usual_start);
+    // Its new time has come, but controllers that just got power need a while.
+    const waits = usual && !active && !(from > Date.now() && from < usual);
+    setHidden(refs.next, !known && !waits);
+    const instead = usual ? ` instead of ${this._time(usual)}` : "";
+    if (waits) this._say(refs.showsText, "The show starts ", "once the controllers are ready");
+    else if (known) this._say(refs.showsText, "Next show: ", show, `, ${this._when(from)}${instead}`);
+    // This is about one day, and works while the controllers are off.
+    const early = waits || (known && !active && this._day(from) === "today");
+    setHidden(refs.early, !early);
+    setText(refs.early, usual ? "Change" : "Start early");
+    if (!early && !refs.earlyBox.hidden) this._toggleEarly(false);
 
     const calendar = this._state(this._main, "calendar.shows");
     const key = `${calendar?.entity_id} ${start?.state} ${Math.floor(Date.now() / 36e5)}`;
@@ -4178,18 +4227,7 @@ class FppCard extends HTMLElement {
           : "Tonight only:"),
     );
     const moves = (chosen && plan.moves) || [];
-    setHidden(refs.moves, !moves.length);
-    refs.moves.replaceChildren(
-      ...moves.map(({ name, from, to }) =>
-        el(
-          "li",
-          {},
-          el("span", {}, name),
-          el("s", { "aria-label": `from ${this._time(new Date(from * 1000))}` }, this._time(new Date(from * 1000))),
-          el("b", {}, this._time(new Date(to * 1000))),
-        ),
-      ),
-    );
+    this._showMoves(refs.moves, moves);
     setHidden(refs.longerHint, !moves.length || moves.some(({ automation }) => automation));
     setText(
       refs.longerHint,
@@ -4199,6 +4237,131 @@ class FppCard extends HTMLElement {
     );
     setHidden(refs.longerDo, !moves.length);
     setText(refs.longerDo, `Add ${minutes} minutes`);
+  }
+
+  /** What moves, with its usual time and the new one. */
+  _showMoves(list, moves) {
+    setHidden(list, !moves.length);
+    const time = (at) => this._time(new Date(at * 1000));
+    list.replaceChildren(
+      ...moves.map(({ name, from, to }) => {
+        const usual = time(from);
+        const now = to === null ? "Done" : time(to);
+        return el(
+          "li",
+          {},
+          el("span", {}, name),
+          now === usual ? el("span") : el("s", { "aria-label": `from ${usual}` }, usual),
+          el("b", {}, now),
+        );
+      }),
+    );
+  }
+
+  // A show that starts early, and what comes before it
+
+  _toggleEarly(open) {
+    const { _refs: refs } = this;
+    setHidden(refs.earlyBox, !open);
+    refs.early.setAttribute("aria-expanded", String(open));
+    this._earlyPlan = this._earlyWanted = this._earlyAsked = undefined;
+    refs.earlyAt.value = "";
+    this._showEarly();
+    if (open) this._previewEarly();
+  }
+
+  _askEarly(more = {}) {
+    const automations = this._config.automations.filter((id) => id.startsWith("automation."));
+    return this._hass.callWS({ type: `${PLATFORM}/early`, entity_id: this._entity, automations, ...more });
+  }
+
+  /** "17:30", where the card shows its times */
+  _clock(at) {
+    const { _timeZone: timeZone } = this;
+    return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }).format(at * 1000);
+  }
+
+  /** The chosen time, counted from the usual one, which is on the same day. */
+  _earlyTime() {
+    const { value } = this._refs.earlyAt;
+    const usual = this._earlyPlan?.usual;
+    if (!value || !usual) return undefined;
+    const minutes = (text) => text.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
+    return usual - (usual % 60) - (minutes(this._clock(usual)) - minutes(value)) * 60;
+  }
+
+  /** What would happen when. Without a time, this is about what is planned. */
+  async _previewEarly(wanted = undefined) {
+    const { _refs: refs } = this;
+    const asked = (this._earlyAsked = {});
+    const start = wanted === "now" ? Date.now() / 1000 : wanted;
+    let plan;
+    try {
+      plan = await this._askEarly(start ? { start } : {});
+    } catch (error) {
+      plan = { problem: error.code === "unknown_command" ? "Restart Home Assistant to use this." : error.message };
+    }
+    if (asked !== this._earlyAsked) return;
+    if (!plan.problem) this._earlyPlan = plan;
+    this._earlyWanted = plan.problem ? undefined : wanted;
+    if (!start && plan.usual) {
+      if (!plan.start) {
+        // Begin with half an hour, or what is left of it.
+        const first = Math.max(plan.usual - 1800, Math.ceil(Date.now() / 3e5 + 1) * 300);
+        if (first < plan.usual) {
+          refs.earlyAt.value = this._clock(first);
+          this._previewEarly(first);
+          return;
+        }
+      } else refs.earlyAt.value = this._clock(plan.start);
+    }
+    if (wanted === "now") refs.earlyAt.value = this._clock(start);
+    this._showEarly(plan);
+  }
+
+  _showEarly(plan = undefined) {
+    const { _refs: refs, _earlyWanted: wanted } = this;
+    const time = (at) => this._time(new Date(at * 1000));
+    const { problem, moves = [], off, late, start, end } = plan ?? {};
+    refs.earlyNow.setAttribute("aria-pressed", String(wanted === "now"));
+    const wait =
+      off && late
+        ? `The controllers are off, and need a few minutes to start. The show can begin at about ${time(moves.at(-1).to)}. `
+        : "";
+    setHidden(refs.earlyText, !plan);
+    refs.earlyText.classList.toggle("failed", Boolean(problem));
+    setText(refs.earlyText, problem || (end ? `${wait}Today only. The show still ends at ${time(end)}.` : ""));
+    const shown = wanted || start ? moves : [];
+    this._showMoves(refs.earlyMoves, shown);
+    const none = shown.length && !shown.some(({ automation }) => automation);
+    setHidden(refs.earlyHint, !none);
+    setText(
+      refs.earlyHint,
+      off
+        ? "The controllers are off, and no automation on this card turns them on before the show. Turn them on yourself, or add the automation to this card."
+        : this._config.automations.length
+          ? "None of the automations on this card runs at a fixed time between now and the show."
+          : "Do automations turn on the power of your controllers, or turn off the lights of your house? Add them to this card, and they run early too.",
+    );
+    setHidden(refs.earlyDo, !wanted);
+    setText(refs.earlyDo, wanted === "now" ? "Start now" : wanted ? `Start at ${time(wanted)}` : "");
+    if (start !== undefined || !plan) setHidden(refs.earlyUndo, !start);
+  }
+
+  async _startEarly(wanted) {
+    const { _refs: refs } = this;
+    const controls = [refs.earlyAt, refs.earlyNow, refs.earlyDo, refs.earlyUndo];
+    for (const control of controls) control.disabled = true;
+    this._earlyAsked = undefined;
+    try {
+      await this._askEarly({ start: wanted === "now" ? Date.now() / 1000 : wanted, do: true });
+      this._toggleEarly(false);
+    } catch (error) {
+      this._earlyWanted = undefined;
+      this._showEarly({ problem: error.message });
+    } finally {
+      for (const control of controls) control.disabled = false;
+    }
   }
 
   async _extend(minutes) {
@@ -4284,7 +4447,7 @@ class FppCardEditor extends HTMLElement {
         blocks: "Drag them into the order you like. Blocks without anything to show stay away",
         power: "For example the smart plugs of your power supplies, and lights that should be off during the show",
         automations:
-          "To turn them on and off, and see when they last ran. Those that run within an hour after the show wait when you extend it",
+          "To turn them on and off, and see when they last ran. Those that run within an hour after the show wait when you extend it, and those before it run early when you start it early",
         weather: "Shows the weather now and during the show",
       };
       this._form = el("ha-form");

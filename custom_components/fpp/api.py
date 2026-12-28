@@ -492,6 +492,10 @@ class FppScheduled:
     args: tuple[str, ...]
     start: float
     multisync: bool
+    # Which controllers it is sent to, with MultiSync. Empty for all of them.
+    hosts: str = ""
+    # Which entry of the schedule this is from
+    entry: int | None = None
 
     @property
     def is_show(self) -> bool:
@@ -611,6 +615,9 @@ class FppStatus:
     show_end: datetime | None = None
     # The same before someone extended it
     show_end_planned: datetime | None = None
+    # What time it is for FPP, and since when it runs. These always change.
+    clock: int | None = field(default=None, compare=False)
+    up_since: float | None = field(default=None, compare=False)
     # Whether that is before the next item would start
     ending: bool = False
     # The playlist that goes on after this one, which was put in between
@@ -733,6 +740,10 @@ class FppStatus:
             and _int(running_show.get("stopType")) != 2
             and datetime.now(UTC) + timedelta(seconds=remaining) >= show_end,
             resumes=parents[-1] if parents else None,
+            clock=_int(running_show.get("currentTime")),
+            up_since=datetime.now(UTC).timestamp() - uptime
+            if (uptime := _int(data.get("uptimeTotalSeconds"))) is not None
+            else None,
         )
 
 
@@ -821,6 +832,35 @@ class KnownAddress(Protocol):
 
     def async_failed(self) -> None:
         """Learn that a request failed."""
+
+
+def parse_schedule(answer: Any) -> tuple[list[FppShow], list[FppScheduled]]:
+    """Parse /api/fppd/schedule: the playlists, and everything."""
+    data = _dict(_dict(answer).get("schedule"))
+    shows, scheduled = [], []
+    for item in map(_dict, data.get("items") or []):
+        start, end = _int(item.get("startTime")), _int(item.get("endTime"))
+        if not item.get("command") or not start:
+            continue
+        args = item.get("args")
+        found = FppScheduled(
+            command=str(item["command"]),
+            args=tuple(map(format_arg, args)) if isinstance(args, list) else (),
+            start=start,
+            multisync=bool(item.get("multisyncCommand")),
+            hosts=_str(item.get("multisyncHosts")) or "",
+            entry=_int(item.get("id")),
+        )
+        scheduled.append(found)
+        if found.is_show and found.args and found.args[0] and end:
+            shows.append(
+                FppShow(
+                    found.args[0],
+                    datetime.fromtimestamp(start, UTC),
+                    datetime.fromtimestamp(end, UTC),
+                )
+            )
+    return shows if data.get("enabled") != 0 else [], scheduled
 
 
 class FppClient:
@@ -933,39 +973,13 @@ class FppClient:
             return None
         return queue
 
-    async def get_shows(self) -> list[FppShow]:
-        """List the playlists that the schedule plays in the next weeks."""
-        data = _dict(_dict(await self._get("fppd/schedule")).get("schedule"))
-        if data.get("enabled") == 0:
-            return []
-        shows = []
-        for item in data.get("items") or []:
-            item = _dict(item)
-            names = _names(item.get("args"))
-            start, end = _int(item.get("startTime")), _int(item.get("endTime"))
-            if item.get("command") == CMD_START and names and start and end:
-                shows.append(
-                    FppShow(
-                        names[0],
-                        datetime.fromtimestamp(start, UTC),
-                        datetime.fromtimestamp(end, UTC),
-                    )
-                )
-        return shows
+    async def get_shows(self) -> tuple[list[FppShow], list[FppScheduled]]:
+        """List what the schedule plays in the next weeks, and all it does."""
+        return parse_schedule(await self._get("fppd/schedule"))
 
     async def get_schedule(self) -> list[FppScheduled]:
         """List what the schedule still does, with the times as they are now."""
-        data = _dict(_dict(await self._get("fppd/schedule")).get("schedule"))
-        return [
-            FppScheduled(
-                str(item["command"]),
-                tuple(_names(item.get("args"))),
-                start,
-                bool(item.get("multisyncCommand")),
-            )
-            for item in map(_dict, data.get("items") or [])
-            if item.get("command") and (start := _int(item.get("startTime")))
-        ]
+        return parse_schedule(await self._get("fppd/schedule"))[1]
 
     async def reload_schedule(self) -> None:
         """Make FPP read its schedule again."""
@@ -1336,16 +1350,30 @@ class FppClient:
 
     async def run_command(self, command: str, *args: Any) -> str:
         """Run an FPP command and return its text result."""
-        status, text = await self._request(
-            "POST",
-            "command",
-            {"command": command, "args": [format_arg(arg) for arg in args]},
+        return await self._run(
+            {"command": command, "args": [format_arg(arg) for arg in args]}
         )
+
+    async def _run(self, body: dict[str, Any]) -> str:
+        status, text = await self._request("POST", "command", body)
         if status in (HTTPStatus.BAD_GATEWAY, HTTPStatus.SERVICE_UNAVAILABLE):
             raise FppNotRunningError("fppd is not running")
         if status != HTTPStatus.OK:
             raise FppCommandError(text.strip()[:200] or f"HTTP {status}")
         return text
+
+    async def run_scheduled(self, item: FppScheduled) -> str:
+        """Do what the schedule does, also on other controllers."""
+        if not item.multisync:
+            return await self.run_command(item.command, *item.args)
+        return await self._run(
+            {
+                "command": item.command,
+                "args": list(item.args),
+                "multisyncCommand": True,
+                "multisyncHosts": item.hosts,
+            }
+        )
 
     async def system_action(self, path: str) -> None:
         """Call system/fppd/restart, system/reboot or system/shutdown."""
