@@ -38,6 +38,8 @@ CONF_DAYLIGHT_SENSOR: Final = "daylight_sensor"
 CONF_LATER_AUTOMATIONS: Final = "later_automations"
 CONF_LIGHT: Final = "daylight_light"
 CONF_LIGHT_BRIGHTNESS: Final = "daylight_light_brightness"
+CONF_LINK_BRIGHTNESS: Final = "link_brightness"
+CONF_LINK_VOLUME: Final = "link_volume"
 CONF_NOTIFY: Final = "notify"
 CONF_REQUEST_PAUSE: Final = "request_pause"
 CONF_WEATHER: Final = "weather"
@@ -124,6 +126,12 @@ STATES: Final = [
 NAMES_REMOTE_FALCON: Final = "remote_falcon"
 NAMES_TAGS: Final = "tags"
 NAMES_FILE: Final = "file"
+
+# How the levels of a player and its remotes go together
+LINK_OFF: Final = "off"
+LINK_RELATIVE: Final = "relative"  # the differences stay
+LINK_ABSOLUTE: Final = "absolute"  # all the same
+LINKS: Final = [LINK_OFF, LINK_RELATIVE, LINK_ABSOLUTE]
 
 DAYLIGHT_OFF: Final = "off"
 DAYLIGHT_SENSOR: Final = "sensor"

@@ -18,7 +18,7 @@ Always on top. It has the song, the string of lights that shows how far it is, a
 - Start a playlist or a single sequence, and choose whether it repeats. During a show, **Repeat** is about the running playlist, if your FPP version can change that while playing.
 - **Stop** asks whether to stop now, after this item, or after this loop.
 - **Extend** makes a show of the schedule longer, for tonight only, and the automations on this card that follow it wait. It is only there while such a show plays. See [Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show).
-- Volume, and brightness of all controllers when more than one has the plugin. See [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness).
+- Volume and brightness, of the player or of all controllers together. **Link the controllers** is where you choose that. Brightness needs the `fpp-brightness` plugin. See [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#choose-how-the-controllers-go-together).
 - Your command presets, except those that FPP runs by itself, such as *FPPD_STARTED*.
 
 ## Brightness by daylight
@@ -51,7 +51,7 @@ Open a controller for:
 
 - its problems, and a restart button when FPP needs one
 - its processor, memory and storage use
-- its own brightness, when several controllers have the brightness plugin
+- its own brightness and volume, when several controllers have one and they are not the same for all
 - its ports, with the props that are plugged in there. On boards that measure it, you also see the current of each port, with a switch for its power, and on others the number of pixels. Switching a port with a tripped fuse on resets the fuse
 
 FPP turns the ports on when the lights start and off when they stop, so a port you switch off here comes back with the next show.

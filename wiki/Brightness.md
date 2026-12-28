@@ -10,9 +10,36 @@ With the `fpp-brightness` plugin on a player and at least one of its remotes, th
 
 It shows the level of the brightest controller, and the others keep their difference. If the levels are 100, 60 and 80 and you choose 50, they become 50, 30 and 40. When you go back to 100, they are 100, 60 and 80 again, also after it was at 0.
 
+This is how it works when you have not chosen anything. You can also give all controllers [the same level, or not link them](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#choose-how-the-controllers-go-together).
+
 To make one controller brighter or darker than the others, change its own *Brightness*, which is on its device page and in the opened controller on the card. That is the new difference from then on.
 
 A remote that is off gets its level when it is back. The plugin remembers the levels when a controller restarts.
+
+## Choose how the controllers go together
+
+Select **Link the controllers** below the sliders on the card, or use the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#brightness-and-volume-of-all-controllers) of the player. There is one choice for the brightness, and one for the [volume](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#volume):
+
+| Choice | What a slider does | When one controller changes by itself |
+| --- | --- | --- |
+| **Not linked** | It changes the player only. The others have their own slider in the opened controller on the card | Nothing happens to the others |
+| **Together, with their differences** | It changes all of them, in proportion | That is the new difference |
+| **The same for all** | It gives all of them the same level | On the player, the others follow. On a remote, it goes back to the level of the others |
+
+Good to know:
+
+- Only controllers with the `fpp-brightness` plugin have a brightness. The others are left out. When fewer than two have it, the card does not offer this choice.
+- With **the same for all**, a change that you make in FPP takes about 15 seconds to reach the others. In Home Assistant, it is at once, also when you use the slider of a remote. A controller that does not keep the level is told three times, and then left alone for a while.
+- From **the same for all** to **with their differences**, all begin at the same level. The old differences are gone.
+- With **not linked**, the entity *Brightness of all controllers* is removed. Change automations that use it. [Brightness by daylight](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#brightness-by-daylight) still changes all controllers, each in proportion to its own level.
+
+## Volume
+
+FPP has a volume by itself, so this needs no plugin. When only one controller plays sound, such as to an FM transmitter, there is nothing to choose: the slider is that of the player.
+
+With speakers on several controllers, link them as above. The player then also gets the number *Volume of all controllers*. Its media player keeps the volume of the player alone, unless you chose the same for all.
+
+Every controller has a volume in FPP, also one without speakers. With **their differences**, the slider shows the highest one, so set a controller without speakers low.
 
 ## Brightness by daylight
 

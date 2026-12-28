@@ -226,6 +226,9 @@
       },
       "test_brightness": {
         "name": "Test brightness"
+      },
+      "volume_all": {
+        "name": "Volume of all controllers"
       }
     },
     "select": {
@@ -579,12 +582,25 @@
           "after_show": "After the show",
           "daylight": "Brightness by daylight",
           "general": "Updates, MQTT and lights",
+          "link": "Brightness and volume of all controllers",
           "remote_falcon": "Remote Falcon",
           "show": "Show check and messages",
           "song_names": "Song names",
           "weather": "Weather alerts"
         },
         "title": "Options"
+      },
+      "link": {
+        "title": "Brightness and volume of all controllers",
+        "description": "Whether one slider changes the player and its remotes together.",
+        "data": {
+          "link_brightness": "Brightness",
+          "link_volume": "Volume"
+        },
+        "data_description": {
+          "link_brightness": "Only controllers that have the fpp-brightness plugin take part",
+          "link_volume": "For a show with sound from more than one controller. This needs no plugin"
+        }
       },
       "remote_falcon": {
         "data": {
@@ -659,6 +675,13 @@
         "off": "Nothing",
         "sensor": "A light sensor",
         "sun": "The sun"
+      }
+    },
+    "link": {
+      "options": {
+        "absolute": "The same for all",
+        "off": "Not linked",
+        "relative": "Together, with their differences"
       }
     },
     "song_names": {

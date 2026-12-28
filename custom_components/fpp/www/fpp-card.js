@@ -419,6 +419,10 @@ const STYLE = `
   .level { display: grid; grid-template-columns: 1fr auto; font-size: 14px;
     color: var(--secondary-text-color); }
   .level output { font-variant-numeric: tabular-nums; }
+  .linked { grid-column: 1 / -1; display: grid; gap: 10px; }
+  .linked p { margin: 0; font-size: 13px; line-height: 1.45; }
+  .linked button.plain { justify-self: start; min-height: 36px; padding: 0; background: none; font-size: 14px;
+    font-weight: 400; color: var(--secondary-text-color); text-decoration: underline; text-underline-offset: 3px; }
   .level input { grid-column: 1 / -1; width: 100%; height: 32px; margin: 0; padding: 0;
     appearance: none; background: transparent; cursor: pointer; border-radius: 8px;
     --track: linear-gradient(to right, var(--primary-color) var(--fill, 0%),
@@ -947,10 +951,37 @@ class FppCard extends HTMLElement {
         "div",
         { className: "levels" },
         level("volume", "Volume", (value) =>
-          this._call("media_player", "volume_set", this._entity, { volume_level: value / 100 }),
+          this._setVolume(this._main, value),
         ),
         level("brightness", "Brightness", (value) =>
           this._call("number", "set_value", this._levelOf(this._main)?.entity_id, { value }),
+        ),
+        ref(
+          "linked",
+          el(
+            "div",
+            { className: "linked" },
+            ref(
+              "linkButton",
+              el(
+                "button",
+                { type: "button", className: "plain", "aria-expanded": "false", onclick: () => this._toggleLinks() },
+                "Link the controllers",
+              ),
+            ),
+            ref(
+              "links",
+              el(
+                "div",
+                { className: "fields", hidden: true },
+                ref("link_brightness_field", el("label", { className: "field" }, "Link the brightness",
+                  pick("link_brightness", "Link the brightness", () => this._chooseLink("link_brightness")))),
+                ref("link_volume_field", el("label", { className: "field" }, "Link the volume",
+                  pick("link_volume", "Link the volume", () => this._chooseLink("link_volume")))),
+                ref("linkText", el("p", { className: "muted", role: "status" })),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -1311,11 +1342,21 @@ class FppCard extends HTMLElement {
     const shared = this._shared();
     setText(refs.brightnessRow.firstChild, shared ? "Brightness of all" : "Brightness");
     refs.brightness.setAttribute("aria-label", shared ? "Brightness of all controllers" : "Brightness");
-    refs.brightnessRow.title = shared ? "Of the brightest controller. The others keep their difference." : "";
+    const how = {
+      relative: "This is the highest one. The others keep their difference.",
+      absolute: "All controllers have this level.",
+    };
+    refs.brightnessRow.title = shared ? (how[brightness.attributes.link] ?? how.relative) : "";
+    const sound = this._state(this._main, "number.volume_all");
+    const together = !missing(sound);
+    setText(refs.volumeRow.firstChild, together ? "Volume of all" : "Volume");
+    refs.volume.setAttribute("aria-label", together ? "Volume of all controllers" : "Volume");
+    refs.volumeRow.title = together ? how[sound.attributes.link] : "";
+    setHidden(refs.linked, !usable || this._controllers.length < 2 || hass.user?.is_admin === false);
     refs.volumeRow.hidden = !usable || volume === undefined || volume === null;
     refs.brightnessRow.hidden = missing(brightness);
     refs.levels.hidden = !config.levels || (refs.volumeRow.hidden && refs.brightnessRow.hidden);
-    this._setLevel("volume", Math.round((volume ?? 0) * 100));
+    this._setLevel("volume", together ? Number(sound.state) : Math.round((volume ?? 0) * 100));
     this._setLevel("brightness", Number(brightness?.state));
     this._updateDaylight();
     this._updateAlerts();
@@ -2741,6 +2782,65 @@ class FppCard extends HTMLElement {
     return this._state(controller, this._shared() ? "number.brightness_all" : "number.brightness");
   }
 
+  _setVolume(controller, value) {
+    const all = this._state(controller, "number.volume_all");
+    if (missing(all)) {
+      this._call("media_player", "volume_set", controller?.ids["media_player.player"], { volume_level: value / 100 });
+    } else this._call("number", "set_value", all.entity_id, { value });
+  }
+
+  /** Show or hide the choice of how the levels of all controllers go together. */
+  async _toggleLinks() {
+    const { _refs: refs } = this;
+    const open = refs.links.hidden;
+    setHidden(refs.links, !open);
+    refs.linkButton.setAttribute("aria-expanded", String(open));
+    if (open) await this._askLinks();
+  }
+
+  async _askLinks(options) {
+    const { _refs: refs } = this;
+    const names = ["link_brightness", "link_volume"];
+    if (!options) for (const name of names) setHidden(refs[`${name}_field`], true);
+    for (const name of names) refs[name].disabled = true;
+    try {
+      const now = await this._hass.callWS({
+        type: `${PLATFORM}/link`,
+        entity_id: this._entity,
+        ...(options ? { options } : {}),
+      });
+      for (const name of names) {
+        // Brightness needs a plugin that not everyone has.
+        setHidden(refs[`${name}_field`], now[name].count < 2);
+        setOptions(
+          refs[name],
+          [["off", "Not linked"], ["relative", "Together, with their differences"], ["absolute", "The same for all"]],
+          now[name].mode,
+        );
+      }
+      const none = names.every((name) => refs[`${name}_field`].hidden);
+      setText(
+        refs.linkText,
+        none
+          ? "There is nothing to link now. This needs two controllers that are on."
+          : refs.link_brightness_field.hidden
+            ? "Brightness can be linked too when two controllers have the fpp-brightness plugin."
+            : "",
+      );
+    } catch (error) {
+      setText(
+        refs.linkText,
+        error.code === "unknown_command" ? "Restart Home Assistant to use this." : `Could not do this: ${error.message}`,
+      );
+    }
+    setHidden(refs.linkText, !refs.linkText.textContent);
+    for (const name of names) refs[name].disabled = false;
+  }
+
+  _chooseLink(name) {
+    this._askLinks({ [name]: this._refs[name].value });
+  }
+
   _setLevel(name, value) {
     const input = this._refs[name];
     if (this._held === input || Number.isNaN(value)) return;
@@ -2828,7 +2928,8 @@ class FppCard extends HTMLElement {
             fact("disk_used", "Storage"),
             fact("version", "Version"),
           ),
-          part("levelRow", this._buildLevel(row)),
+          this._buildLevel(row, "brightness"),
+          this._buildLevel(row, "volume"),
           part("portList", el("ul", { className: "ports" })),
           part(
             "note",
@@ -2884,12 +2985,23 @@ class FppCard extends HTMLElement {
     setHidden(row.page, !/^https?:/.test(controller.url ?? ""));
     if (!row.page.hidden) row.page.href = controller.url;
 
-    const brightness = this._state(controller, "number.brightness");
-    setHidden(row.levelRow, missing(brightness) || !this._shared());
-    if (!row.levelRow.hidden && this._held !== row.level) {
-      row.level.setAttribute("aria-label", `Brightness of ${controller.name}`);
-      row.level.value = Number(brightness.state);
-      showLevel(row.level, row.levelValue);
+    // Its own levels, unless all have the same
+    const all = this._state(this._main, "number.brightness_all");
+    const sound = this._state(this._main, "number.volume_all");
+    const several = this._controllers.filter((one) => !missing(this._state(one, "number.brightness"))).length > 1;
+    const brightness = several && all?.attributes.link !== "absolute" ? this._state(controller, "number.brightness") : undefined;
+    const volume = this._state(controller, "media_player.player")?.attributes.volume_level;
+    const own = {
+      brightness: missing(brightness) ? undefined : Number(brightness.state),
+      volume: sound?.attributes.link === "relative" && Number.isFinite(volume) ? Math.round(volume * 100) : undefined,
+    };
+    for (const [kind, level] of Object.entries(own)) {
+      const { node, input, output } = row.levels[kind];
+      setHidden(node, level === undefined || level === null);
+      if (node.hidden || this._held === input) continue;
+      input.setAttribute("aria-label", `${kind === "volume" ? "Volume" : "Brightness"} of ${controller.name}`);
+      input.value = level;
+      showLevel(input, output);
     }
 
     row.restart = restart;
@@ -2979,29 +3091,28 @@ class FppCard extends HTMLElement {
     );
   }
 
-  /** The brightness of one controller, next to the one for all. */
-  _buildLevel(row) {
-    row.levelValue = el("output");
-    row.level = el("input", {
+  /** The brightness or volume of one controller, next to the one for all. */
+  _buildLevel(row, kind) {
+    const output = el("output");
+    const input = el("input", {
       type: "range",
-      max: 200,
-      oninput: () => showLevel(row.level, row.levelValue),
+      max: kind === "volume" ? 100 : 200,
+      oninput: () => showLevel(input, output),
       onchange: () => {
         this._held = undefined;
-        this._call("number", "set_value", row.controller.ids["number.brightness"], {
-          value: Number(row.level.value),
-        });
+        const { ids } = row.controller;
+        const value = Number(input.value);
+        if (kind === "volume") {
+          this._call("media_player", "volume_set", ids["media_player.player"], { volume_level: value / 100 });
+        } else this._call("number", "set_value", ids["number.brightness"], { value });
       },
-      onpointerdown: () => (this._held = row.level),
+      onpointerdown: () => (this._held = input),
       onpointerup: () => (this._held = undefined),
     });
-    return el(
-      "div",
-      { className: "level" },
-      el("span", {}, "Brightness of this controller"),
-      row.levelValue,
-      row.level,
-    );
+    const label = `${kind === "volume" ? "Volume" : "Brightness"} of this controller`;
+    const node = el("div", { className: "level", hidden: true }, el("span", {}, label), output, input);
+    row.levels = { ...row.levels, [kind]: { node, input, output } };
+    return node;
   }
 
   /** The current of each port next to its switch. */

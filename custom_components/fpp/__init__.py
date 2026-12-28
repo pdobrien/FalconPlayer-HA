@@ -39,7 +39,7 @@ from .entity import base_id, is_port_used, is_remote
 from .extend import DATA_EXTENSIONS, async_setup_extensions
 from .favorites import DATA_FAVORITES, FavoritesStore
 from .journal import DATA_JOURNALS, async_setup_journals
-from .levels import DATA_LEVELS, LevelStore
+from .levels import BRIGHTNESS, DATA_LEVELS, DATA_VOLUMES, VOLUME, LevelStore
 from .names import async_get_local_name
 from .outlook import DATA_OUTLOOKS, async_setup_outlooks
 from .pixels import DATA_PIXELS, PixelCounts
@@ -68,10 +68,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await wiring.async_load()
     pixels = hass.data[DATA_PIXELS] = PixelCounts(hass)
     await pixels.async_load()
-    levels = hass.data[DATA_LEVELS] = LevelStore(hass)
+    levels = hass.data[DATA_LEVELS] = LevelStore(hass, BRIGHTNESS)
     await levels.async_load()
+    volumes = hass.data[DATA_VOLUMES] = LevelStore(hass, VOLUME)
+    await volumes.async_load()
     daylight = hass.data[DATA_DAYLIGHT] = DaylightStore(hass)
     await daylight.async_load()
+    levels.on_by_hand.append(daylight.async_by_hand)
     await async_setup_extensions(hass)
     await async_setup_outlooks(hass)
     return True
@@ -139,6 +142,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     entry.async_on_unload(plugins.async_add_listener(count_requests))
     entry.async_on_unload(hass.data[DATA_WIRING].async_follow(entry))
     entry.async_on_unload(hass.data[DATA_LEVELS].async_follow(entry))
+    entry.async_on_unload(hass.data[DATA_VOLUMES].async_follow(entry))
     if not is_remote(entry):
         hass.data[DATA_DAYLIGHT].async_follow(entry)
     entry.async_on_unload(
@@ -227,8 +231,9 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         wiring.async_forget(entry)
     if pixels := hass.data.get(DATA_PIXELS):
         pixels.async_forget(entry)
-    if levels := hass.data.get(DATA_LEVELS):
-        levels.async_forget(entry)
+    for key in (DATA_LEVELS, DATA_VOLUMES):
+        if levels := hass.data.get(key):
+            levels.async_forget(entry)
     if daylight := hass.data.get(DATA_DAYLIGHT):
         daylight.async_forget(entry)
     if outlooks := hass.data.get(DATA_OUTLOOKS):

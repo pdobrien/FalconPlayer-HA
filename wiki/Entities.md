@@ -31,7 +31,8 @@ Titles and artists come from Remote Falcon, from the tags of your media files, o
 | --- | --- |
 | Test lights, Test which lights, Test pattern, Test brightness | See [Testing lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Testing-lights) |
 | Brightness | The level of the `fpp-brightness` plugin, if it is installed |
-| Brightness of all controllers | On a player: one level for the player and its remotes, see [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness) |
+| Brightness of all controllers | On a player: one level for the player and its remotes, unless you chose not to link them, see [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness) |
+| Volume of all controllers | The same for the volume, if you [chose to link it](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#volume) |
 | Brightness by daylight | A switch, if you chose that in the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#brightness-by-daylight). It is off while someone chose another brightness for the show, and the `paused` attribute is then `true`. The `goal` attribute has the brightness for the light outside |
 | Check pixels, Pixels | On boards that measure the current: counts the pixels that respond, and turns on when some do not. See [Check pixels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-pixels) |
 

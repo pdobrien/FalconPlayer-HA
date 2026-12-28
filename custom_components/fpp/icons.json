@@ -102,6 +102,9 @@
       },
       "test_brightness": {
         "default": "mdi:brightness-6"
+      },
+      "volume_all": {
+        "default": "mdi:volume-high"
       }
     },
     "select": {

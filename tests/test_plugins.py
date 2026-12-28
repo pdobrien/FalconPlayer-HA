@@ -807,6 +807,7 @@ async def test_options(hass: HomeAssistant, fpp: FakeFpp) -> None:
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     assert flow["menu_options"] == [
         "show",
+        "link",
         "daylight",
         "after_show",
         "weather",

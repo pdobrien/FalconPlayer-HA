@@ -12,6 +12,15 @@ Each controller has its own options. Go to **Settings > Devices & services > Fal
 | Song requests | on | Only with Remote Falcon on the player |
 | Least time between messages about requests | 10 minutes | Requests in between are left out. 0 tells about every one |
 
+## Brightness and volume of all controllers
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| Brightness | Together, with their differences | Not linked, together with their differences, or the same for all. Only there with the `fpp-brightness` plugin |
+| Volume | Not linked | The same choices, for a show with sound from more than one controller |
+
+You can also change these on the [dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#play). See [how the controllers go together](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#choose-how-the-controllers-go-together).
+
 ## Brightness by daylight
 
 | Option | Default | What it does |

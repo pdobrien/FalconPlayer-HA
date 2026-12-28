@@ -93,6 +93,7 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_USERNAME,
     DOMAIN,
+    LINKS,
     MAX_BRIGHTNESS,
     MAX_CHECK_MINUTES,
     MAX_SCAN_INTERVAL,
@@ -105,6 +106,7 @@ from .const import (
 from .coordinator import FppConfigEntry
 from .daylight import is_lux, levels_problem, source_problem, sun_height
 from .extend import async_without_time
+from .levels import BRIGHTNESS, DATA_LEVELS, VOLUME, Quantity
 from .outlook import usual_options, weather_problem, wind_unit
 from .plugins import (
     RemoteFalconAuthError,
@@ -270,6 +272,17 @@ GENERAL_SCHEMA = vol.Schema(
         vol.Required(CONF_MODEL_LIGHTS, default=False): BooleanSelector(),
     }
 )
+
+
+def _links(*quantities: Quantity) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(quantity.option, default=quantity.usual): SelectSelector(
+                SelectSelectorConfig(options=LINKS, translation_key="link")
+            )
+            for quantity in quantities
+        }
+    )
 
 
 SONG_NAMES_SCHEMA = vol.Schema(
@@ -516,9 +529,17 @@ class FppOptionsFlow(OptionsFlowWithReload):
         """Choose a subject. A remote only has general options."""
         if self.hass.data[DATA_CHECKS].get(self.config_entry).remote:
             return await self.async_step_general()
-        menu = ["show", "daylight", "after_show", "weather", "song_names", "general"]
+        menu = [
+            "show",
+            "link",
+            "daylight",
+            "after_show",
+            "weather",
+            "song_names",
+            "general",
+        ]
         if self._has_remote_falcon:
-            menu.insert(5, "remote_falcon")
+            menu.insert(6, "remote_falcon")
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     @callback
@@ -583,6 +604,20 @@ class FppOptionsFlow(OptionsFlowWithReload):
         if user_input is not None:
             return self._async_save(schema, user_input)
         return self._async_form("show", schema)
+
+    async def async_step_link(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """How the brightness and volume of all controllers go together."""
+        # Only the fpp-brightness plugin has a brightness, and not all have that.
+        entry: FppConfigEntry = self.config_entry
+        without = entry.state is ConfigEntryState.LOADED and not self.hass.data[
+            DATA_LEVELS
+        ].count(entry)
+        schema = _links(VOLUME) if without else _links(BRIGHTNESS, VOLUME)
+        if user_input is not None:
+            return self._async_save(schema, user_input)
+        return self._async_form("link", schema)
 
     async def async_step_song_names(
         self, user_input: dict[str, Any] | None = None

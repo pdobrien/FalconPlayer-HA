@@ -23,6 +23,8 @@ from .const import (
     CONF_DAYLIGHT_SENSOR,
     CONF_LIGHT,
     CONF_LIGHT_BRIGHTNESS,
+    CONF_LINK_BRIGHTNESS,
+    CONF_LINK_VOLUME,
     CONF_WEATHER,
     CONF_WEATHER_NOTIFY,
     CONF_WEATHER_QUIET,
@@ -39,6 +41,7 @@ from .const import (
     DAYLIGHT_SENSOR,
     DAYLIGHT_SUN,
     DOMAIN,
+    LINKS,
     LOGGER,
     MAX_BRIGHTNESS,
     PLUGIN_PULSEMESH,
@@ -49,6 +52,7 @@ from .coordinator import FppConfigEntry
 from .daylight import DATA_DAYLIGHT
 from .extend import DATA_EXTENSIONS, MAX_MINUTES
 from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
+from .levels import DATA_LEVELS, DATA_VOLUMES
 from .outlook import DATA_OUTLOOKS
 from .pixels import DATA_PIXELS
 from .plugins import name_item, name_request, next_request, wants_tags
@@ -82,6 +86,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_extend)
     websocket_api.async_register_command(hass, ws_daylight)
     websocket_api.async_register_command(hass, ws_choose_daylight)
+    websocket_api.async_register_command(hass, ws_link)
     websocket_api.async_register_command(hass, ws_weather)
     websocket_api.async_register_command(hass, ws_choose_weather)
     websocket_api.async_register_command(hass, ws_send_weather)
@@ -531,6 +536,45 @@ async def ws_choose_daylight(
 
 # Kept as text, like the options do
 _TIME = vol.All(cv.time, vol.Coerce(str))
+_LINK = vol.In(LINKS)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/link",
+        vol.Required("entity_id"): cv.entity_id,
+        # Without it, this only tells how it is.
+        vol.Optional("options"): {
+            vol.Optional(CONF_LINK_BRIGHTNESS): _LINK,
+            vol.Optional(CONF_LINK_VOLUME): _LINK,
+        },
+    }
+)
+@callback
+def ws_link(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Tell or choose how the levels of all controllers go together."""
+    if not (entry := _async_get_entry(hass, connection, msg)):
+        return
+    if options := msg.get("options"):
+        if not connection.user.is_admin:
+            raise Unauthorized
+        hass.config_entries.async_update_entry(entry, options=entry.options | options)
+        # The levels of all are entities, which come and go with this.
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+    connection.send_result(
+        msg["id"],
+        {
+            store.quantity.option: {
+                "mode": store.mode(entry),
+                "count": store.count(entry),
+            }
+            for store in (hass.data[DATA_LEVELS], hass.data[DATA_VOLUMES])
+        },
+    )
+
+
 _CHANCE = vol.All(int, vol.Range(min=1, max=100))
 
 

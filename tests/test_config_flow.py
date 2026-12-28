@@ -242,6 +242,7 @@ async def test_options(hass: HomeAssistant, fpp: FakeFpp) -> None:
     assert flow["type"] is FlowResultType.MENU
     assert flow["menu_options"] == [
         "show",
+        "link",
         "daylight",
         "after_show",
         "weather",

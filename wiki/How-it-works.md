@@ -78,7 +78,7 @@ Controllers are often off, so part of what you see comes from Home Assistant's o
 | `fpp.checks` | The schedule, and the result of the last check |
 | `fpp.wiring` | Ports and props, and what you turned off |
 | `fpp.pixels` | The last count of pixels, and what you called normal |
-| `fpp.levels`, `fpp.daylight` | The brightness of each controller, and whether the daylight is followed |
+| `fpp.levels`, `fpp.volumes`, `fpp.daylight` | The brightness and volume of each controller, and whether the daylight is followed |
 | `fpp.weather` | Which weather you were told about |
 | `fpp.extend` | A show that you extended, so that a restart does not lose it |
 | `fpp.logs` | The last three days of the [logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs), at most 1500 lines for each player |

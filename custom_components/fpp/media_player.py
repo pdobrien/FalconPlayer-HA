@@ -45,6 +45,7 @@ from .const import (
 from .coordinator import FppConfigEntry, FppStatusCoordinator
 from .entity import FppEntity, is_remote
 from .extend import DATA_EXTENSIONS
+from .levels import DATA_VOLUMES
 from .plugins import name_song
 from .testing import DEFAULT_PATTERN, DEFAULT_SPEED
 
@@ -234,6 +235,10 @@ class FppMediaPlayer(FppEntity[FppStatusCoordinator], MediaPlayerEntity):
 
     async def async_set_volume_level(self, volume: float) -> None:
         """Set the volume."""
+        entry = self.coordinator.config_entry
+        volumes = self.hass.data[DATA_VOLUMES]
+        if await volumes.async_set_one(entry, round(volume * 100)):
+            return
         await self.coordinator.async_command(CMD_VOLUME, round(volume * 100))
 
     async def async_set_repeat(self, repeat: RepeatMode) -> None:
