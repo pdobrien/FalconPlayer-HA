@@ -12,7 +12,7 @@ Run your [Falcon Player](https://github.com/FalconChristmas/fpp) light show from
 - **Light testing.** Test all lights, one port or one model, and step through them with your phone outside.
 - **Problems you would miss from inside.** Tripped fuses, remotes that do not play along, FPP's own warnings, and pending restarts and updates, next to the temperature and voltage of each controller.
 - **Ready before the show starts.** Half an hour before, or whenever you like, it checks that every controller is up and has the files it needs, and tells your phone.
-- **Remote Falcon, PulseMesh and Tailscale.** See whether they are connected, what visitors request and like most, and get a message on your phone when visitors would notice a problem.
+- **Remote Falcon, PulseMesh and Tailscale.** See whether they are connected, what visitors request and like most, with the song names and artwork of your viewer page, and get a message on your phone when visitors would notice a problem.
 - **Made for automations.** The same values are entities, the schedule is a calendar, and there are actions for playlists, tests and commands.
 - **Easy to set up.** Controllers are discovered on your network, and each one also finds the others it knows through MultiSync. Everything stays local, unless you add a Remote Falcon API token. If FPP and Home Assistant share an MQTT broker, changes show up almost at once.
 
@@ -64,7 +64,7 @@ The second card, **Falcon Player ports**, shows what is plugged in where. Test o
 | <a name="messages-on-your-phone"></a>[Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone) | What you can hear about, and blueprints to change it |
 | [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts) | Rain, snow and wind a day ahead, and which forecasts to use |
 | <a name="a-longer-show"></a>[Extend the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Extend-the-show) | Add time tonight, with everything that follows the show |
-| <a name="brightness-of-all-controllers"></a>[Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness) | One slider for all controllers, and lights that dim when it gets dark |
+| <a name="brightness-of-all-controllers"></a>[Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness) | Link the brightness and volume of your controllers, and dim the lights when it gets dark |
 | [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs) | What happened during the show |
 | [Remote Falcon and other plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins) | Requests, PulseMesh and Tailscale |
 | [Check pixels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-pixels) | Find where a string breaks |
