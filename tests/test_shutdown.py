@@ -31,9 +31,12 @@ async def ask(hass: HomeAssistant, hass_ws_client, monkeypatch: pytest.MonkeyPat
         hass.states.async_set(call.data["entity_id"], "off")
 
     hass.services.async_register("homeassistant", "turn_off", turn_off)
-    client = await hass_ws_client(hass)
+    clients: list[Any] = []
 
     async def send(**data: Any) -> dict[str, Any]:
+        if not clients:  # not before the integration is there
+            clients.append(await hass_ws_client(hass))
+        client = clients[0]
         await client.send_json_auto_id(
             {"type": "fpp/power/shut_down", "outlet": OUTLET, **data}
         )
