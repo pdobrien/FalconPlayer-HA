@@ -383,7 +383,12 @@ const STYLE = `
   .linked .failed { color: var(--error-color, #e5383b); }
   button.tile > div { display: grid; min-width: 0; }
   button.tile small { font-size: 12px; color: var(--secondary-text-color); overflow-wrap: anywhere; }
-  button.tile.asked[aria-checked="true"] { background: color-mix(in srgb, var(--error-color, #e5383b) 18%, transparent); }
+  button.tile.asked { outline: 2px solid var(--error-color, #e5383b); outline-offset: -2px; }
+  .cut { display: grid; gap: 10px; padding: 12px; border-radius: 12px;
+    background: color-mix(in srgb, var(--error-color, #e5383b) 10%, transparent); }
+  .cut p { margin: 0; font-size: 14px; line-height: 1.4; }
+  button.danger { background: var(--error-color, #e5383b); color: #fff; }
+  button.danger:hover { background: color-mix(in srgb, var(--error-color, #e5383b) 86%, #000); }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; }
   button.tile { justify-content: flex-start; gap: 10px; padding: 6px 12px; font-size: 14px; font-weight: 400;
     line-height: 1.25; text-align: left; }
@@ -1235,6 +1240,20 @@ class FppCard extends HTMLElement {
         "Controller power",
         ref("outlets", el("div", { className: "tiles" })),
         ref(
+          "cutBox",
+          el(
+            "div",
+            { className: "cut", hidden: true },
+            ref("cutText", el("p", { role: "alert" })),
+            el(
+              "div",
+              { className: "row" },
+              el("button", { type: "button", className: "grow danger", onclick: () => this._cutPower() }, "Turn off anyway"),
+              el("button", { type: "button", className: "grow", onclick: () => this._askToCut(undefined) }, "Cancel"),
+            ),
+          ),
+        ),
+        ref(
           "outletBox",
           el(
             "div",
@@ -2052,6 +2071,19 @@ class FppCard extends HTMLElement {
 
     const lit = this._showTiles(refs.outlets, outlets, (id) => powered.get(id));
     setHidden(refs.outlets, !outlets.length);
+    if (!outlets.includes(this._cutting)) this._cutting = undefined;
+    setHidden(refs.cutBox, !this._cutting);
+    if (this._cutting) {
+      const { running } = refs.outlets.children[outlets.indexOf(this._cutting)];
+      const names = new Intl.ListFormat("en").format(running.map(({ name }) => name));
+      const several = running.length > 1;
+      const outlet = hass.states[this._cutting].attributes.friendly_name ?? this._cutting;
+      setText(
+        refs.cutText,
+        `${names} ${several ? "are" : "is"} still running on ${outlet}. ` +
+          `Cutting the power can damage ${several ? "their SD cards" : "its SD card"}.`,
+      );
+    }
     setText(refs.outletsCount, outlets.length ? `${lit} of ${outlets.length} on` : "");
     const on = this._showTiles(refs.switches, others);
     setText(refs.switchesCount, `${on} of ${others.length} on`);
@@ -2098,13 +2130,12 @@ class FppCard extends HTMLElement {
       setText(name, label);
       const { controllers, names } = on(id);
       tile.running = controllers.filter((one) => !missing(this._state(one, "media_player.player")));
-      if (!lit || !tile.running.length) tile.asked = false;
-      const running = tile.running.map((one) => one.name).join(", ");
+      if (this._cutting === id && (!lit || !tile.running.length)) this._cutting = undefined;
       // "45-48 A" stays on one line.
       const all = names.join(", ").replace(/(\d+)-(\d+)( [A-F])?/g, (text) => text.replace("-", "\u2011").replace(" ", "\u00a0"));
-      setText(small, tile.asked ? `${running} still on. Turn off anyway?` : all);
+      setText(small, all);
       setHidden(small, !small.textContent);
-      tile.classList.toggle("asked", Boolean(tile.asked));
+      tile.classList.toggle("asked", this._cutting === id);
       tile.title = missing(state) ? `${label} is not available` : label;
       tile.setAttribute("aria-checked", String(lit));
       tile.disabled = missing(state);
@@ -2112,18 +2143,22 @@ class FppCard extends HTMLElement {
     return count;
   }
 
-  /** Cutting the power of a controller that runs takes a second tap. */
+  /** Cutting the power of a controller that runs needs a second thought. */
   _tapTile(tile, id) {
-    clearTimeout(tile.timer);
     const on = this._hass.states[id]?.state === "on";
-    tile.asked = on && !tile.asked && tile.running.length > 0;
-    if (tile.asked) {
-      tile.timer = setTimeout(() => {
-        tile.asked = false;
-        this._updateEntities();
-      }, 6000);
-    } else this._call("homeassistant", on ? "turn_off" : "turn_on", id);
+    if (on && tile.running.length) this._askToCut(this._cutting === id ? undefined : id);
+    else this._call("homeassistant", on ? "turn_off" : "turn_on", id);
+  }
+
+  _askToCut(id) {
+    this._cutting = id;
     this._updateEntities();
+    if (id) this._refs.cutBox.scrollIntoView({ block: "nearest" });
+  }
+
+  _cutPower() {
+    this._call("homeassistant", "turn_off", this._cutting);
+    this._askToCut(undefined);
   }
 
   _toggleOutlets() {

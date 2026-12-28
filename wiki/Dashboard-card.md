@@ -73,7 +73,7 @@ Then a controller without power is no longer a surprise:
 - While its outlet is off, the controller is *Off*, and that is not a problem. For three minutes after the outlet goes on, it is *Starting*.
 - The [preshow check](#preshow-check) tells that a controller has no power, and which outlet is off.
 - During a show, you still hear about a remote whose outlet is off, because its lights stay dark. When the outlet of the player goes off, the show is over, and you hear nothing.
-- Turning an outlet off takes a second tap while a controller on it still runs. FPP writes to its SD card, and cutting the power can damage that. **Shutdown** in FPP's schedule or on the page of the device turns FPP off first.
+- When you turn an outlet off while a controller on it still runs, the card asks first. Select **Turn off anyway** to go on. FPP writes to its SD card, and cutting the power can damage that. **Shutdown** in FPP's schedule or on the page of the device turns FPP off first.
 
 **Receivers,** also called remotes, are the boards at the other end of a cable from a controller, often with a power supply of their own. The integration finds them in FPP's string setup, and lists them below their controller with the props that are on them. Most receivers only listen, so FPP cannot tell whether they have power. Their outlet can:
 
