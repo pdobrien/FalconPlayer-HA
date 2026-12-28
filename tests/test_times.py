@@ -246,11 +246,15 @@ async def test_started_by_fpp(day: Day, lasting: bool) -> None:
     day.log.clear()
     await change(day, None, "22:29", lasting=lasting)
     assert fpp.show_end == at("22:29")
+    # The right entry has changed.
+    assert next(item["endTime"] for item in fpp.file if item["playlist"]) == "22:29:00"
+    assert fpp.file[0] == Scheduler.usual_file[0]
     await day.until("23:59")
     found = [item for item in log(day) if item[0] != "Lights on"]
     assert found == [LONGER[0], LONGER[1], LONGER[3]]
     assert not [text for text in day.texts() if "Could not" in text]
     assert fpp.file[3]["startTime"] == "17:30:00"
+    assert fpp.file[0] == Scheduler.usual_file[0]
 
 
 async def test_end_early(day: Day) -> None:

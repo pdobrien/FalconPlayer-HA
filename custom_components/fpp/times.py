@@ -1024,6 +1024,8 @@ class Times:
             ) or (index := find_entry(usual, entry)) is None:
                 continue
             show = item.args[0] if item.is_show and item.args else None
+            if show and usual[index].get("playlist") != show:
+                continue  # The number is from before the schedule changed.
             name = describe_show(show) if show else describe(item)
             yield (
                 name,
