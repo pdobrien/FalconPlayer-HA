@@ -58,7 +58,7 @@ What else belongs to your show: the outlets of the controllers, other switches a
 
 If smart plugs power your controllers, tell which one powers what: open **Outlet assignments**. Several of them can share an outlet. Choose **Permanently powered** for what never goes off. You only have to do this once, also with several cards. You can choose from the **Outlets and switches** in the settings of the card.
 
-<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/outlets.png" alt="The outlet assignments of controllers and receivers" width="390">
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/outlets.png" alt="The outlet assignments of controllers, receivers and other things" width="390">
 
 Then a controller without power is no longer a surprise:
 
