@@ -568,7 +568,9 @@ def announce(board: Board) -> None:
         sock.settimeout(60)
         while True:
             if board.on:
-                sock.sendto(board.ping(board.address), ("255.255.255.255", 32320))
+                # All of a small network, which also works without a way out of it
+                everyone = board.address.rpartition(".")[0] + ".255"
+                sock.sendto(board.ping(board.address), (everyone, 32320))
             deadline = time.monotonic() + 60
             while (left := deadline - time.monotonic()) > 0:
                 sock.settimeout(left)
@@ -582,9 +584,12 @@ def announce(board: Board) -> None:
 
 
 def _own_address() -> str:
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.connect(("192.0.2.1", 9))  # sends nothing
-        return sock.getsockname()[0]
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("192.0.2.1", 9))  # sends nothing
+            return sock.getsockname()[0]
+    except OSError:  # a network without a way out
+        return socket.gethostbyname(socket.gethostname())
 
 
 def main() -> None:

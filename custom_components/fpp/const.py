@@ -100,6 +100,22 @@ MQTT_BASE: Final = "falcon/player"
 # MultiSync type ids 0x01-0x7F are real FPP instances. Everything above is
 # third-party hardware (Falcon, WLED, ESPixelStick, ...) without FPP's API.
 FPP_TYPE_IDS: Final = range(0x01, 0x80)
+# Boards that not every version of FPP has a name for
+NEWER_BOARDS: Final = {
+    0x88: "Falcon F16v4",
+    0x89: "Falcon F48v4",
+    0x8A: "Falcon F16v5",
+    0x8B: "Falcon F48v5",
+    0x8C: "Falcon F32v5",
+    0xA0: "Genius Pixel 16",
+    0xA1: "Genius Pixel 8",
+    0xA2: "Genius Long Range",
+    0xA3: "Genius PRO 16",
+    0xA4: "Genius PRO 32",
+    0xAF: "Genius Controller",
+    0xC4: "Baldrick",
+    0xFA: "Twinkly",
+}
 
 MODE_REMOTE: Final = "remote"
 MODES: Final = ["player", "remote", "bridge"]

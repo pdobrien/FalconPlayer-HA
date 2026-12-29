@@ -21,6 +21,7 @@ from yarl import URL
 from .const import (
     CMD_START,
     FPP_TYPE_IDS,
+    NEWER_BOARDS,
     PULSEMESH_PORT,
     STATE_IDLE,
     STATE_NOT_RUNNING,
@@ -1318,6 +1319,9 @@ class FppClient:
             if item.get("local") or "%" in address:
                 continue
             model = _str(item.get("type")) or _str(item.get("model"))
+            if model and model.lower().startswith("unknown"):
+                # Older versions of FPP pass on kinds that they do not know.
+                model = NEWER_BOARDS.get(type_id)
             uuid = _str(item.get("uuid"))
             found[address] = FppOther(
                 address=address,

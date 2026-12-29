@@ -333,12 +333,14 @@ async def test_others(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
 async def test_old_fpp(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
     """FPP 8 and 9 know no ID of such a board, so its address has to do."""
     board = Genius("Roof", "10.0.0.8")
-    board.peer = lambda **more: Genius.peer(board, **more) | {"uuid": ""}
+    old = {"uuid": "", "type": "Unknown System Type", "model": ""}
+    board.peer = lambda **more: Genius.peer(board, **more) | old
     fpp.boards = {"10.0.0.8": board}
     await add(hass, fpp)
     await open_card(card)
     await card.add("10.0.0.8")
     assert card.last["others"][0]["key"] == "10.0.0.8"
+    assert card.last["others"][0]["model"] == "Genius PRO 16"
     assert card.last["found"] == []
 
 
