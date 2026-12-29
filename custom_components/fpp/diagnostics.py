@@ -20,6 +20,7 @@ from .const import (
     CONF_THINGS,
     CONF_WEATHER_NOTIFY,
     CONF_WEATHER_SOURCES,
+    CONF_WLED,
 )
 from .coordinator import FppConfigEntry
 from .favorites import DATA_FAVORITES
@@ -40,6 +41,7 @@ TO_REDACT = {
     CONF_USERNAME,
     CONF_WEATHER_NOTIFY,
     CONF_WEATHER_SOURCES,
+    CONF_WLED,
     "dns_name",
     "host_name",
     "ip",

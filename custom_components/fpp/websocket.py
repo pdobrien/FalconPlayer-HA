@@ -58,6 +58,7 @@ from .const import (
     CONF_WEATHER_SOURCES,
     CONF_WEATHER_WIND,
     CONF_WEATHER_WIND_SPEED,
+    CONF_WLED,
     DAYLIGHT_OFF,
     DAYLIGHT_SENSOR,
     DAYLIGHT_SUN,
@@ -103,6 +104,7 @@ from .testing import PATTERNS
 from .times import DATA_TIMES, MAX_MINUTES
 from .usual import DATA_USUAL
 from .wiring import DATA_WIRING
+from .wled import Board, async_boards, async_enable_signal, is_wled
 
 # Lists of other commands or conditions. FPP's own page is the place for those.
 NESTED_TYPES = frozenset({"commandlist", "conditionlist"})
@@ -137,6 +139,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_show_check)
     websocket_api.async_register_command(hass, ws_check_options)
     websocket_api.async_register_command(hass, ws_power)
+    websocket_api.async_register_command(hass, ws_wled)
     websocket_api.async_register_command(hass, ws_choose_power)
     websocket_api.async_register_command(hass, ws_change_thing)
     websocket_api.async_register_command(hass, ws_shut_down)
@@ -784,6 +787,14 @@ def ws_power(
                     for receiver in async_receivers(hass, entry)
                 ],
                 "things": [asdict(thing) for thing in async_things(entry)],
+                "boards": [
+                    {
+                        **asdict(board),
+                        "on_since": (since := power_ups.since(board.outlet))
+                        and since.isoformat(),
+                    }
+                    for board in async_boards(hass, entry)
+                ],
                 "heard": (heard := relay.get(entry)) and heard.as_dict(),
             }
             for device, entry in _controllers(hass).items()
@@ -820,7 +831,9 @@ def ws_power(
         vol.Required("type"): "fpp/power/choose",
         vol.Required("device_id"): str,
         # One of its receivers. Without it, this is about the controller itself.
-        vol.Optional("receiver"): str,
+        vol.Exclusive("receiver", "part"): str,
+        # A WLED board in the show of this player
+        vol.Exclusive("board", "part"): str,
         # None when nobody has to know
         vol.Required("outlet"): vol.Any(None, ALWAYS, cv.entity_domain(POWER_DOMAINS)),
     }
@@ -830,19 +843,27 @@ def ws_power(
 def ws_choose_power(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Choose the outlet of a controller or a receiver."""
+    """Choose the outlet of a controller, a receiver or a WLED board."""
     entry = _controllers(hass).get(msg["device_id"])
-    receiver = msg.get("receiver")
-    if entry is None or (
-        receiver is not None
-        and receiver not in {item.key for item in async_receivers(hass, entry)}
+    receiver, board = msg.get("receiver"), msg.get("board")
+    boards = {item.device: item for item in async_boards(hass, entry)} if entry else {}
+    if (
+        entry is None
+        or (
+            receiver is not None
+            and receiver not in {item.key for item in async_receivers(hass, entry)}
+        )
+        or (board is not None and board not in boards)
     ):
         connection.send_error(
             msg["id"], websocket_api.ERR_NOT_FOUND, "This is not there any more"
         )
         return
     outlet = msg["outlet"]
-    if receiver is None:
+    if board is not None:
+        boards[board] = Board(board, outlet)
+        new = {CONF_WLED: [asdict(item) for item in boards.values()]}
+    elif receiver is None:
         new = {
             CONF_ALWAYS_POWERED: outlet == ALWAYS,
             CONF_POWER_SWITCH: None if outlet == ALWAYS else outlet,
@@ -901,6 +922,41 @@ def ws_change_thing(
     }
     if things:
         options[CONF_THINGS] = list(things.values())
+    hass.config_entries.async_update_entry(entry, options=options)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/wled",
+        vol.Required("device_id"): str,
+        # The device of the board in Home Assistant's own integration
+        vol.Required("board"): str,
+        vol.Required("part_of_show"): bool,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_wled(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Add a WLED board to the show of a player, or take it out."""
+    entry = _controllers(hass).get(msg["device_id"])
+    device, wanted = msg["board"], msg["part_of_show"]
+    if entry is None or (wanted and not is_wled(hass, device)):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "This is not there any more"
+        )
+        return
+    boards = {board.device: board for board in async_boards(hass, entry)}
+    if wanted:
+        boards.setdefault(device, Board(device))
+        async_enable_signal(hass, device)
+    else:
+        boards.pop(device, None)
+    options = {name: item for name, item in entry.options.items() if name != CONF_WLED}
+    if boards:
+        options[CONF_WLED] = [asdict(board) for board in boards.values()]
     hass.config_entries.async_update_entry(entry, options=options)
     connection.send_result(msg["id"])
 

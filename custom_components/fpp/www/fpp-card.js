@@ -83,6 +83,13 @@ function openEntity(node, entityId) {
   );
 }
 
+/** How many bars the Wi-Fi of a WLED board has, if it tells. */
+function wledBars(signal) {
+  const dbm = missing(signal) ? NaN : Number(signal.state);
+  if (!(dbm < 0)) return 0;
+  return dbm > -50 ? 4 : dbm > -60 ? 3 : dbm > -70 ? 2 : 1;
+}
+
 const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 
 // Blocks that were a part of others before 0.19.0. They join those in a list that
@@ -265,6 +272,34 @@ function findControllers(hass) {
   return [...found.values()]
     .filter((controller) => controller.ids["media_player.player"])
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+
+/** The WLED boards that Home Assistant's own integration knows, by the ID of the device. */
+function findWled(hass) {
+  const found = new Map();
+  for (const entity of Object.values(hass.entities ?? {})) {
+    if (entity.platform !== "wled" || !entity.device_id) continue;
+    let board = found.get(entity.device_id);
+    if (!board) {
+      const device = hass.devices?.[entity.device_id];
+      board = {
+        id: entity.device_id,
+        name: device?.name_by_user || device?.name || "WLED",
+        url: device?.configuration_url,
+        version: device?.sw_version,
+        ids: {},
+        segments: [],
+        all: [],
+      };
+      found.set(entity.device_id, board);
+    }
+    board.all.push(entity.entity_id);
+    const domain = entity.entity_id.split(".")[0];
+    // Only with several segments, there is a light for all of them.
+    if (domain === "light" && entity.translation_key !== "main") board.segments.push(entity.entity_id);
+    else if (entity.translation_key) board.ids[`${domain}.${entity.translation_key}`] = entity.entity_id;
+  }
+  return found;
 }
 
 /** The controller that plays, rather than one that follows it. */
@@ -523,6 +558,10 @@ const STYLE = `
     color: var(--secondary-text-color); }
   .level output { font-variant-numeric: tabular-nums; }
   .linked { display: grid; gap: 10px; }
+  .wled { margin-top: 8px; }
+  .own { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+  .own > span { flex: 1; }
+  .own small { display: block; font-size: 13px; color: var(--secondary-text-color); }
   .linked p { margin: 0; font-size: 13px; line-height: 1.45; }
   .linked p a { color: var(--primary-color); }
   button.expand { justify-content: flex-start; gap: 12px; width: 100%; min-height: 40px; padding: 0; background: none;
@@ -808,9 +847,14 @@ class FppCard extends HTMLElement {
   /** Also follow what is not part of a controller. */
   _watchExtras() {
     const outlets = Object.values(this._power ?? {}).flatMap((one) => 
-      [one, ...one.receivers, ...(one.things ?? [])].map(({ outlet }) => outlet),
+      [one, ...one.receivers, ...(one.things ?? []), ...(one.boards ?? [])].map(({ outlet }) => outlet),
     );
-    this._extras = [...this._picked, ...outlets.filter((id) => id && id !== ALWAYS)];
+    this._boards = this._findBoards();
+    this._extras = [
+      ...this._picked,
+      ...outlets.filter((id) => id && id !== ALWAYS),
+      ...this._boards.flatMap(({ all }) => all),
+    ];
   }
 
   getCardSize() {
@@ -834,6 +878,8 @@ class FppCard extends HTMLElement {
         ...ports,
         ...presets,
       ]);
+      this._wled = findWled(hass);
+      this._watchExtras();
     } else if (
       old.locale === hass.locale &&
       [...this._watched, ...this._extras].every((id) => old.states[id] === hass.states[id])
@@ -1407,9 +1453,43 @@ class FppCard extends HTMLElement {
       section("automations", "Automations", ref("automations", el("ul", { className: "automations" }))),
     );
     block("cameras", ref("cameras", el("div", { className: "cameras" })));
-    block("controllers", ref("controllers", el("ul", { className: "controllers" })));
+    block(
+      "controllers",
+      ref("controllers", el("ul", { className: "controllers" })),
+      ref(
+        "wledBox",
+        el(
+          "div",
+          { className: "linked wled", hidden: true },
+          ref(
+            "wledButton",
+            el(
+              "button",
+              { type: "button", className: "expand", "aria-expanded": "false", onclick: () => this._toggleWled() },
+              el("span", {}, "Add a WLED board"),
+            ),
+          ),
+          ref(
+            "wledForm",
+            el(
+              "div",
+              { className: "fields", hidden: true },
+              ref("wledFound", el("div", { className: "fields" })),
+              el(
+                "p",
+                { className: "muted" },
+                "These are the boards that Home Assistant knows. Add the ones that FPP sends your show to. The card and the " +
+                  "check before the show then tell whether they are there. This also turns on their Wi-Fi sensor in Home Assistant.",
+              ),
+            ),
+          ),
+          ref("wledError", el("p", { className: "failed", role: "alert", hidden: true })),
+        ),
+      ),
+    );
     block("plugins", ref("services", el("ul", { className: "controllers services" })));
     this._rows = new Map();
+    this._boardRows = new Map();
     this._services = new Map();
     this._tailscale = undefined;
     this._forms = {};
@@ -1567,6 +1647,13 @@ class FppCard extends HTMLElement {
       const { level, problems } = this._problems(controller);
       if (controller === this._main && heard) problems.shift();
       errors.push(...problems.map((text) => ({ level, text: `${controller.name}: ${text}`, block: "controllers", item })));
+    }
+    for (const { board, item } of this._boardRows.values()) {
+      if (!this._boards.includes(board)) continue;
+      // While the player is off, the boards usually are too.
+      if (missing(main) && this._isGone(board)) continue;
+      const { level, problems } = this._boardProblems(board);
+      errors.push(...problems.map((text) => ({ level, text: `${board.name}: ${text}`, block: "controllers", item })));
     }
     for (const { kind, controller, item, lamp, name } of this._services.values()) {
       if (!this._controllers.includes(controller)) continue;
@@ -2197,19 +2284,23 @@ class FppCard extends HTMLElement {
 
   /** Why a controller is expected not to answer: its outlet is off, or just went on. */
   _away(controller) {
-    const outlet = this._hass.states[this._power?.[controller?.id]?.outlet];
+    return this._awayBy(this._power?.[controller?.id], "The controller needs");
+  }
+
+  _awayBy(power, needs) {
+    const outlet = this._hass.states[power?.outlet];
     const name = outlet?.attributes.friendly_name ?? outlet?.entity_id;
     if (outlet?.state === "off") return { word: "Off", text: `${name} is off.` };
     if (outlet?.state !== "on") return undefined;
-    if (this._power[controller.id].shutdown?.stage) {
+    if (power.shutdown?.stage) {
       return { word: "Shutting down", text: `${name} goes off when it is done.` };
     }
     // Not its last change, which is also a restart of Home Assistant.
-    const left = START_TIME - (Date.now() - new Date(this._power[controller.id].on_since ?? 0));
+    const left = START_TIME - (Date.now() - new Date(power.on_since ?? 0));
     if (left <= 0) return undefined;
     clearTimeout(this._startTimer);
     this._startTimer = setTimeout(() => this._update(), left + 500);
-    return { word: "Starting", text: `${name} is on. The controller needs a moment to start.` };
+    return { word: "Starting", text: `${name} is on. ${needs} a moment to start.` };
   }
 
   /** What another controller tells about one that Home Assistant cannot reach. */
@@ -2221,6 +2312,16 @@ class FppCard extends HTMLElement {
   /** What someone added that only has an outlet, such as an FM transmitter. */
   _things() {
     return this._controllers.flatMap(({ id }) => (this._power?.[id]?.things ?? []).map((thing) => ({ ...thing, id })));
+  }
+
+  /** The WLED boards that someone added to the show. */
+  _findBoards() {
+    return (this._controllers ?? []).flatMap(({ id: player }) =>
+      (this._power?.[player]?.boards ?? []).flatMap(({ device, ...power }) => {
+        const board = this._wled?.get(device);
+        return board ? [{ ...board, player, power }] : [];
+      }),
+    );
   }
 
   /** The receivers of a controller whose outlet is off, by outlet. */
@@ -2257,6 +2358,7 @@ class FppCard extends HTMLElement {
         of(other).names.push(`${controller.name} receiver${names.length > 1 ? "s" : ""} ${names.join(", ")}`);
       }
     }
+    for (const { name, power: { outlet } } of this._boards) if (outlet && outlet !== ALWAYS) of(outlet).names.push(name);
     const things = this._things();
     for (const { name, outlet } of things) if (outlet) of(outlet).names.push(name);
     const outlets = [...powered.keys()];
@@ -2269,7 +2371,7 @@ class FppCard extends HTMLElement {
       const { outlet, receivers = [] } = power?.[id] ?? {};
       return [outlet, ...receivers.map((receiver) => receiver.outlet)];
     });
-    all.push(...things.map(({ outlet }) => outlet));
+    all.push(...this._boards.map(({ power: { outlet } }) => outlet), ...things.map(({ outlet }) => outlet));
     const known = all.filter(Boolean).length;
     setText(refs.outletKnown, known === all.length ? `All ${known} assigned` : `${known} of ${all.length} assigned`);
     setHidden(refs.switchesSection, !others.length);
@@ -2292,7 +2394,9 @@ class FppCard extends HTMLElement {
         : running.includes(this._main) ? " This ends the show."
           : ` The show goes on without ${several ? "them" : "it"}.`;
       const { error } = shutdownOf(this._cutting) ?? {};
-      const too = things.filter(({ outlet: id }) => id === this._cutting).map(({ name }) => name);
+      const too = [...this._boards.map(({ name, power }) => ({ name, ...power })), ...things]
+        .filter(({ outlet: id }) => id === this._cutting)
+        .map(({ name }) => name);
       const also = too.length ? ` It also turns off ${new Intl.ListFormat("en").format(too)}.` : "";
       setText(
         refs.cutText,
@@ -2468,20 +2572,23 @@ class FppCard extends HTMLElement {
   /** For each controller, where its power comes from. */
   _showOutletForm() {
     const { _refs: refs } = this;
-    const lines = this._controllers.flatMap(({ id, name }) => [
-      { id, name },
-      ...(this._power[id]?.receivers ?? []).map(({ key, name: ports, props }) => ({ id, name, key, ports, props })),
-    ]);
+    const lines = [
+      ...this._controllers.flatMap(({ id, name }) => [
+        { id, name },
+        ...(this._power[id]?.receivers ?? []).map(({ key, name: ports, props }) => ({ id, name, key, ports, props })),
+      ]),
+      ...this._boards.map(({ id: board, name, player }) => ({ id: player, name, board, props: ["WLED"] })),
+    ];
     const things = this._things();
     const key = JSON.stringify([lines, things]);
     if (refs.outletFields.dataset.key !== key) {
       refs.outletFields.dataset.key = key;
       refs.outletFields.replaceChildren(
-        ...lines.map(({ id, name, key: receiver, ports, props = [] }) => {
+        ...lines.map(({ id, name, key: receiver, board, ports, props = [] }) => {
           const label = receiver === undefined ? name : `Receiver ${ports}`;
           const select = el("select", {
             "aria-label": `Outlet of ${receiver === undefined ? name : `receiver ${ports} of ${name}`}`,
-            onchange: () => this._chooseOutlet(id, receiver, select),
+            onchange: () => this._chooseOutlet(id, board ? { board } : receiver === undefined ? {} : { receiver }, select),
           });
           const more = props.length > 3 ? ` and ${props.length - 2} more` : "";
           const what = props.slice(0, more ? 2 : 3).join(", ") + more;
@@ -2505,14 +2612,15 @@ class FppCard extends HTMLElement {
       );
     }
     const selects = refs.outletFields.querySelectorAll("select");
-    lines.forEach(({ id, key: receiver }, index) => {
-      const { outlet, receivers = [] } = this._power[id] ?? {};
-      const chosen = (receiver === undefined ? outlet : receivers.find((one) => one.key === receiver)?.outlet) ?? "";
+    lines.forEach(({ id, key: receiver, board }, index) => {
+      const { outlet, receivers = [], boards = [] } = this._power[id] ?? {};
+      const part = board ? boards.find(({ device }) => device === board) : receivers.find((one) => one.key === receiver);
+      const chosen = (board || receiver !== undefined ? part?.outlet : outlet) ?? "";
       setOptions(selects[index], this._outletChoices(chosen), chosen);
     });
   }
 
-  async _chooseOutlet(id, receiver, select) {
+  async _chooseOutlet(id, part, select) {
     const { outletError } = this._refs;
     select.disabled = true;
     setHidden(outletError, true);
@@ -2521,7 +2629,7 @@ class FppCard extends HTMLElement {
         type: `${PLATFORM}/power/choose`,
         device_id: id,
         outlet: select.value || null,
-        ...(receiver === undefined ? {} : { receiver }),
+        ...part,
       });
     } catch (error) {
       setText(outletError, `Could not save this: ${error.message}`);
@@ -3915,12 +4023,22 @@ class FppCard extends HTMLElement {
       this._updateRow(row, controller);
       return row.item;
     });
+    for (const board of this._boards) {
+      let row = this._boardRows.get(board.id);
+      if (!row) this._boardRows.set(board.id, (row = this._buildBoard()));
+      this._updateBoard(row, board);
+      items.push(row.item);
+    }
+    this._updateWled();
     // Moving an element closes menus and drops the focus, so only when needed.
     if (items.some((item, index) => refs.controllers.children[index] !== item) ||
         refs.controllers.children.length !== items.length) {
       refs.controllers.replaceChildren(...items);
     }
-    const levels = this._controllers.map((controller) => this._problems(controller).level);
+    const levels = [
+      ...this._controllers.map((controller) => this._problems(controller).level),
+      ...this._boards.map((board) => this._boardProblems(board).level),
+    ];
     const off = levels.filter((level) => level === "none").length;
     const bad = levels.filter(Boolean).length - off;
     const all = levels.length;
@@ -3936,6 +4054,199 @@ class FppCard extends HTMLElement {
           : all > 1 ? `All ${all} fine` : "Fine",
       levels.includes("bad"),
     );
+  }
+
+  // WLED boards, which FPP sends the colors of their lights
+
+  _isGone(board) {
+    return board.all.every((id) => (this._hass.states[id]?.state ?? "unavailable") === "unavailable");
+  }
+
+  _boardProblems(board) {
+    const running = this._isRunning(this._main);
+    if (this._isGone(board)) {
+      const away = this._awayBy(board.power, "The board needs");
+      if (!away) return { level: "bad", problems: ["Not reachable"] };
+      const alone = away.word === "Off" && running;
+      return alone
+        ? { level: "bad", problems: [`No power: ${away.text.slice(0, -1)}`] }
+        : { level: "none", problems: [], word: away.word };
+    }
+    const problems = [];
+    const override = this._state(board, "select.live_override");
+    const ignores = !missing(override) && override.state !== "0";
+    if (ignores) problems.push("Live override is on, so it ignores the show");
+    const signal = this._state(board, "sensor.wifi_rssi");
+    if (wledBars(signal) === 1) problems.push(`Wi-Fi is weak (${this._hass.formatEntityState(signal)})`);
+    return { level: ignores && running ? "bad" : problems.length ? "warn" : "", problems, ignores };
+  }
+
+  /** The light of a board itself, for while there is no show. */
+  _boardLights(board) {
+    const main = board.ids["light.main"];
+    const lights = main && !missing(this._hass.states[main]) ? [main] : board.segments;
+    return lights.filter((id) => !missing(this._hass.states[id]));
+  }
+
+  _buildBoard() {
+    const row = {};
+    const part = (name, node) => (row[name] = node);
+    const fact = (name, label) => part(name, el("div", {}, el("dt", {}, label), el("dd")));
+    row.item = el(
+      "li",
+      {},
+      el(
+        "details",
+        {},
+        el(
+          "summary",
+          {},
+          part("lamp", el("span", { className: "lamp" })),
+          el(
+            "span",
+            { className: "what" },
+            part("name", el("b")),
+            part("status", el("span")),
+            part(
+              "page",
+              el("a", { target: "_blank", rel: "noreferrer", onclick: (event) => event.stopPropagation() }, "Open WLED"),
+            ),
+          ),
+          el("span", { className: "health muted" }, part("health", el("span")), part("wifiIcon", el("ha-icon"))),
+        ),
+        el(
+          "div",
+          { className: "more" },
+          part("problemList", el("ul", { className: "problems" })),
+          part(
+            "release",
+            el(
+              "button",
+              {
+                type: "button",
+                hidden: true,
+                onclick: () => this._call("select", "select_option", row.board.ids["select.live_override"], { option: "0" }),
+              },
+              "Turn off Live override",
+            ),
+          ),
+          el(
+            "dl",
+            { className: "facts wide-facts" },
+            fact("wifi", "Wi-Fi"),
+            fact("leds", "LEDs"),
+            fact("current", "Current (estimate)"),
+            fact("version", "Version"),
+          ),
+          part(
+            "own",
+            el(
+              "div",
+              { className: "own" },
+              el("span", {}, "Its own light", el("small", {}, "For while there is no show. The show also plays when this is off.")),
+              part("light", toggle("Its own light", () => {
+                const on = row.light.getAttribute("aria-checked") === "true";
+                for (const id of this._boardLights(row.board)) this._call("light", on ? "turn_off" : "turn_on", id);
+              })),
+            ),
+          ),
+          part(
+            "remove",
+            el("button", { type: "button", onclick: () => this._changeWled(row.board.id, false) }, "Take it out of the show"),
+          ),
+        ),
+      ),
+    );
+    return row;
+  }
+
+  _updateBoard(row, board) {
+    row.board = board;
+    const gone = this._isGone(board);
+    const { level, problems, word, ignores } = this._boardProblems(board);
+    row.lamp.className = `lamp ${level}`;
+    setText(row.name, board.name);
+    const status = gone
+      ? (word ?? (this._awayBy(board.power)?.word ?? "Not reachable"))
+      : ignores ? "Ignores the show" : "Ready";
+    setText(row.status, status);
+    setHidden(row.page, !/^https?:/.test(board.url ?? ""));
+    if (!row.page.hidden) row.page.href = board.url;
+
+    const signal = this._state(board, "sensor.wifi_rssi");
+    const bars = wledBars(signal);
+    setHidden(row.wifi, !bars);
+    setHidden(row.wifiIcon, !bars);
+    if (bars) {
+      const text = this._hass.formatEntityState(signal);
+      setText(row.wifi.lastChild, text);
+      row.wifiIcon.title = `Wi-Fi: ${text}`;
+      row.wifiIcon.setAttribute("icon", `mdi:wifi-strength-${bars}`);
+    }
+    const leds = this._state(board, "sensor.info_leds_count");
+    const current = this._state(board, "sensor.estimated_current");
+    for (const [name, state] of Object.entries({ leds, current })) {
+      setHidden(row[name], missing(state));
+      if (!missing(state)) setText(row[name].lastChild, this._hass.formatEntityState(state));
+    }
+    setText(row.health, missing(leds) ? "" : this._hass.formatEntityState(leds));
+    setHidden(row.version, !board.version);
+    setText(row.version.lastChild, board.version ?? "");
+
+    const key = JSON.stringify(problems);
+    if (key !== row.problems) {
+      row.problems = key;
+      row.problemList.replaceChildren(...problems.map((text) => el("li", {}, el("span", {}, text))));
+    }
+    setHidden(row.release, !ignores);
+    const lights = this._boardLights(board);
+    setHidden(row.own, !lights.length);
+    row.light.setAttribute("aria-checked", String(lights.some((id) => this._hass.states[id].state === "on")));
+    row.light.setAttribute("aria-label", `Own light of ${board.name}`);
+    setHidden(row.remove, this._hass.user?.is_admin === false);
+  }
+
+  /** Offer the boards that are not part of the show yet. */
+  _updateWled() {
+    const { _refs: refs } = this;
+    const added = new Set(this._boards.map(({ id }) => id));
+    const others = [...(this._wled?.values() ?? [])]
+      .filter(({ id }) => !added.has(id))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    setHidden(refs.wledBox, !others.length || !this._power || this._hass.user?.is_admin === false);
+    const key = JSON.stringify(others.map(({ id, name }) => [id, name]));
+    if (key === refs.wledFound.dataset.key) return;
+    refs.wledFound.dataset.key = key;
+    refs.wledFound.replaceChildren(
+      ...others.map(({ id, name }) =>
+        el(
+          "div",
+          { className: "field outlet" },
+          el("span", {}, name),
+          el("button", { type: "button", "aria-label": `Add ${name}`, onclick: () => this._changeWled(id, true) }, "Add"),
+        ),
+      ),
+    );
+  }
+
+  _toggleWled() {
+    const { wledForm, wledButton, wledError } = this._refs;
+    const open = wledForm.hidden;
+    setHidden(wledForm, !open);
+    setHidden(wledError, true);
+    wledButton.setAttribute("aria-expanded", String(open));
+  }
+
+  async _changeWled(board, wanted) {
+    const { wledError } = this._refs;
+    const player = this._boards.find(({ id }) => id === board)?.player ?? (this._main ?? this._controllers[0]).id;
+    setHidden(wledError, true);
+    try {
+      await this._hass.callWS({ type: `${PLATFORM}/wled`, device_id: player, board, part_of_show: wanted });
+    } catch (error) {
+      setText(wledError, error.code === "unknown_command" ? "Restart Home Assistant to use this." : `Could not save this: ${error.message}`);
+      setHidden(wledError, false);
+    }
   }
 
   /** One controller: a line that opens to its details and ports. */

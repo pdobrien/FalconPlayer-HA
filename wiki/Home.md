@@ -16,6 +16,7 @@ FalconPlayer-HA runs your [Falcon Player](https://github.com/FalconChristmas/fpp
 - [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show): only the next one, with everything that belongs to it
 - [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness): one slider for all controllers, and lights that dim when it gets dark
 - [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts): hear about rain, snow and wind a day ahead
+- [WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED): whether the boards that FPP sends the show to are there
 - [Show history](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history): every show of the season, with its songs and problems
 - [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs): what happened during the show
 - [Remote Falcon and other plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins): requests, listeners and remote access

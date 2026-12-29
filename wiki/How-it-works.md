@@ -111,6 +111,7 @@ All of it is in [custom_components/fpp](https://github.com/pdobrien/FalconPlayer
 | `api.py` | Every request to FPP |
 | `coordinator.py`, `push.py`, `names.py` | Asking regularly, MQTT, and *.local* names |
 | `check.py`, `watch.py`, `power.py`, `shutdown.py`, `waiting.py`, `alerts.py` | The check before a show, problems during it, the outlets of the controllers, and messages |
+| `wled.py` | WLED boards in the show, from the entities of Home Assistant's own integration |
 | `times.py`, `skip.py`, `moves.py`, `schedule.py` | Changing the times of a show and skipping one, and what has to change for that |
 | `levels.py`, `daylight.py` | Brightness and volume |
 | `outlook.py` | Weather alerts |

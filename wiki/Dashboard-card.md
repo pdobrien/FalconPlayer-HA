@@ -100,9 +100,7 @@ All others, such as the lights of your house.
 
 #### WLED
 
-Home Assistant has its own [WLED integration](https://www.home-assistant.io/integrations/wled/), so this one does not add WLED controllers. Set that up first. It usually finds them by itself. Then add their lights in the settings of this card, as switches, to turn them on and off next to your show. With several segments, the master light is the one for all of them.
-
-If FPP sends your show to a WLED controller, keep its **Live override** in Home Assistant off. When it is on, WLED plays its own effects and ignores what FPP sends.
+WLED boards that are part of the show belong in the Controllers block. See [WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED). Others are lights like any other: add them here as switches.
 
 ### Automations
 

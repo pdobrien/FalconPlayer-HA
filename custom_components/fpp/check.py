@@ -44,6 +44,7 @@ from .power import (
 )
 from .relay import is_there, out_of_reach, stalled
 from .wiring import DATA_WIRING
+from .wled import async_board_notes, async_board_problems
 
 if TYPE_CHECKING:
     from .times import Lasting
@@ -221,6 +222,7 @@ def controller_problems(
         problems += stalled(entry, status)
         problems += async_receiver_problems(hass, entry)
         problems += async_thing_problems(hass, entry)
+        problems += async_board_problems(hass, entry)
         if status.testing:
             problems.append(f"A light test is still running on {name}")
         tripped = [
@@ -244,6 +246,7 @@ def controller_problems(
         notes += [f"{name}, {problem}" for problem in pixels.async_problems(entry)]
         if info.restart_needed or info.reboot_needed:
             notes.append(f"{name} wants a restart to apply changed settings")
+        notes += async_board_notes(hass, entry)
     return problems, notes, there
 
 

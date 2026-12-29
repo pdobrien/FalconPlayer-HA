@@ -70,7 +70,7 @@ async def move(
     for until, future in PAUSES:
         if until <= to and not future.done():
             future.set_result(None)
-    for _ in range(12):  # the clock of the event loop stands still
+    for _ in range(40):  # the clock of the event loop stands still
         await hass.async_add_executor_job(time.sleep, 0.01)
         await hass.async_block_till_done()
 

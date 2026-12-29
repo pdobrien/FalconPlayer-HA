@@ -41,6 +41,7 @@ from .const import (
 )
 from .coordinator import FppConfigEntry
 from .wiring import DATA_WIRING
+from .wled import async_boards
 
 POWER_DOMAINS = ("switch", "light", "input_boolean")
 # In place of an outlet, for what never goes off
@@ -186,11 +187,15 @@ class PowerUps:
 
     @callback
     def _follow(self) -> None:
-        """Follow the outlets that power a controller now."""
+        """Follow the outlets that power a controller or a WLED board now."""
         outlets = {
             outlet
             for entry in self._hass.config_entries.async_entries(DOMAIN)
-            if (outlet := outlet_of(entry)) not in (None, ALWAYS)
+            for outlet in (
+                outlet_of(entry),
+                *(board.outlet for board in async_boards(self._hass, entry)),
+            )
+            if outlet not in (None, ALWAYS)
         }
         if outlets == self._outlets:
             return
