@@ -9,12 +9,34 @@ on: they only listen. So their outlet is all there is to go by.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 
-from homeassistant.const import STATE_OFF
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+)
+from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.util.hass_dict import HassKey
 
-from .const import CONF_ALWAYS_POWERED, CONF_POWER_SWITCH, CONF_RECEIVER_POWER
+from .const import (
+    CONF_ALWAYS_POWERED,
+    CONF_POWER_SWITCH,
+    CONF_RECEIVER_POWER,
+    DOMAIN,
+)
 from .coordinator import FppConfigEntry
 from .wiring import DATA_WIRING
 
@@ -95,3 +117,83 @@ def async_receiver_problems(hass: HomeAssistant, entry: FppConfigEntry) -> list[
         f"{outlet} is off"
         for outlet, names in off.items()
     ]
+
+
+class PowerUps:
+    """When the outlets of the controllers went on.
+
+    Their state alone does not tell. After a restart of Home Assistant, or when
+    the connection to an outlet was gone, it looks as if it had just gone on.
+    """
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Initialize."""
+        self._hass = hass
+        self._outlets: set[str] = set()
+        # The last thing known for sure, so not that an outlet is unavailable
+        self._is_on: dict[str, bool] = {}
+        self._since: dict[str, datetime] = {}
+        self._listeners: list[Callable[[], None]] = []
+        self._stop: CALLBACK_TYPE | None = None
+        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._changed)
+        self._follow()
+
+    @callback
+    def async_listen(self, update: Callable[[], None]) -> CALLBACK_TYPE:
+        """Tell a dashboard card about changes."""
+        self._listeners.append(update)
+        return lambda: self._listeners.remove(update)
+
+    @callback
+    def since(self, outlet: str | None) -> datetime | None:
+        """Return when an outlet went on, if that was seen."""
+        return self._since.get(outlet) if outlet else None
+
+    @callback
+    def _changed(self, _: ConfigEntryChange, entry: ConfigEntry) -> None:
+        if entry.domain == DOMAIN:
+            self._follow()
+
+    @callback
+    def _follow(self) -> None:
+        """Follow the outlets that power a controller now."""
+        outlets = {
+            outlet
+            for entry in self._hass.config_entries.async_entries(DOMAIN)
+            if (outlet := outlet_of(entry)) not in (None, ALWAYS)
+        }
+        if outlets == self._outlets:
+            return
+        for outlet in self._outlets - outlets:
+            self._is_on.pop(outlet, None)
+            self._since.pop(outlet, None)
+        for outlet in outlets - self._outlets:
+            if state := self._hass.states.get(outlet):
+                self._async_see(outlet, state)
+        self._outlets = outlets
+        if self._stop:
+            self._stop()
+        self._stop = async_track_state_change_event(
+            self._hass, outlets, self._async_switched
+        )
+
+    @callback
+    def _async_switched(self, event: Event[EventStateChangedData]) -> None:
+        if state := event.data["new_state"]:
+            self._async_see(state.entity_id, state)
+
+    @callback
+    def _async_see(self, outlet: str, state: State) -> None:
+        if state.state not in (STATE_ON, STATE_OFF):
+            return
+        was_on = self._is_on.get(outlet)
+        self._is_on[outlet] = is_on = state.state == STATE_ON
+        if is_on and was_on is False:
+            self._since[outlet] = state.last_changed
+        elif is_on or self._since.pop(outlet, None) is None:
+            return
+        for update in list(self._listeners):
+            update()
+
+
+DATA_POWER_UPS: HassKey[PowerUps] = HassKey(f"{DOMAIN}_power_ups")

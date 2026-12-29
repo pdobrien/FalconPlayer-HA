@@ -1,6 +1,7 @@
 """Changing when a show starts and ends, with everything around it."""
 
 import copy
+from datetime import datetime
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -223,6 +224,12 @@ async def test_during_the_show(day: Day) -> None:
     assert day.fpp.show_end == at("22:29")
     await times.async_extend(day.entry, 30, CARD)
     assert day.fpp.show_end == at("22:59")
+    # FPP has the show twice for a moment, and this only once.
+    ends = [
+        [datetime.fromisoformat(show[key]).timestamp() for key in ("usual_end", "end")]
+        for show in times.describe(day.entry)["times"]
+    ]
+    assert ends == [[at("21:59"), at("22:59")], [at("21:59", 1)] * 2]
     await change(day, None, "22:29")
     # Loading the schedule does not end or start it again.
     day.fpp.load_schedule()

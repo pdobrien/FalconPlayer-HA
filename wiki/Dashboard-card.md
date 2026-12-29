@@ -19,7 +19,8 @@ It has the song, the string of lights that shows how far it is, and everything t
 
 ## Show timing
 
-- **Extend by 30 minutes** lets the show that plays, or the one of today, end half an hour later, with everything that follows it. Tap it again for another half hour.
+- When a show starts or ends at another time than usual, for once, that is at the top.
+- **Extend 15 mins** and **Extend 30 mins** let the show that plays, or the one of today, end that much later, with everything that follows it. Each tap adds more.
 - **Skip next show** leaves out the next show, and everything that belongs to it. See [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show).
 - **Next show** tells when that is. Open it for the shows of the next seven days.
 - **Start and end** shows both times. Open it to change them, for one evening or for good. The automations and the entries of FPP's schedule around the show move too, and you see all of them with their new times first. See [Start and end of a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show).
@@ -61,7 +62,7 @@ If smart plugs power your controllers, tell which one powers what: open **Outlet
 
 Then a controller without power is no longer a surprise:
 
-- While its outlet is off, the controller is *Off*, and that is not a problem. For three minutes after the outlet goes on, it is *Starting*.
+- While its outlet is off, the controller is *Off*, and that is not a problem. For three minutes after the outlet goes on, it is *Starting*. After that, a controller that does not answer is *Not reachable*. A restart of Home Assistant does not count as going on.
 - The [preshow check](#preshow-check) tells that a controller has no power, and which outlet is off.
 - During a show, you still hear about a remote whose outlet is off, because its lights stay dark. When the outlet of the player goes off, the show is over, and you hear nothing.
 - When you turn an outlet off while a controller on it still runs, the card asks first. FPP writes to its SD card, and cutting the power can damage that. See [below](#shut-down-first).

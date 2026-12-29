@@ -55,8 +55,8 @@ const BLOCKS = {
   commands: "Run command",
   logs: "Logs",
 };
-// One tap makes a show so much longer, and one step of a time is so much.
-const EXTEND = 30;
+// One tap makes a show so many minutes longer, and one step of a time is so much.
+const EXTEND = [15, 30];
 const STEP = 5;
 const CLOSED = ["volume", "brightness", "check", "alerts", "test", "commands", "logs"]; // until someone opens them
 const OTHER = "other"; // no entity ID
@@ -630,7 +630,12 @@ const STYLE = `
   button.switch[aria-checked="true"]::before { background: var(--primary-color); }
   button.switch[aria-checked="true"]::after { transform: translateX(18px); }
   .timing { display: flex; flex-wrap: wrap; gap: 8px; }
-  .timing > button { flex: 1 1 120px; white-space: nowrap; }
+  .timing > .choices { display: flex; gap: 8px; flex: 2 1 240px; }
+  .timing button { flex: 1 1 116px; white-space: nowrap; }
+  .changed { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px;
+    background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
+  .changed > div { display: flex; gap: 10px; align-items: center; }
+  .changed ha-icon { --mdc-icon-size: 20px; flex: none; color: var(--primary-color); }
   .block-timing p { margin: 0; font-size: 14px; }
   .skipped { display: grid; gap: 8px; }
   .skipped > div { display: flex; gap: 12px; align-items: center; }
@@ -949,13 +954,24 @@ class FppCard extends HTMLElement {
       );
     const queue = fold("queue");
     const next = fold("shows");
+    // The shows that start or end at another time than usual, for once
+    const changed = ref("changed", el("div", { className: "changed", role: "status", hidden: true }));
     // One tap for a longer show, or none at all
     const quick = ref(
       "timing",
       el(
         "div",
         { className: "timing" },
-        ref("longer", el("button", { onclick: () => this._extend() }, `Extend by ${EXTEND} minutes`)),
+        ref(
+          "longer",
+          el(
+            "span",
+            { className: "choices" },
+            ...EXTEND.map((minutes) =>
+              el("button", { "aria-label": `Extend by ${minutes} minutes`, onclick: () => this._extend(minutes) }, `Extend ${minutes} mins`),
+            ),
+          ),
+        ),
         ref(
           "skip",
           el("button", { "aria-expanded": "false", onclick: () => this._toggleSkip(refs.skipBox.hidden) }, "Skip next show"),
@@ -1205,7 +1221,7 @@ class FppCard extends HTMLElement {
       ref("errors", el("ul", { className: "errors", "aria-label": "Problems" })),
     );
     block("play", transport, stopChoices, start, presets);
-    block("timing", quick, skipBox, timingText, next, skipped, timesBox);
+    block("timing", changed, quick, skipBox, timingText, next, skipped, timesBox);
     this._buildCheck(ref, toggle, block, check);
     // One heading for each kind, with how they are doing next to it
     const section = (name, title, ...parts) =>
@@ -1722,6 +1738,7 @@ class FppCard extends HTMLElement {
     else if (known) this._say(refs.showsText, "Next show: ", show, `, ${this._when(from)}`);
     const plan = active ? plans.find(({ start }) => start <= now) : late || plans.find(({ start }) => start > now);
     this._updateTiming({ active, usable, plan, waits, skipped: check?.skipped });
+    this._updateChanged(plans, active);
 
     const calendar = this._state(this._main, "calendar.shows");
     const key = `${calendar?.entity_id} ${start?.state} ${Math.floor(Date.now() / 36e5)}`;
@@ -1777,6 +1794,41 @@ class FppCard extends HTMLElement {
     if (ends) this._summarize("timing", `Until ${this._time(end)}`);
     else this._summarize("timing", waits ? "Starting" : plan ? `${plan.name}, ${this._when(start)}` : "", false, { brief: true });
     this._offer("timing", ends || plan || skipped?.length);
+  }
+
+  /** The shows that start or end at another time than usual, for once. */
+  _updateChanged(plans, active) {
+    const { changed } = this._refs;
+    const lines = plans.flatMap((plan) => {
+      const time = (at) => this._time(new Date(at)).replace(/\s/g, "\u00a0");
+      const [[from, start], [to, end]] = [plan.start, plan.end].map((at, index) => [time(plan.usual[index]), time(at)]);
+      const runs = active && plan.start <= Date.now();
+      const parts = [
+        ...(start === from ? [] : [[runs ? "started" : "starts", start, from]]),
+        ...(end === to ? [] : [["ends", end, to]]),
+      ];
+      const day = this._day(new Date(plan.start));
+      return parts.length ? [[runs ? "This show" : `${day[0].toUpperCase()}${day.slice(1)}’s show`, parts]] : [];
+    });
+    const key = JSON.stringify(lines);
+    if (key === this._changedKey) return;
+    this._changedKey = key;
+    setHidden(changed, !lines.length);
+    changed.replaceChildren(
+      ...lines.map(([what, parts]) =>
+        el(
+          "div",
+          {},
+          el("ha-icon", { icon: "mdi:clock-edit-outline" }),
+          el(
+            "p",
+            {},
+            what,
+            ...parts.flatMap(([verb, now, usual], index) => [`${index ? " and" : ""} ${verb} at `, el("b", {}, now), ` instead of ${usual}`]),
+          ),
+        ),
+      ),
+    );
   }
 
   /** The shows that someone chose to skip. */
@@ -2030,7 +2082,8 @@ class FppCard extends HTMLElement {
     if (this._power[controller.id].shutdown?.stage) {
       return { word: "Shutting down", text: `${name} goes off when it is done.` };
     }
-    const left = START_TIME - (Date.now() - new Date(outlet.last_changed));
+    // Not its last change, which is also a restart of Home Assistant.
+    const left = START_TIME - (Date.now() - new Date(this._power[controller.id].on_since ?? 0));
     if (left <= 0) return undefined;
     clearTimeout(this._startTimer);
     this._startTimer = setTimeout(() => this._update(), left + 500);
@@ -4971,17 +5024,17 @@ class FppCard extends HTMLElement {
   }
 
   /** Make the show longer at once. */
-  async _extend() {
-    const { longer } = this._refs;
-    longer.disabled = true;
+  async _extend(minutes) {
+    const buttons = [...this._refs.longer.children];
+    for (const button of buttons) button.disabled = true;
     this._timesProblem = undefined;
     try {
-      await this._hass.callWS({ type: `${PLATFORM}/extend`, entity_id: this._entity, minutes: EXTEND, automations: this._timed });
+      await this._hass.callWS({ type: `${PLATFORM}/extend`, entity_id: this._entity, minutes, automations: this._timed });
       this._askedCheck = undefined;
     } catch (error) {
       this._timesProblem = error.message;
     } finally {
-      longer.disabled = false;
+      for (const button of buttons) button.disabled = false;
       this._update();
     }
   }
@@ -5071,7 +5124,7 @@ class FppCard extends HTMLElement {
       refs[`${name}At`].value = at ? this._clock(at) : "";
       const by = at ? Math.round((at - usual) / 60) : 0;
       refs[`${name}By`].value = String(by);
-      const text = () => (index === 0 && plan.playing ? "It plays already" : `minutes, usually ${this._time(new Date(usual * 1000))}`);
+      const text = () => (index === 0 && plan.playing ? "Show in progress" : `minutes, usually ${this._time(new Date(usual * 1000))}`);
       setText(refs[`${name}Usual`], plan ? text() : "");
     });
   }

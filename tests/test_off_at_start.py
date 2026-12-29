@@ -102,3 +102,53 @@ async def test_there_soon_after_power(
     fpp.requests.clear()
     await wait(60)
     assert fpp.requests == []
+
+
+async def test_when_outlet_went_on(
+    hass: HomeAssistant, fpp: FakeFpp, hass_ws_client, freezer: FrozenDateTimeFactory
+) -> None:
+    """Only a controller that just got power may need a moment.
+
+    After a restart, the state of its outlet is just as new as after that.
+    """
+    outlet = "switch.outlet"
+    entry = await add(hass, fpp, options={"power_switch": outlet})
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "fpp/power"})
+    assert (await client.receive_json())["success"]
+    on_since = []
+
+    async def told() -> None:
+        event = (await client.receive_json(timeout=5))["event"]
+        on_since.extend(one["on_since"] for one in event.values())
+
+    async def switch(*states: str) -> None:
+        for state in states:
+            freezer.tick(5)
+            hass.states.async_set(outlet, state)
+            await hass.async_block_till_done()
+
+    await told()
+    # Home Assistant gets to know the outlet, and loses it for a moment.
+    await switch("unavailable", "on", "unavailable", "on")
+    await switch("off", "unavailable", "on")
+    went_on = hass.states.get(outlet).last_changed.isoformat()
+    await told()
+    # That it is gone for a moment does not make the controller start again.
+    await switch("unavailable", "on", "off")
+    await told()
+    assert on_since == [None, went_on, None]
+
+    # Another outlet, which has been on for who knows how long
+    hass.states.async_set("switch.other", "on")
+    hass.config_entries.async_update_entry(
+        entry, options={"power_switch": "switch.other"}
+    )
+    await switch("on")
+    hass.states.async_set("switch.other", "off")
+    hass.states.async_set("switch.other", "on")
+    await hass.async_block_till_done()
+    on_since.clear()
+    await told()
+    await told()
+    assert on_since == [None, hass.states.get("switch.other").last_changed.isoformat()]

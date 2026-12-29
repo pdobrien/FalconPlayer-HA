@@ -2,7 +2,7 @@ Bad weather is coming, guests are here early, or people are still outside when t
 
 <img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/times.png" alt="The start and the end of the show, and below them everything that moves" width="390">
 
-In a hurry? **Extend by 30 minutes** at the top does that with one tap. Each tap adds another half hour.
+In a hurry? **Extend 15 mins** and **Extend 30 mins** at the top do that with one tap, and each tap adds more.
 
 ## Choose the times
 
@@ -10,7 +10,7 @@ Enter a time, or use the minutes below it. Both show the same: the minutes count
 
 This is about the show that plays, or else the next one, also when that is tomorrow. While a show plays, only its end can change. It works with your controllers off, too.
 
-- **For one evening:** this is how it is at first. The next show is as usual again, and you do not have to put anything back.
+- **For one evening:** this is how it is at first. The next show is as usual again, and you do not have to put anything back. Until then, the top of the block shows what is different.
 - **For good:** check **Make this change permanent**. See [below](#make-this-change-permanent).
 
 **Back to usual** takes a change for one evening back. What already happened is not undone, so controllers that are on stay on.

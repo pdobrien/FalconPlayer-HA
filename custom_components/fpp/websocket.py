@@ -73,7 +73,13 @@ from .levels import DATA_LEVELS, DATA_VOLUMES
 from .outlook import DATA_OUTLOOKS
 from .pixels import DATA_PIXELS
 from .plugins import name_item, name_request, next_request, wants_tags
-from .power import ALWAYS, POWER_DOMAINS, async_receivers, outlet_of
+from .power import (
+    ALWAYS,
+    DATA_POWER_UPS,
+    POWER_DOMAINS,
+    async_receivers,
+    outlet_of,
+)
 from .shutdown import DATA_SHUTDOWNS, controllers_on
 from .skip import DATA_SKIPS
 from .testing import PATTERNS
@@ -654,6 +660,7 @@ def ws_power(
     And again after changes. This also works while the controllers are off.
     """
     shutdowns = hass.data[DATA_SHUTDOWNS]
+    power_ups = hass.data[DATA_POWER_UPS]
     sent: dict[str, Any] | None = None
 
     @callback
@@ -662,6 +669,8 @@ def ws_power(
         now = {
             device: {
                 "outlet": outlet_of(entry),
+                "on_since": (since := power_ups.since(outlet_of(entry)))
+                and since.isoformat(),
                 "shutdown": (progress := shutdowns.get(outlet_of(entry)))
                 and asdict(progress),
                 "receivers": [
@@ -689,6 +698,7 @@ def ws_power(
         async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, changed),
         hass.data[DATA_WIRING].async_listen(send),
         shutdowns.async_listen(send),
+        power_ups.async_listen(send),
     ]
 
     @callback

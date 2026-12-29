@@ -290,18 +290,16 @@ class Times:
     def describe(self, entry: FppConfigEntry) -> dict[str, Any]:
         """Return when the show that runs and the next one start and end."""
         now = dt_util.utcnow()
-        shows = sorted(
-            (
-                show
-                for show in self._hass.data[DATA_CHECKS].get(entry).shows
-                if show.end > now
-                and not is_skipped(self._hass, entry.entry_id, show.start)
-            ),
-            key=lambda show: show.start,
-        )[:2]
+        # Right after a change, FPP lists the show that runs a second time.
+        shows: dict[tuple[str, datetime], FppShow] = {}
+        for show in self._hass.data[DATA_CHECKS].get(entry).shows:
+            if show.end > now and not is_skipped(
+                self._hass, entry.entry_id, show.start
+            ):
+                shows.setdefault((show.name, show.start), show)
         moves = [m for m in self._skips.known(entry).moves if not m.lasting]
         times = []
-        for show in shows:
+        for show in sorted(shows.values(), key=lambda show: show.start)[:2]:
             move = next((move for move in moves if move.is_for(show)), None)
             usual = self._usual(move, show) if move else show
             times.append(

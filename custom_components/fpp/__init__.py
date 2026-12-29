@@ -47,6 +47,7 @@ from .names import async_get_local_name
 from .outlook import DATA_OUTLOOKS, async_setup_outlooks
 from .pixels import DATA_PIXELS, PixelCounts
 from .plugins import FppPluginCoordinator, RemoteFalconCoordinator, wants_tags
+from .power import DATA_POWER_UPS, PowerUps
 from .push import FppPush
 from .services import async_setup_services
 from .shutdown import DATA_SHUTDOWNS, Shutdowns
@@ -73,6 +74,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     wiring = hass.data[DATA_WIRING] = WiringStore(hass)
     await wiring.async_load()
     hass.data[DATA_SHUTDOWNS] = Shutdowns(hass)
+    hass.data[DATA_POWER_UPS] = PowerUps(hass)
     pixels = hass.data[DATA_PIXELS] = PixelCounts(hass)
     await pixels.async_load()
     levels = hass.data[DATA_LEVELS] = LevelStore(hass, BRIGHTNESS)
