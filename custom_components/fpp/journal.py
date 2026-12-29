@@ -30,6 +30,7 @@ from .check import (
 from .const import ACTIVE_STATES, DOMAIN, LOGGER, STATE_PAUSED, STATE_PLAYING
 from .coordinator import FppConfigEntry
 from .daylight import STEP
+from .history import DATA_HISTORIES, Histories, History
 from .logs import FILES, FPP, REMOTE_FALCON, parse_log
 from .plugins import name_song
 from .relay import is_still_there
@@ -54,6 +55,9 @@ ENDED = timedelta(minutes=1).total_seconds()
 OTHER_SHOW = timedelta(minutes=30).total_seconds()
 # The check and the start of the controllers belong to the show, too.
 BEFORE = timedelta(minutes=30).total_seconds()
+
+STARTED, ENDED_TEXT = "Show started", "Show ended"
+PLAYING, SOLVED = "Playing ", "No longer: "
 
 DATA_JOURNALS: HassKey[Journals] = HassKey(f"{DOMAIN}_journals")
 
@@ -180,6 +184,11 @@ class Journals:
             if self._hass.config_entries.async_get_entry(entry_id):
                 self._known[entry_id] = Journal.from_dict(data)
 
+    @property
+    def known(self) -> dict[str, Journal]:
+        """Return all of them, by the ID of the player."""
+        return self._known
+
     def get(self, entry: FppConfigEntry) -> Journal:
         """Return what is known of a player."""
         return self._known.setdefault(entry.entry_id, Journal())
@@ -217,6 +226,21 @@ class Journals:
     ) -> Happening | None:
         """Add something that Home Assistant noticed itself."""
         at = at or dt_util.utcnow().timestamp()
+        if problem:
+            self._history(entry).happened(text, at)
+            self._histories.async_changed(entry)
+        return self._add(entry, source, problem, text, at, always)
+
+    @callback
+    def _add(
+        self,
+        entry: FppConfigEntry,
+        source: str,
+        problem: bool,
+        text: str,
+        at: float,
+        always: bool = False,
+    ) -> Happening | None:
         new = Happening(at, at, "", source, problem, text)
         changed = self.get(entry).add(new, always)
         if changed:
@@ -230,6 +254,28 @@ class Journals:
         self._save()
         for listener in list(self._listeners.get(entry_id, [])):
             listener(journal, changed)
+
+    # The history of the shows
+
+    @property
+    def _histories(self) -> Histories:
+        return self._hass.data[DATA_HISTORIES]
+
+    def _history(self, entry: FppConfigEntry) -> History:
+        return self._histories.get(entry)
+
+    @callback
+    def async_settle(self, entry: FppConfigEntry) -> None:
+        """End a show without a sign of it for a long time."""
+        journal = self.get(entry)
+        if (
+            journal.running
+            and journal.seen
+            and dt_util.utcnow().timestamp() - journal.seen > OTHER_SHOW
+        ):
+            journal.running = False
+            self._history(entry).end(journal.seen)
+            self._histories.async_changed(entry)
 
     # Following a player
 
@@ -264,7 +310,8 @@ class Journals:
     def _look(self, following: Following) -> None:
         """Compare the player with the last time."""
         entry = following.entry
-        journal = self.get(entry)
+        self.async_settle(entry)
+        journal, history = self.get(entry), self._history(entry)
         now = dt_util.utcnow().timestamp()
         there = is_there(entry)
         if there:
@@ -275,39 +322,44 @@ class Journals:
                 following.idle_since = following.idle_since or now
                 if now - following.idle_since >= ENDED:
                     journal.running = False
-                    self.async_add(
-                        entry, FPP, False, "Show ended", following.idle_since, True
-                    )
-        elif journal.running and now - (journal.seen or 0) > OTHER_SHOW:
-            journal.running = False
+                    self._add(entry, FPP, False, ENDED_TEXT, following.idle_since, True)
+                    history.end(following.idle_since)
+                    self._histories.async_changed(entry)
 
         busy = journal.running or self._hass.data[DATA_CHECKS].is_busy(entry)
         problems = self._problems(entry, there) if busy else {}
         if busy:
             for key, text in problems.items():
                 if key not in following.problems:
-                    self.async_add(entry, _source(text), True, text)
+                    self._add(entry, _source(text), True, text, now)
             for key, text in following.problems.items():
                 if key not in problems and not is_still_there(key, problems):
-                    self.async_add(entry, _source(text), False, f"No longer: {text}")
+                    self._add(entry, _source(text), False, f"{SOLVED}{text}", now)
+            if history.lasts(problems, now, is_still_there):
+                self._histories.async_changed(entry)
         following.problems = problems
 
     @callback
     def _show_goes_on(self, following: Following, journal: Journal, now: float) -> None:
         entry = following.entry
         status = entry.runtime_data.status.data
+        history = self._history(entry)
         first_time = journal.seen is None
-        if not journal.running or now - (journal.seen or now) > OTHER_SHOW:
+        name = (status.playlist or "").removesuffix(".fseq")
+        if not history.running:
+            history.begin(now, name)
+            self._histories.async_changed(entry)
+        if not journal.running:
             journal.running = True
             # The first time, it may have been going on for hours.
             if not first_time:
                 journal.started = now
-                name = (status.playlist or "").removesuffix(".fseq")
-                self.async_add(
+                self._add(
                     entry,
                     FPP,
                     False,
-                    f"Show started: {name}" if name else "Show started",
+                    f"{STARTED}: {name}" if name else STARTED,
+                    now,
                     always=True,
                 )
         journal.seen, following.idle_since = now, None
@@ -316,11 +368,13 @@ class Journals:
         if status.state != STATE_PLAYING or not file or file == "Global Pause":
             return
         song_name = name_song(entry, status.sequence, status.song)
-        text = f"Playing {song_name.title}"
+        if history.play(file, song_name.title, song_name.artist):
+            self._histories.async_changed(entry)
+        text = f"{PLAYING}{song_name.title}"
         if song_name.artist:
             text += f" by {song_name.artist}"
         if following.song is None or following.song[0] != file:
-            if song := self.async_add(entry, FPP, False, text, always=True):
+            if song := self._add(entry, FPP, False, text, now, True):
                 following.song = (file, song)
         elif following.song[1].text != text:
             # Its title was looked up in the meantime.
@@ -338,6 +392,16 @@ class Journals:
         return {without_minutes(text): text for text in problems}
 
     # Reading the logs
+
+    @callback
+    def _remember(self, player: FppConfigEntry, item: Happening) -> None:
+        """Keep a problem from the logs of a controller with its show."""
+        show = self._history(player).running
+        if item.problem and show and item.until >= show.start:
+            self._history(player).happened(
+                f"{item.controller}: {item.text}", item.until
+            )
+            self._histories.async_changed(player)
 
     @callback
     def _async_collect_if_due(self, entry_id: str) -> None:
@@ -415,10 +479,39 @@ class Journals:
                         )
                     ):
                         changed[item.id] = item
+                        self._remember(following.entry, item)
         except FppError as err:
             LOGGER.debug("Could not read the logs of %s: %s", controller.title, err)
         if changed:
             self._changed(following.entry.entry_id, list(changed.values()))
+
+
+def recall(journal: Journal) -> History:
+    """Read the shows from the logs, for a history that begins now."""
+    history = History()
+    last = 0.0
+    for item in sorted(journal.happenings, key=lambda item: item.at):
+        text = item.text
+        if item.source == FPP and not item.controller:
+            if text.startswith(STARTED):
+                # One that lost its power did not tell that it ended.
+                history.end(last)
+                history.begin(item.at, text.removeprefix(STARTED).removeprefix(": "))
+            elif text == ENDED_TEXT:
+                history.end(item.at)
+            elif text.startswith(PLAYING):
+                last = item.at
+                song = text.removeprefix(PLAYING)
+                history.play(song, song, None)
+        if item.problem and history.running:
+            about = f"{item.controller}: {text}" if item.controller else text
+            history.happened(about, item.at, item.until, item.count)
+        # When it was solved is in a line of its own.
+        elif text.startswith(SOLVED):
+            history.solved(text.removeprefix(SOLVED), item.at)
+    if not journal.running:
+        history.end(last)
+    return history
 
 
 def _source(problem: str) -> str:
@@ -427,8 +520,14 @@ def _source(problem: str) -> str:
 
 async def async_setup_journals(hass: HomeAssistant) -> None:
     """Read what happened before."""
+    histories = hass.data[DATA_HISTORIES] = Histories(hass)
     journals = hass.data[DATA_JOURNALS] = Journals(hass)
     await journals.async_load()
+    if not await histories.async_load():
+        # The first time, begin with the shows of the last days.
+        histories.async_begin(
+            {key: recall(journal) for key, journal in journals.known.items()}
+        )
 
     @callback
     def checked(entry: FppConfigEntry, known: Known) -> None:

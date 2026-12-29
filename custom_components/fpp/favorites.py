@@ -14,6 +14,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN
 from .coordinator import FppConfigEntry
+from .history import DATA_HISTORIES
 from .plugins import RemoteFalcon, name_song
 
 SAVE_DELAY = 10
@@ -109,6 +110,9 @@ class FavoritesStore:
             found.add(song.sequence, song.at)
             name = name_song(entry, song.sequence)
             found.names[song.sequence] = [name.title, name.artist]
+            histories = self._hass.data[DATA_HISTORIES]
+            histories.get(entry).request(song.sequence, name.title, name.artist)
+            histories.async_changed(entry)
         self._save()
         for update in self._listeners.get(entry.entry_id, []):
             update()

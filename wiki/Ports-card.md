@@ -4,7 +4,9 @@ A second card, **Falcon Player ports**, shows what is plugged in where: every co
 
 - **Test** any prop, port, receiver or whole controller with the light bulb next to it. A bar at the bottom has the pattern and brightness, which you can change during the test, and arrows that go to the next prop or port. One test runs at a time. During a show, the card asks again first.
 - **Turn off** a port or prop with the power button, for example when a prop is damaged. It stays dark during the show, while everything else on the port plays on, until you turn it on again. A test still lights it. During a show, the card asks you to press again.
-- **Current** is shown for each port, receiver and controller, on boards that measure it. During a test it is read every 2 seconds. When a fuse trips, the power button of that port resets it.
+- **Current** is shown for each port, receiver and controller, on boards that measure it. During a test it is read every 2 seconds. Tap a current to see it over time, for as long as Home Assistant keeps its history. When a fuse trips, the power button of that port resets it.
+- **Draws less than usual** appears below a port when part of a prop is probably dark. See [below](#a-port-that-draws-less-than-usual).
+- **No power** appears next to a receiver when its outlet is off, if you [chose the outlet](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power) of that receiver on the other card. FPP itself cannot tell, because receivers only listen.
 - **Check pixels** counts the pixels that respond, on boards that measure current, and tells in which prop a port breaks. See [Check pixels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-pixels).
 - **Find a prop or port** shows only what fits, for example `arch` or `port 45`.
 - Ports on receivers, also called remotes, are grouped by receiver. When several smart receivers share a cable, each has its own letter, as in FPP: port 45B is the first port of receiver B on the cable of ports 45 to 48.
@@ -14,6 +16,16 @@ A second card, **Falcon Player ports**, shows what is plugged in where: every co
 The names and pixels come from the string setup in FPP, which xLights fills in when you upload the outputs. LED panels, DMX and other outputs are not shown.
 
 The card uses all the width it gets, with one column on a phone and more on a wide screen. When there is room for more columns than you have controllers, the longest ones get several. In a dashboard with sections, edit the section and make it wider.
+
+## A port that draws less than usual
+
+When a string breaks in the middle, the rest of it stays dark, but the show goes on, and on a large display you may not see it for days. On boards that measure current, the integration notices that the port draws less than it used to. It then shows how much less on this card, writes it in the [logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs) and the [history](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history), and mentions it in the [check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show). It does not send a message by itself.
+
+- Look at the props on that port, or use [Check pixels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-pixels) to find out where it breaks.
+- The hint goes away by itself after a repair, once several songs draw as much as before.
+- If you changed something on purpose, for example the brightness of the port or your sequences, choose **This is fine**. The port is then learned again. After changing the props on a port in FPP, that happens by itself.
+
+It needs time to learn: each song has to play twice, and then nine more songs, so nothing happens on the first evening or so. It also needs at least four ports that draw something, to tell a broken string from lights that are all dimmed. It only finds a loss of about a third of a port or more. [How it knows](#how-it-works)
 
 ## Turning things off
 
@@ -29,6 +41,8 @@ The card uses all the width it gets, with one column on a phone and more on a wi
 **Turning off** does not change that setup. FPP can hold a range of channels at a fixed value with its pixel overlays, and the integration tells it to hold the channels of the prop at 0. That goes over the sequence and models, but a light test goes over it again, so you can still test the prop. See [What happens to a frame](https://github.com/pdobrien/FalconPlayer-HA/wiki/How-it-works#what-happens-to-a-frame). The first channels are remembered with the name of the prop, so when you upload a new setup from xLights, the prop stays off at its new place, as long as it has the same name on the same port.
 
 **Props that share channels** go dark together, because they get the same data.
+
+**Draws less than usual.** How much a port draws depends on the song, so the average of each song is learned for each port. When a song ends, each port is compared with that average. If all ports draw less, the lights are dimmed, so only the difference with the other ports counts. A single song still says little, because lights blink and the current is only read every 10 seconds. So the middle value of the last nine songs decides: below 70% of the usual, the hint appears, and above 85% it goes away. This was tried on the measurements of three evenings with twelve ports: there was no false alarm, and half a port going dark was found within 10 to 70 minutes. Songs that were cut short, ports where something is turned off, and light tests do not count, and neither does anything when the [update interval](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#power-updates-mqtt-and-lights) is longer than 20 seconds.
 
 **Fuses.** On boards with electronic fuses, FPP switches the power of a port with `Set Port Status`. A tripped fuse is reset in the same way.
 

@@ -26,6 +26,7 @@ from custom_components.fpp.const import EVENT_SHOW_PROBLEM
 from custom_components.fpp.diagnostics import async_get_config_entry_diagnostics
 from custom_components.fpp.entity import device_id
 from custom_components.fpp.favorites import DATA_FAVORITES, FavoritesStore
+from custom_components.fpp.history import DATA_HISTORIES
 
 from .conftest import add
 from .fake_fpp import FakeFpp, song
@@ -727,6 +728,10 @@ async def test_most_requested(
     await insert("Snow", 60)
     assert state(hass, top) == "Let It Snow"
     assert counts("today") == counts("season") == [("Let It Snow", 2), ("Deck", 1)]
+
+    # That goes into the history, too.
+    [show] = hass.data[DATA_HISTORIES].get(entry).shows
+    assert show.requests == {"Deck": 1, "Snow": 2}
 
     # The next day, also after a restart
     freezer.tick(86400)

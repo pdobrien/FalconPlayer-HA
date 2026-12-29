@@ -296,6 +296,8 @@ class ShowChecks:
         self._started = False
         # What else there is to know about the next show
         self.also: list[Callable[[FppConfigEntry], dict[str, Any]]] = []
+        # What else is worth knowing about a controller before a show
+        self.notes_about: list[Callable[[FppConfigEntry], list[str]]] = []
         # Who wants to know each result that is worth a message
         self.on_result: list[Callable[[FppConfigEntry, Known], None]] = []
 
@@ -726,6 +728,9 @@ class ShowChecks:
         entries = self.controllers(player)
         await asyncio.gather(*(self._async_refresh(entry) for entry in entries))
         problems, notes, there = controller_problems(self._hass, entries)
+        notes += [
+            text for tell in self.notes_about for entry in there for text in tell(entry)
+        ]
         if player not in there:
             return problems, notes, False
 

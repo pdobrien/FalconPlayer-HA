@@ -16,12 +16,13 @@ FalconPlayer-HA runs your [Falcon Player](https://github.com/FalconChristmas/fpp
 - [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show): only the next one, with everything that belongs to it
 - [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness): one slider for all controllers, and lights that dim when it gets dark
 - [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts): hear about rain, snow and wind a day ahead
+- [Show history](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history): every show of the season, with its songs and problems
 - [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs): what happened during the show
 - [Remote Falcon and other plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins): requests, listeners and remote access
 
 ## Setting up and finding faults
 
-- [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card): what is plugged in where, and test or turn off any prop
+- [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card): what is plugged in where, test or turn off any prop, and hear when one draws less than usual
 - [Check pixels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-pixels): find where a string breaks
 - [Testing lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Testing-lights): by port, by model, or everything
 - [Troubleshooting](https://github.com/pdobrien/FalconPlayer-HA/wiki/Troubleshooting): when something does not work as you expect

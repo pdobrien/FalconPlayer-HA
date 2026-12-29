@@ -1,6 +1,6 @@
 ![Everything that happened during a show, and only the problems](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/logs.png)
 
-The **Logs** block of the card shows the current or last show, from half an hour before it started. **Show earlier** adds the rest of the last three days.
+The **Logs** block of the card shows the current or last show, from half an hour before it started. **Show earlier** adds the rest of the last three days. For what happened before, see [Show history](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history).
 
 ## What is in there
 

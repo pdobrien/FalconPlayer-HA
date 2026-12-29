@@ -41,6 +41,7 @@ from .coordinator import (
 from .daylight import DATA_DAYLIGHT, DaylightStore
 from .entity import base_id, is_port_used, is_remote
 from .favorites import DATA_FAVORITES, FavoritesStore
+from .history import DATA_HISTORIES
 from .journal import DATA_JOURNALS, async_setup_journals
 from .levels import BRIGHTNESS, DATA_LEVELS, DATA_VOLUMES, VOLUME, LevelStore
 from .names import async_get_local_name
@@ -56,6 +57,7 @@ from .shutdown import DATA_SHUTDOWNS, Shutdowns
 from .skip import DATA_SKIPS, async_setup_skips
 from .songs import FppFiles, FppSongs
 from .testing import FppTester
+from .usual import DATA_USUAL, UsualCurrents
 from .waiting import async_wait_for
 from .watch import async_watch_show
 from .websocket import async_setup_websocket
@@ -76,6 +78,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await favorites.async_load()
     wiring = hass.data[DATA_WIRING] = WiringStore(hass)
     await wiring.async_load()
+    usual = hass.data[DATA_USUAL] = UsualCurrents(hass)
+    await usual.async_load()
+    hass.data[DATA_CHECKS].notes_about.append(usual.async_notes)
     hass.data[DATA_SHUTDOWNS] = Shutdowns(hass)
     hass.data[DATA_POWER_UPS] = PowerUps(hass)
     hass.data[DATA_RELAY] = Relay(hass)
@@ -161,6 +166,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     count_requests()
     entry.async_on_unload(plugins.async_add_listener(count_requests))
     entry.async_on_unload(hass.data[DATA_WIRING].async_follow(entry))
+    entry.async_on_unload(hass.data[DATA_USUAL].async_follow(entry))
     entry.async_on_unload(hass.data[DATA_LEVELS].async_follow(entry))
     entry.async_on_unload(hass.data[DATA_VOLUMES].async_follow(entry))
     if not is_remote(entry):
@@ -246,8 +252,12 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         favorites.async_forget(entry)
     if journals := hass.data.get(DATA_JOURNALS):
         journals.async_forget(entry)
+    if histories := hass.data.get(DATA_HISTORIES):
+        histories.async_forget(entry)
     if wiring := hass.data.get(DATA_WIRING):
         wiring.async_forget(entry)
+    if usual := hass.data.get(DATA_USUAL):
+        usual.async_forget(entry)
     if pixels := hass.data.get(DATA_PIXELS):
         pixels.async_forget(entry)
     for key in (DATA_LEVELS, DATA_VOLUMES):

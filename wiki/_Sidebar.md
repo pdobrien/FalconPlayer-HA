@@ -12,6 +12,7 @@
 - [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show)
 - [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness)
 - [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts)
+- [Show history](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history)
 - [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs)
 - [Remote Falcon and other plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins)
 

@@ -53,13 +53,15 @@ const BLOCKS = {
   plugins: "Plugins",
   test: "Display testing",
   commands: "Run command",
+  history: "Show history",
   logs: "Logs",
 };
 // One tap makes a show so many minutes longer, and one step of a time is so much.
 const EXTEND = [15, 30];
 const STEP = 5;
-const CLOSED = ["volume", "brightness", "check", "alerts", "test", "commands", "logs"]; // until someone opens them
+const CLOSED = ["volume", "brightness", "check", "alerts", "test", "commands", "history", "logs"]; // until someone opens them
 const OTHER = "other"; // no entity ID
+const NIGHTS = 7; // in the history, before someone asks for more
 const LOG_SOURCES = {
   fpp: "FPP",
   remote_falcon: "Remote Falcon",
@@ -74,6 +76,13 @@ const PARTS = {
 };
 const ICONS = { light: "mdi:lightbulb", switch: "mdi:power-plug", input_boolean: "mdi:toggle-switch" };
 
+/** Open Home Assistant's own dialog of an entity, with its graph. */
+function openEntity(node, entityId) {
+  node.dispatchEvent(
+    new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId } }),
+  );
+}
+
 const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 
 // Blocks that were a part of others before 0.19.0. They join those in a list that
@@ -84,14 +93,16 @@ const NEWER = [
   ["brightness", ["play"], ({ levels }) => levels !== false],
   ["check", ["show"], () => true],
   ["alerts", ["show"], ({ weather }) => Boolean(weather)],
+  ["history", ["logs"], () => true], // new in 0.22.0
 ];
 
 /** The settings, with those of older versions in their new place. */
 function modernize({
-  camera, controllers, services, test, commands, timing, volume, brightness, check, alerts, levels, schedule: _, ...config
+  camera, controllers, services, test, commands, timing, volume, brightness, check, alerts, history, levels,
+  schedule: _, ...config
 }) {
   const old = {
-    controllers, plugins: services, test, commands, timing, brightness, check, alerts,
+    controllers, plugins: services, test, commands, timing, brightness, check, alerts, history,
     volume: levels === false ? false : volume,
   };
   // What these are called since 0.19.0
@@ -103,7 +114,8 @@ function modernize({
     for (const [name, homes, wanted] of NEWER) {
       const home = homes.find((block) => blocks.includes(block));
       if (home && old[name] !== false && !blocks.includes(name) && wanted({ ...config, levels })) {
-        blocks.splice(blocks.indexOf(blocks.includes(last) ? last : home) + 1, 0, name);
+        if (home === "logs") blocks.splice(blocks.indexOf(home), 0, name);
+        else blocks.splice(blocks.indexOf(blocks.includes(last) ? last : home) + 1, 0, name);
       }
       last = name;
     }
@@ -631,6 +643,10 @@ const STYLE = `
   .ports .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ports .where span { color: var(--secondary-text-color); margin-left: 6px; }
   .ports .amps { font-variant-numeric: tabular-nums; }
+  .ports button.amps { min-height: 32px; padding: 0 4px; margin-right: -4px; background: none; font-size: inherit;
+    font-weight: 400; color: inherit; border-radius: 8px; }
+  .ports button.amps:hover { text-decoration: underline; }
+  .ports button.amps:disabled { opacity: 1; }
   .ports .bar { grid-column: 1 / 3; height: 4px; border-radius: 2px; margin-top: -8px;
     background: color-mix(in srgb, var(--primary-text-color) 12%, transparent); overflow: hidden; }
   .ports .bar i { display: block; height: 100%; width: var(--fill, 0%); background: var(--primary-color);
@@ -698,6 +714,18 @@ const STYLE = `
   .log time { color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
   .log .day { display: block; padding: 10px 0 4px; font-size: 13px; color: var(--secondary-text-color); }
   .log .day:first-child { padding-top: 0; }
+  .nights { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .night + .night { border-top: 1px solid var(--divider-color); }
+  .night summary { min-height: 48px; gap: 10px; font-size: 14px; line-height: 1.35; }
+  .night summary b { font-weight: 500; font-size: 15px; }
+  .night summary > div { flex: 1; min-width: 0; padding: 6px 0; }
+  .night summary small { display: block; font-size: 13px; font-weight: 400; color: var(--secondary-text-color); }
+  .night summary .count { flex: none; font-size: 13px; font-weight: 500; }
+  .night summary .count:empty { display: none; }
+  .night summary .count::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px;
+    border-radius: 50%; background: var(--warning-color, #f5a623); }
+  .night summary::after { flex: none; }
+  .night .list { max-height: none; }
   .sky { display: flex; align-items: center; gap: 14px; }
   .sky ha-icon { flex: none; --mdc-icon-size: 34px; color: var(--secondary-text-color); }
   .sky p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--secondary-text-color); white-space: pre-line; }
@@ -843,6 +871,7 @@ class FppCard extends HTMLElement {
     clearTimeout(this._libraryTimer);
     this._followForecast(undefined);
     this._followLogs();
+    this._followHistory();
     this._followDaylight();
     this._followAlerts();
     this._followPower();
@@ -1200,6 +1229,20 @@ class FppCard extends HTMLElement {
       ),
     );
     block(
+      "history",
+      el(
+        "div",
+        { className: "logs" },
+        ref("historyText", el("p", { className: "muted", role: "status" })),
+        ref("nights", el("div", { className: "nights" })),
+        ref("historyMore", el("button", { onclick: () => {
+          this._nights = (this._nights ?? NIGHTS) + 2 * NIGHTS;
+          this._showHistory();
+        } }, "Show earlier")),
+        ref("most", el("details", { className: "night" }, el("summary", {}, "Most played this season"), el("ol", { className: "list" }))),
+      ),
+    );
+    block(
       "logs",
       el(
         "div",
@@ -1400,6 +1443,7 @@ class FppCard extends HTMLElement {
     if (open && name === "commands") this._loadCommands();
     if (open && name === "cameras") this._tick();
     if (name === "logs") this._followLogs();
+    if (name === "history") this._followHistory();
     if (open && name === "brightness") this._showDaylight();
     if (open && ["brightness", "volume"].includes(name)) this._askLinks();
     if (name === "alerts") this._showAlerts();
@@ -1663,6 +1707,7 @@ class FppCard extends HTMLElement {
     this._updateServices();
     this._updateTest();
     this._updateRun();
+    this._updateHistory();
     this._updateLogs();
     this._updateErrors();
     this._offer("show", true);
@@ -2551,13 +2596,7 @@ class FppCard extends HTMLElement {
             onclick: () =>
               picture.fixed
                 ? window.open(id, "_blank", "noreferrer")
-                : this.dispatchEvent(
-                    new CustomEvent("hass-more-info", {
-                      bubbles: true,
-                      composed: true,
-                      detail: { entityId: id },
-                    }),
-                  ),
+                : openEntity(this, id),
           },
           picture.image,
           picture.name,
@@ -4347,6 +4386,8 @@ class FppCard extends HTMLElement {
       const current = missing(sensor) ? "" : this._hass.formatEntityState(sensor);
       setText(port.amps, port.asked ? "Tap again to turn off" : fuse ? "Fuse tripped" : current);
       port.bar.style.setProperty("--fill", `${fuse ? 0 : Math.round((amps(sensor) / most) * 100)}%`);
+      port.sensor = sensor?.entity_id;
+      port.amps.disabled = !sensor;
       setHidden(port.bar, !sensor);
       setHidden(port.power, !power);
       const on = power?.state === "on";
@@ -4367,7 +4408,12 @@ class FppCard extends HTMLElement {
     const port = {};
     port.props = el("span");
     port.where = el("div", { className: "where" }, name, port.props);
-    port.amps = el("div", { className: "amps", role: "status" });
+    port.amps = el("button", {
+      className: "amps",
+      type: "button",
+      title: `Show the current of ${name} over time`,
+      onclick: () => port.sensor && openEntity(this, port.sensor),
+    });
     port.bar = el("div", { className: "bar" }, el("i"));
     port.power = toggle(`Power of ${name}`, () => {
       const on = port.power.getAttribute("aria-checked") === "true";
@@ -5262,6 +5308,179 @@ class FppCard extends HTMLElement {
     this._checkFields();
   }
 
+  // What there is to look back at
+
+  _updateHistory() {
+    // Only players have shows of their own, also while they are off.
+    this._offer("history", this._main?.ids["sensor.show_check"]);
+    this._followHistory();
+    this._showHistory();
+  }
+
+  /** Get the shows, and again when one changes, for as long as the block is open. */
+  _followHistory() {
+    const wanted = this.isConnected && this._opened.history && this._blocks.history.shown ? this._entity : undefined;
+    if (wanted === this._historyOf) return;
+    this._historyOf = wanted;
+    this._stopHistory?.then((stop) => stop()).catch(() => undefined);
+    this._stopHistory = this._history = undefined;
+    this._historyError = "";
+    this._nightsKnown = new Map();
+    if (!wanted) return;
+    const stop = (this._stopHistory = this._hass.connection.subscribeMessage(
+      (history) => {
+        if (stop !== this._stopHistory) return;
+        this._history = history;
+        this._showHistory();
+      },
+      { type: `${PLATFORM}/history`, entity_id: wanted },
+    ));
+    stop.catch((error) => {
+      if (stop !== this._stopHistory) return;
+      this._historyError =
+        error?.code === "unknown_command"
+          ? "Restart Home Assistant to see the history."
+          : `Could not get the history: ${error?.message || "no answer"}`;
+      this._showHistory();
+    });
+  }
+
+  _count(number, one, many = `${one}s`) {
+    return `${number.toLocaleString(this._hass.locale?.language)} ${number === 1 ? one : many}`;
+  }
+
+  _showHistory() {
+    const { _refs: refs, _history: history } = this;
+    if (!this._historyOf) return;
+    const shows = history?.shows ?? [];
+    let text = this._historyError || "Getting the history";
+    if (history) {
+      const { since, shows: number, seconds, songs, requests } = history.season;
+      const day = new Date(since * 1000).toLocaleDateString(this._hass.locale?.language, {
+        timeZone: this._timeZone,
+        month: "long",
+        day: "numeric",
+      });
+      const hours = Math.round(seconds / 3600);
+      const all = [
+        this._count(number, "show"),
+        hours ? this._count(hours, "hour") : "",
+        this._count(songs, "song"),
+        requests ? this._count(requests, "request") : "",
+      ].filter(Boolean);
+      text = number
+        ? `This season, since ${day}: ${all.join(", ")}.`
+        : "Nothing yet. This fills up with each show, and stays after the season.";
+    }
+    setText(refs.historyText, text);
+
+    const nights = shows.slice(0, this._nights ?? NIGHTS);
+    setHidden(refs.nights, !nights.length);
+    setHidden(refs.historyMore, nights.length === shows.length);
+    const several = new Set(shows.map(({ name }) => name)).size > 1;
+    const known = this._nightsKnown;
+    refs.nights.replaceChildren(
+      ...nights.map((show) => {
+        const night = known.get(show.start) ?? this._buildNight(show.start);
+        known.set(show.start, night);
+        const begun = new Date(show.start * 1000);
+        const key = JSON.stringify([show, several, this._day(begun)]);
+        if (key === night.key) return night.node;
+        night.key = key;
+        const day = this._day(begun);
+        const times = show.end
+          ? `${this._time(begun)} to ${this._time(new Date(show.end * 1000))}`
+          : `Since ${this._time(begun)}`;
+        setText(night.day, day[0].toUpperCase() + day.slice(1));
+        setText(
+          night.about,
+          [
+            several && show.name,
+            times,
+            this._count(show.songs, "song"),
+            show.requests && this._count(show.requests, "request"),
+          ].filter(Boolean).join(", "),
+        );
+        setText(night.bad, show.problems ? this._count(show.problems, "problem") : "");
+        if (night.node.open) this._loadNight(night);
+        else night.loaded = false;
+        return night.node;
+      }),
+    );
+    const most = history?.season.most ?? [];
+    setHidden(refs.most, !most.length);
+    this._fillCounts(refs.most.lastChild, most);
+  }
+
+  _buildNight(start) {
+    const night = { start, day: el("b"), about: el("small"), bad: el("span", { className: "count" }) };
+    night.inside = el("div", {});
+    night.node = el(
+      "details",
+      { className: "night", ontoggle: () => night.node.open && !night.loaded && this._loadNight(night) },
+      el("summary", {}, el("div", {}, night.day, night.about), night.bad),
+      night.inside,
+    );
+    return night;
+  }
+
+  /** The songs and the problems of one show. */
+  async _loadNight(night) {
+    night.loaded = true;
+    let show;
+    try {
+      show = await this._hass.callWS({
+        type: `${PLATFORM}/history/show`,
+        entity_id: this._historyOf,
+        start: night.start,
+      });
+    } catch (error) {
+      night.loaded = false;
+      night.inside.replaceChildren(el("p", { className: "muted" }, `Could not get this show: ${error?.message || "no answer"}`));
+      return;
+    }
+    if (!show) return;
+    const songs = el("ol", { className: "list" });
+    this._fillCounts(songs, show.songs);
+    const lines = show.problems.map(({ text, at, until, count }) => {
+      const begun = new Date(at * 1000);
+      const minutes = until ? Math.round((until - at) / 60) : 0;
+      const about = [
+        count > 1 ? `${count} times` : "",
+        until === null ? "still there" : minutes ? `until ${this._time(new Date(until * 1000))}` : "",
+      ].filter(Boolean).join(", ");
+      return el(
+        "li",
+        { className: "problem" },
+        el("span", { className: "lamp warn", title: "Problem" }),
+        el("div", {}, text, ...(about ? [el("small", {}, about[0].toUpperCase() + about.slice(1))] : [])),
+        el("time", { dateTime: begun.toISOString() }, this._time(begun)),
+      );
+    });
+    night.inside.replaceChildren(
+      ...(lines.length ? [el("ul", { className: "list log", "aria-label": "Problems" }, ...lines)] : []),
+      songs,
+    );
+  }
+
+  /** Songs, and how often each one played. */
+  _fillCounts(box, songs) {
+    const key = JSON.stringify(songs);
+    if (box.dataset.songs === key) return;
+    box.dataset.songs = key;
+    box.replaceChildren(
+      ...songs.map(({ title, artist, count, requests }) => {
+        const about = [artist, requests ? this._count(requests, "request") : ""].filter(Boolean).join(", ");
+        return el(
+          "li",
+          {},
+          el("div", {}, title, ...(about ? [el("small", {}, about)] : [])),
+          el("span", { title: `Played ${this._count(count, "time")}` }, `${count}×`),
+        );
+      }),
+    );
+  }
+
   _updateLogs() {
     const { _refs: refs, _main: main } = this;
     // Only players keep them. Those have a show check, also while they are off.
@@ -6000,6 +6219,11 @@ const PORTS_STYLE = `
   .amps { color: var(--secondary-text-color); }
   .amps.some { color: var(--primary-text-color); font-weight: 500; }
   .amps.bad { color: var(--error-color, #e5383b); font-weight: 500; }
+  button.amps { min-height: 32px; padding: 0 4px; margin: 0 -4px; background: none; border-radius: 8px; }
+  button.amps:hover { text-decoration: underline; }
+  button.amps:disabled { opacity: 1; text-decoration: none; }
+  .supply { padding: 4px 0; font-size: 13px; }
+  .supply.bad { color: var(--error-color, #e5383b); }
   .port { break-inside: avoid; padding: 4px 0; }
   .count, .found { display: flex; gap: 4px 12px; align-items: center; justify-content: space-between; }
   .count { padding: 8px 0 4px; }
@@ -6136,12 +6360,15 @@ class FppPortsCard extends HTMLElement {
       this._watched = [...this._devices.values()].flatMap(({ ids, ports }) => [
         ids["media_player.player"],
         ids["binary_sensor.port_fuses"],
+        ids["sensor.total_current"],
         ...ports,
       ]);
     }
     // Names of controllers, and how numbers are written
     if (old && (old.devices !== hass.devices || old.locale !== hass.locale)) this._show();
-    else if (!old || this._watched.some((id) => old.states[id] !== hass.states[id])) this._live();
+    else if (!old || [...this._watched, ...(this._outlets ?? [])].some((id) => old.states[id] !== hass.states[id])) {
+      this._live();
+    }
   }
 
   connectedCallback() {
@@ -6156,7 +6383,8 @@ class FppPortsCard extends HTMLElement {
   disconnectedCallback() {
     this._observer?.disconnect();
     this._stop?.then((stop) => stop()).catch(() => undefined);
-    this._stop = undefined;
+    this._stopPower?.then((stop) => stop()).catch(() => undefined);
+    this._stop = this._stopPower = undefined;
   }
 
   _follow() {
@@ -6166,7 +6394,7 @@ class FppPortsCard extends HTMLElement {
         if (stop !== this._stop) return;
         this._error = undefined;
         // Turning off and testing happen often. That needs no new tree.
-        const key = JSON.stringify(controllers.map((item) => ({ ...item, off: 0, test: 0, testing: 0, count: 0 })));
+        const key = JSON.stringify(controllers.map((item) => ({ ...item, off: 0, test: 0, testing: 0, count: 0, low: 0 })));
         this._controllers = controllers;
         if (key !== this._built) this._show();
         else this._live();
@@ -6182,6 +6410,30 @@ class FppPortsCard extends HTMLElement {
           : `Could not get the ports: ${error?.message || "no answer"}`;
       this._show();
     });
+    this._stopPower = this._hass.connection.subscribeMessage(
+      (power) => {
+        this._power = power;
+        this._outlets = Object.values(power)
+          .flatMap((one) => [one, ...one.receivers])
+          .map(({ outlet }) => outlet)
+          .filter((id) => id && id !== ALWAYS);
+        this._live();
+      },
+      { type: `${PLATFORM}/power` },
+    );
+    // Without it, nobody knows about the outlets.
+    this._stopPower.catch(() => undefined);
+  }
+
+  /** The name of the outlet of a controller or one of its receivers, if it is off. */
+  _outletOff(controller, group) {
+    let powered = this._power?.[controller.device_id];
+    if (group) {
+      const key = `${group.first}${group.receiver.replace(/^A/, "")}`;
+      powered = powered?.receivers.find((receiver) => receiver.key === key);
+    }
+    const outlet = this._hass.states[powered?.outlet];
+    return outlet?.state === "off" ? (outlet.attributes.friendly_name ?? outlet.entity_id) : undefined;
   }
 
   _build() {
@@ -6293,6 +6545,7 @@ class FppPortsCard extends HTMLElement {
     const words = this._search.value.trim().toLowerCase();
     this._lines = []; // What changes while you look at it
     this._counting = [];
+    this._supplied = []; // What says so when it has no power
     this._shown = controllers.map((controller) => this._controller(controller, words)).filter(Boolean);
     this._arrange(true);
     let note = this._error ?? "";
@@ -6361,10 +6614,18 @@ class FppPortsCard extends HTMLElement {
     let note;
     if (!groups) note = "Not seen yet. Its ports appear the next time it is on.";
     else if (!groups.length) note = "No pixel ports are set up in FPP.";
-    else if (!online) note = "Off or not reachable. This is how it was set up the last time.";
+    else if (!online) note = " "; // Why is in _live.
     // A board without receivers needs no level in between.
     const [only] = groups?.length === 1 ? groups : [];
     const plain = only && only.receiver === null && !only.title;
+    const about = note ? el("p", {}, note) : "";
+    if (note === " ") this._supplied.push({ controller, node: about });
+    const supply = (group) => {
+      if (group.receiver === null) return "";
+      const node = el("p", { className: "supply", hidden: true });
+      this._supplied.push({ controller, group, node });
+      return node;
+    };
     return this._branch(
       "controller",
       id,
@@ -6372,7 +6633,7 @@ class FppPortsCard extends HTMLElement {
       [controller.name, controller.board],
       groups?.length ? this._pixels(total) : "",
       groups?.length && { controller, ports: [], inside: groups.flatMap(({ ports }) => ports), name: controller.name },
-      note ? el("p", {}, note) : "",
+      about,
       groups?.length ? this._buildCount(controller) : "",
       el(
         "div",
@@ -6388,10 +6649,12 @@ class FppPortsCard extends HTMLElement {
                 this._pixels(groupPixels(group)),
                 {
                   controller,
+                  group,
                   ports: group.ports.map(({ name }) => name),
                   inside: group.ports,
                   name: `${this._groupName(group)[0]} of ${controller.name}`,
                 },
+                supply(group),
                 el("ul", { className: "ports" }, ...ports),
               ),
         ),
@@ -6407,7 +6670,7 @@ class FppPortsCard extends HTMLElement {
 
   /** Something that opens and closes. While searching, all is open. */
   _branch(kind, key, words, [name, more], pixels, target, ...children) {
-    const amps = el("span", { className: "amps" });
+    const amps = this._buildAmps(kind === "controller" ? name : undefined);
     const buttons = target ? this._buttons({ kind, amps, ...target }) : "";
     const branch = el(
       "details",
@@ -6464,18 +6727,20 @@ class FppPortsCard extends HTMLElement {
       node.append(this._buttons({ controller, ports: [name], inside: [port], line: node, ...what }));
       return node;
     };
-    const amps = el("span", { className: "amps" });
+    const amps = this._buildAmps(`${title} of ${controller.name}`);
     const found = this._buildFound(controller, name);
+    const low = this._buildLow(controller, name);
     return el(
       "li",
       { className: "port" },
       line(
-        { kind: "port", amps, found, name: `${title} of ${controller.name}` },
+        { kind: "port", amps, found, low, name: `${title} of ${controller.name}` },
         el("span", {}, el("span", {}, title), label ? el("small", {}, ` ${label}`) : ""),
         amps,
         pixels(portPixels(port)),
       ),
       found.node,
+      low.node,
       el(
         "ul",
         { className: "props" },
@@ -6488,6 +6753,37 @@ class FppPortsCard extends HTMLElement {
         ),
       ),
     );
+  }
+
+  /** A current, which opens its graph. That of a receiver is not measured. */
+  _buildAmps(name) {
+    if (!name) return el("span", { className: "amps" });
+    const amps = el("button", {
+      className: "amps",
+      type: "button",
+      title: `Show the current of ${name} over time`,
+      onclick: (event) => {
+        event.preventDefault(); // It can be on a title that opens and closes.
+        openEntity(this, amps.dataset.entity);
+      },
+    });
+    return amps;
+  }
+
+  /** A port that draws less than usual. */
+  _buildLow(controller, port) {
+    const text = el("p");
+    const button = el(
+      "button",
+      {
+        type: "button",
+        title: "Take what it draws from now on for the usual",
+        onclick: () => this._send("usual", undefined, { entry_id: controller.entry_id, port }),
+      },
+      "This is fine",
+    );
+    const node = el("div", { className: "found bad", hidden: true }, text, this._config.controls === false ? "" : button);
+    return { node, text, button };
   }
 
   // Counting the pixels that respond
@@ -6589,17 +6885,20 @@ class FppPortsCard extends HTMLElement {
   /** What the board measures on its ports, by their names. */
   _measured(controller) {
     const amps = new Map();
+    const ids = new Map();
     for (const id of this._devices?.get(controller.device_id)?.ports ?? []) {
       const state = this._hass.states[id];
       if (!id.startsWith("sensor.") || missing(state)) continue;
       const parts = state.attributes.unit_of_measurement === "mA" ? 1000 : 1;
       amps.set(state.attributes.port, Number(state.state) / parts);
+      ids.set(state.attributes.port, id);
     }
     const tripped = this._state(controller, "binary_sensor.port_fuses")?.attributes.tripped_ports ?? [];
     // With one smart receiver, FPP names its ports without the letter.
     const names = ({ name }) => [`Port ${name}`, `Port ${name.replace(/A$/, "")}`];
     return {
       amps: (port) => names(port).map((name) => amps.get(name)).find(Number.isFinite),
+      id: (port) => names(port).map((name) => ids.get(name)).find(Boolean),
       tripped: (port) => names(port).some((name) => tripped.includes(name)),
     };
   }
@@ -6613,6 +6912,18 @@ class FppPortsCard extends HTMLElement {
     for (const row of this._counting) {
       const controller = now.get(row.controller.entry_id);
       if (controller) this._updateCount(row, controller);
+    }
+    for (const { controller: { entry_id: id }, group, node } of this._supplied) {
+      const controller = now.get(id);
+      if (!controller) continue;
+      const outlet = this._outletOff(controller, group);
+      if (group) {
+        setText(node, outlet ? `${outlet} is off.` : "");
+        setHidden(node, !outlet);
+        node.classList.toggle("bad", controller.online);
+      } else {
+        setText(node, `${outlet ? `${outlet} is off` : "Off or not reachable"}. This is how it was set up the last time.`);
+      }
     }
     // The minutes go on without news from Home Assistant.
     clearTimeout(this._clock);
@@ -6629,6 +6940,13 @@ class FppPortsCard extends HTMLElement {
       const counting = Boolean(controller.count?.running);
       if (line.found) this._updateFound(line.found, controller.count?.ports?.[line.ports[0]]);
 
+      if (line.low) {
+        const percent = controller.low?.[line.ports[0]];
+        setHidden(line.low.node, !percent);
+        setText(line.low.text, percent ? `Draws ${percent}% less than usual. A part of it may be dark.` : "");
+        line.low.button.disabled = !online;
+      }
+
       const dark = (port, index) => controller.off.some(([name, at]) => name === port && at === index);
       const { kind, inside } = line;
       line.off =
@@ -6642,8 +6960,19 @@ class FppPortsCard extends HTMLElement {
       if (line.amps) {
         const known = inside.map(ports.amps).filter(Number.isFinite);
         const total = sum(known, (value) => value);
-        setText(line.amps, line.tripped ? "Fuse tripped" : known.length && online ? this._ampere(total) : "");
-        line.amps.classList.toggle("bad", line.tripped);
+        // Receivers do not measure anything, but may have an outlet.
+        const dead = Boolean(line.group?.receiver != null && online && this._outletOff(controller, line.group));
+        const text = known.length && online ? this._ampere(total) : "";
+        setText(line.amps, line.tripped ? "Fuse tripped" : dead ? "No power" : text);
+        line.amps.classList.toggle("bad", line.tripped || dead);
+        if (line.amps.localName === "button") {
+          const entity =
+            kind === "controller"
+              ? this._devices?.get(controller.device_id)?.ids["sensor.total_current"]
+              : ports.id(inside[0]);
+          line.amps.dataset.entity = entity ?? "";
+          line.amps.disabled = !entity || !line.amps.textContent;
+        }
         line.amps.classList.toggle("some", total >= 0.005);
       }
 

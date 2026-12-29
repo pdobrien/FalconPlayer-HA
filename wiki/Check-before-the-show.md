@@ -11,7 +11,7 @@ Before each scheduled show, the integration checks:
 - Remote Falcon and PulseMesh work, if you use them.
 - Receivers and [other things](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#other-things-on-an-outlet) that the show needs have power, if you chose their outlets.
 
-FPP's own warnings, weak Wi-Fi, a weak power supply, a needed restart and ports or props that you turned off are mentioned, but do not count as a problem. Shows that follow each other count as one.
+FPP's own warnings, weak Wi-Fi, a weak power supply, a needed restart and ports or props that you turned off, and ports that [draw less than usual](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card#a-port-that-draws-less-than-usual) are mentioned, but do not count as a problem. Shows that follow each other count as one.
 
 ## When
 

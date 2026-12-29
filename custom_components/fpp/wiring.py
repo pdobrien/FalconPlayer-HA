@@ -106,6 +106,10 @@ class WiringStore:
             if (port["name"], index) in chosen
         ]
 
+    def ports_off(self, entry: FppConfigEntry) -> set[str]:
+        """Return the ports where something is off."""
+        return {name for name, *_ in self._known.get(entry.entry_id, {}).get("off", [])}
+
     def off(self, entry: FppConfigEntry) -> list[str]:
         """Return the names of what is off."""
         wiring = self._known.get(entry.entry_id)

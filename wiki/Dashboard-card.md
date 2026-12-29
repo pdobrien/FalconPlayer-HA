@@ -123,7 +123,7 @@ Open a controller for:
 - its problems, with a restart button when FPP needs one, and a button that resets the fuses that tripped
 - its processor, memory and storage use
 - its own brightness and volume, when several controllers have one and they are not the same for all
-- its ports, with the props that are plugged in there. On boards that measure it, you also see the current of each port, with a switch for its power, and on others the number of pixels. Switching a port with a tripped fuse on resets that fuse
+- its ports, with the props that are plugged in there. On boards that measure it, you also see the current of each port, with a switch for its power, and on others the number of pixels. Tap a current to see it over time. Switching a port with a tripped fuse on resets that fuse
 
 While lights are running, switching a port off takes a second tap, so that you do not do it by accident.
 
@@ -162,6 +162,10 @@ Has arrows that walk along the ports and models, which is handy outside with a p
 
 All commands of a controller, also those of its plugins, with a form for each. It shows what FPP answers. The only exceptions are commands made of other commands, such as *If*.
 
+## Show history
+
+Every show with its songs, how often each one played, what went wrong, and what played most this season. See [Show history](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history).
+
 ## Logs
 
 What happened during the show, the newest first: the songs, what visitors asked for, commands, and everything that went wrong. Choose one source, or only the problems. See [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs).
@@ -194,6 +198,7 @@ blocks:  # in this order; all of them when left out. New blocks do not appear by
   - plugins
   - test
   - commands
+  - history
   - logs
 power:  # the outlets of your controllers, and other switches and lights
   - switch.controllers
@@ -208,4 +213,4 @@ playlists: true  # start playlists and sequences
 presets: true
 ```
 
-Version 0.19.0 divided `show` and `play` into more blocks. So a list from before gets the new ones by itself: `check` with `show`, `volume` and `brightness` with `play`, `timing` with either, and `alerts` with `show` if there is a weather entity. To leave one out, add for example `timing: false`. The settings of the card do that by themselves. The old names `switches`, `automations` and `daylight` still work, for `entities` and `brightness`.
+Version 0.19.0 divided `show` and `play` into more blocks. So a list from before gets the new ones by itself: `check` with `show`, `volume` and `brightness` with `play`, `timing` with either, and `alerts` with `show` if there is a weather entity. Version 0.22.0 added `history`, which joins `logs` in the same way. To leave one out, add for example `timing: false`. The settings of the card do that by themselves. The old names `switches`, `automations` and `daylight` still work, for `entities` and `brightness`.

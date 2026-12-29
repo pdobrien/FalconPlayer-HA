@@ -20,6 +20,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.util import dt as dt_util
 from homeassistant.util.uuid import random_uuid_hex
 import voluptuous as vol
 
@@ -74,6 +75,7 @@ from .const import (
 from .coordinator import FppConfigEntry
 from .daylight import DATA_DAYLIGHT
 from .entity import device_id
+from .history import DATA_HISTORIES
 from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
 from .levels import DATA_LEVELS, DATA_VOLUMES
 from .outlook import DATA_OUTLOOKS
@@ -98,6 +100,7 @@ from .shutdown import DATA_SHUTDOWNS, controllers_on
 from .skip import DATA_SKIPS
 from .testing import PATTERNS
 from .times import DATA_TIMES, MAX_MINUTES
+from .usual import DATA_USUAL
 from .wiring import DATA_WIRING
 
 # Lists of other commands or conditions. FPP's own page is the place for those.
@@ -122,6 +125,8 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_library)
     websocket_api.async_register_command(hass, ws_plugin_icon)
     websocket_api.async_register_command(hass, ws_logs)
+    websocket_api.async_register_command(hass, ws_history)
+    websocket_api.async_register_command(hass, ws_history_show)
     websocket_api.async_register_command(hass, ws_ports)
     websocket_api.async_register_command(hass, ws_ignore_warning)
     websocket_api.async_register_command(hass, ws_times)
@@ -145,6 +150,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_stop_tests)
     websocket_api.async_register_command(hass, ws_count)
     websocket_api.async_register_command(hass, ws_normal)
+    websocket_api.async_register_command(hass, ws_usual)
 
 
 @callback
@@ -449,6 +455,49 @@ def ws_logs(
     connection.send_result(msg["id"])
     journal = journals.get(entry)
     send(journal, journal.happenings, True)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "fpp/history", vol.Required("entity_id"): cv.entity_id}
+)
+@callback
+def ws_history(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send the shows of a player, and again when one changes.
+
+    This also works while the controllers are off.
+    """
+    if not (entry := _async_get_entry(hass, connection, msg, loaded=False)):
+        return
+    hass.data[DATA_JOURNALS].async_settle(entry)
+    histories = hass.data[DATA_HISTORIES]
+
+    @callback
+    def send() -> None:
+        now = dt_util.utcnow().timestamp()
+        connection.send_event(msg["id"], histories.get(entry).describe(now))
+
+    connection.subscriptions[msg["id"]] = histories.async_listen(entry, send)
+    connection.send_result(msg["id"])
+    send()
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/history/show",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("start"): vol.Coerce(float),
+    }
+)
+@callback
+def ws_history_show(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return the songs and problems of one show."""
+    if entry := _async_get_entry(hass, connection, msg, loaded=False):
+        found = hass.data[DATA_HISTORIES].get(entry).details(msg["start"])
+        connection.send_result(msg["id"], found)
 
 
 @websocket_api.websocket_command(
@@ -1067,12 +1116,15 @@ def ws_wiring(
     """
     store = hass.data[DATA_WIRING]
     pixels = hass.data[DATA_PIXELS]
+    usual = hass.data[DATA_USUAL]
     registry = er.async_get(hass)
 
     def describe(entry: FppConfigEntry) -> dict[str, Any]:
         loaded = entry.state is ConfigEntryState.LOADED
         return store.async_describe(entry) | {
-            "count": pixels.async_describe(entry, loaded)
+            "count": pixels.async_describe(entry, loaded),
+            # How many percent less than usual ports draw
+            "low": usual.low(entry),
         }
 
     def may_see(entry: FppConfigEntry) -> bool:
@@ -1216,4 +1268,21 @@ def ws_normal(
     """Take the last count of a port as normal, or no longer."""
     if entry := _async_get_controller(hass, connection, msg):
         hass.data[DATA_PIXELS].async_set_normal(entry, msg["port"], msg["normal"])
+        connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/wiring/usual",
+        vol.Required("entry_id"): str,
+        vol.Required("port"): str,
+    }
+)
+@callback
+def ws_usual(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Take what a port draws from now on for the usual."""
+    if entry := _async_get_controller(hass, connection, msg):
+        hass.data[DATA_USUAL].async_reset(entry, msg["port"])
         connection.send_result(msg["id"])

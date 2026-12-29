@@ -89,6 +89,8 @@ Controllers are often off, so part of what you see comes from Home Assistant's o
 | `fpp.weather` | Which weather you were told about |
 | `fpp.skips` | Shows at other times, and shows that you skip, so that a restart does not lose them. Also the entries of FPP's schedule as they were |
 | `fpp.logs` | The last three days of the [logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs), at most 1500 lines for each player |
+| `fpp.history` | The last 400 shows, for the [history](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history) |
+| `fpp.currents` | What each port [usually draws](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card#a-port-that-draws-less-than-usual) with each song |
 | `fpp.favorites` | How often each song was requested |
 
 They are part of a backup of Home Assistant. Do not edit them while it runs.
@@ -112,8 +114,8 @@ All of it is in [custom_components/fpp](https://github.com/pdobrien/FalconPlayer
 | `times.py`, `skip.py`, `moves.py`, `schedule.py` | Changing the times of a show and skipping one, and what has to change for that |
 | `levels.py`, `daylight.py` | Brightness and volume |
 | `outlook.py` | Weather alerts |
-| `wiring.py`, `pixels.py`, `testing.py` | Ports and props, counting pixels, and light tests |
-| `plugins.py`, `journal.py`, `logs.py` | Plugins, and the logs |
+| `wiring.py`, `pixels.py`, `usual.py`, `testing.py` | Ports and props, counting pixels, ports that draw less than usual, and light tests |
+| `plugins.py`, `journal.py`, `logs.py`, `history.py` | Plugins, the logs, and the history |
 | `www/fpp-card.js` | Both cards |
 
 The tests run against a simulated controller, and on the oldest supported version of Home Assistant as well as the newest.

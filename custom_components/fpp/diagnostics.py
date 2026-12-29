@@ -23,7 +23,9 @@ from .const import (
 )
 from .coordinator import FppConfigEntry
 from .favorites import DATA_FAVORITES
+from .history import DATA_HISTORIES
 from .journal import DATA_JOURNALS
+from .usual import DATA_USUAL
 
 TO_REDACT = {
     CONF_MQTT_TOPIC,
@@ -66,6 +68,8 @@ async def async_get_config_entry_diagnostics(
         "show_check": hass.data[DATA_CHECKS].get(entry).as_dict(),
         "favorites": hass.data[DATA_FAVORITES].get(entry).as_dict(),
         "logs": len(hass.data[DATA_JOURNALS].get(entry).happenings),
+        "shows": len(hass.data[DATA_HISTORIES].get(entry).shows),
+        "usual_currents": hass.data[DATA_USUAL].describe(entry),
         "mqtt": {
             "subscribed": data.push.topic is not None,
             "messages": data.push.messages,
