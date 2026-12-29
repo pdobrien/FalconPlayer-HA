@@ -120,6 +120,17 @@ function modernize({
 const PULSEMESH_STATS = "https://pulsemesh.io/dashboard";
 const DAY = 864e5;
 const ALWAYS = "always"; // in place of an outlet
+const SETTINGS_ERRORS = {
+  unknown_command: "Restart Home Assistant to use this.",
+  invalid_format: "Enter 2 to 300 seconds, and a topic without # and +.",
+};
+const ACCOUNT_ERRORS = {
+  unknown_command: "Restart Home Assistant to use this.",
+  remote_falcon_both: "Enter both the token and the secret.",
+  remote_falcon_auth: "Remote Falcon does not accept this token and secret.",
+  remote_falcon_blocked: "Remote Falcon blocks requests from your network. Try again later, or ask its support.",
+  remote_falcon_connect: "Could not reach Remote Falcon.",
+};
 const STALLED = /main loop is stalled/; // a warning of FPP while the lights stand still
 const START_TIME = 18e4; // for a controller that just got power
 const WIFI = { excellent: 4, good: 3, fair: 2, weak: 1 }; // bars
@@ -481,7 +492,7 @@ const STYLE = `
   .lasting small { display: block; font-size: 13px; color: var(--secondary-text-color); }
   .field.outlet > button { min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fields.thing { padding: 12px; border-radius: 12px; border: 1px solid var(--divider-color); }
-  .lasting input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
+  .lasting input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
   .expand b { font-weight: 600; color: var(--primary-text-color); }
   .moves { margin: 0; padding: 0; list-style: none; font-size: 14px; }
   .moves li { display: grid; grid-template-columns: 30px 1fr auto minmax(68px, auto); gap: 10px; padding: 5px 0;
@@ -3175,6 +3186,17 @@ class FppCard extends HTMLElement {
         oninput: () => this._editCheck({ minutes: minutes.value }),
       }),
     );
+    const pause = ref(
+      "request_pause",
+      el("input", {
+        type: "number",
+        inputMode: "numeric",
+        min: 0,
+        step: 1,
+        "aria-label": "Minutes between messages about requests",
+        oninput: () => this._editCheck({ pause: pause.value }),
+      }),
+    );
     block(
       "check",
       check,
@@ -3221,12 +3243,20 @@ class FppCard extends HTMLElement {
             ref("check_notify", el("fieldset", { className: "tick" })),
             ref("check_alerts", el("fieldset", { className: "tick" })),
             ref(
+              "checkPause",
+              el(
+                "div",
+                { className: "lead" },
+                el("span", {}, "Least time between messages about requests"),
+                el("span", { className: "unit" }, pause, el("span", {}, "min")),
+              ),
+            ),
+            ref(
               "checkShared",
               el(
                 "small",
                 {},
-                "Check now sends a message as well. These phones also get the messages about problems during the show and song requests. " +
-                  "Choose those in the options of the integration.",
+                "Check now sends a message as well, which is a good way to try it.",
               ),
             ),
             ref(
@@ -3270,7 +3300,7 @@ class FppCard extends HTMLElement {
         error.code === "unknown_command"
           ? "Restart Home Assistant to change the options here."
           : error.code === "invalid_format"
-            ? "Enter 1 to 240 minutes."
+            ? "Enter at most 240 minutes."
             : `Could not do this: ${error.message}`;
     }
     this._savingCheck = false;
@@ -3278,10 +3308,11 @@ class FppCard extends HTMLElement {
   }
 
   _savedCheck() {
-    const { check_minutes: minutes, notify, ...alerts } = this._checkOptions;
+    const { check_minutes: minutes, notify, request_pause: pause, ...alerts } = this._checkOptions;
     return {
       on: minutes > 0,
       minutes: minutes || 30,
+      pause: pause ?? 10,
       check_notify: notify,
       check_alerts: Object.keys(alerts).filter((name) => alerts[name]),
     };
@@ -3322,28 +3353,37 @@ class FppCard extends HTMLElement {
     );
     this._showTicks(
       "check_alerts",
-      "When the check finds that",
-      [["alert_not_ready", "Something is wrong"], ["alert_ready", "Everything is ready"]],
+      "When",
+      [
+        ["alert_not_ready", "Something is wrong before the show"],
+        ["alert_ready", "Everything is ready for the show"],
+        ["alert_problems", "Something goes wrong during the show, or is solved"],
+        ["alert_requests", "A visitor requests a song"],
+      ].filter(([name]) => name in this._checkOptions),
       form.check_alerts,
       "",
       edit,
     );
     setHidden(refs.check_alerts, !form.check_notify.length);
+    setHidden(refs.checkPause, !form.check_notify.length || !form.check_alerts.includes("alert_requests"));
+    const pause = String(form.pause);
+    if (refs.request_pause.value !== pause && this.shadowRoot.activeElement !== refs.request_pause) refs.request_pause.value = pause;
     setHidden(refs.checkShared, !form.check_notify.length);
     setHidden(refs.checkButtons, !draft);
     setHidden(refs.checkAdmin, admin);
-    refs.checkSave.disabled = Boolean(this._savingCheck) || (form.on && !(form.minutes >= 1));
+    refs.checkSave.disabled = Boolean(this._savingCheck) || (form.on && !(form.minutes >= 1)) || pause === "" || !(form.pause >= 0);
     for (const input of refs.checkForm.querySelectorAll("input")) input.disabled = !admin;
   }
 
   _saveCheck() {
     if (!this._checkDraft || this._refs.checkSave.disabled) return;
-    const { on, minutes, check_notify: notify, check_alerts: alerts } = this._checkDraft;
+    const { on, minutes, pause, check_notify: notify, check_alerts: alerts } = this._checkDraft;
+    const kinds = Object.keys(this._checkOptions).filter((name) => name.startsWith("alert_"));
     this._askCheckOptions({
       check_minutes: on ? Number(minutes) : 0,
       notify,
-      alert_ready: alerts.includes("alert_ready"),
-      alert_not_ready: alerts.includes("alert_not_ready"),
+      ...Object.fromEntries(kinds.map((name) => [name, alerts.includes(name)])),
+      ...("request_pause" in this._checkOptions ? { request_pause: Math.round(pause) } : {}),
     });
   }
 
@@ -3909,14 +3949,172 @@ class FppCard extends HTMLElement {
               "All ports are off now. FPP turns them on when the lights start, and off when they stop.",
             ),
           ),
+          this._buildSettings(row),
         ),
       ),
     );
     return row;
   }
 
+  /** How the integration treats a controller. Loaded when someone opens it. */
+  _buildSettings(row) {
+    const set = (row.set = {});
+    const part = (name, node) => (set[name] = node);
+    const edit = () => this._showSettings(row, true);
+    const tick = (name, text, small) =>
+      el(
+        "label",
+        { className: "lasting" },
+        part(name, el("input", { type: "checkbox", onchange: edit })),
+        el("span", {}, text, ...(small ? [el("small", {}, small)] : [])),
+      );
+    return part(
+      "box",
+      el(
+        "div",
+        { className: "linked" },
+        part(
+          "button",
+          el(
+            "button",
+            { type: "button", className: "expand", "aria-expanded": "false", onclick: () => this._toggleSettings(row) },
+            el("span", {}, "Settings"),
+            el("span"),
+          ),
+        ),
+        part(
+          "form",
+          el(
+            "form",
+            {
+              className: "fields",
+              hidden: true,
+              noValidate: true,
+              onsubmit: (event) => {
+                event.preventDefault();
+                this._saveSettings(row);
+              },
+            },
+            part(
+              "names",
+              el(
+                "label",
+                { className: "field" },
+                "Titles and artists of songs from",
+                el(
+                  "span",
+                  { className: "pick" },
+                  part(
+                    "song_names",
+                    el(
+                      "select",
+                      { onchange: edit },
+                      el("option", { value: "remote_falcon" }, "Remote Falcon"),
+                      el("option", { value: "tags" }, "The tags in the media file"),
+                      el("option", { value: "file" }, "The file name"),
+                    ),
+                  ),
+                ),
+                el("small", {}, "A song that is not there gets the next best name."),
+              ),
+            ),
+            el(
+              "div",
+              { className: "lead" },
+              el("span", {}, "Ask for its status every"),
+              el(
+                "span",
+                { className: "unit" },
+                part(
+                  "scan_interval",
+                  el("input", { type: "number", inputMode: "numeric", min: 2, max: 300, step: 1, "aria-label": "Seconds between updates", oninput: edit }),
+                ),
+                el("span", {}, "sec"),
+              ),
+            ),
+            tick("use_mqtt", "Instant updates with MQTT", "Does nothing until FPP uses the same broker as Home Assistant"),
+            part(
+              "topic",
+              el(
+                "label",
+                { className: "field" },
+                "MQTT topic",
+                part("mqtt_topic", el("input", { type: "text", autocapitalize: "off", spellcheck: false, placeholder: "Found by itself", oninput: edit })),
+              ),
+            ),
+            tick("model_lights", "Add a light for each model", "This can add many lights to Home Assistant"),
+            part(
+              "buttons",
+              el(
+                "div",
+                { className: "row", hidden: true },
+                part("save", el("button", { className: "grow main" }, "Save")),
+                el("button", { type: "button", className: "grow", onclick: () => this._showSettings(row, false) }, "Undo changes"),
+              ),
+            ),
+          ),
+        ),
+        part("error", el("p", { className: "failed", role: "alert", hidden: true })),
+      ),
+    );
+  }
+
+  async _toggleSettings(row) {
+    const { form, button, error } = row.set;
+    const open = button.getAttribute("aria-expanded") !== "true";
+    button.setAttribute("aria-expanded", String(open));
+    setHidden(error, true);
+    setHidden(form, true);
+    if (open) await this._askSettings(row);
+  }
+
+  /** Get the settings of a controller, or change them. */
+  async _askSettings(row, options) {
+    const { form, button, save, error } = row.set;
+    save.disabled = true;
+    try {
+      row.settings = await this._hass.callWS({
+        type: `${PLATFORM}/settings`,
+        device_id: row.controller.id,
+        ...(options ? { options } : {}),
+      });
+      setHidden(error, true);
+      setHidden(form, button.getAttribute("aria-expanded") !== "true");
+      this._showSettings(row, false);
+    } catch (problem) {
+      setText(error, SETTINGS_ERRORS[problem.code] ?? `Could not do this: ${problem.message}`);
+      setHidden(error, false);
+    }
+    save.disabled = false;
+  }
+
+  /** Show what is saved, or only what follows from what someone changed. */
+  _showSettings(row, changed) {
+    const { set, settings } = row;
+    if (!changed) {
+      for (const name of ["use_mqtt", "model_lights"]) set[name].checked = settings[name];
+      for (const name of ["scan_interval", "mqtt_topic", "song_names"]) set[name].value = settings[name] ?? "";
+      setHidden(set.error, true);
+    }
+    setHidden(set.names, !("song_names" in settings));
+    setHidden(set.topic, !set.use_mqtt.checked);
+    setHidden(set.buttons, !changed);
+  }
+
+  _saveSettings(row) {
+    const { set, settings } = row;
+    this._askSettings(row, {
+      scan_interval: Math.round(set.scan_interval.value),
+      use_mqtt: set.use_mqtt.checked,
+      mqtt_topic: set.mqtt_topic.value,
+      model_lights: set.model_lights.checked,
+      ...("song_names" in settings ? { song_names: set.song_names.value } : {}),
+    });
+  }
+
   _updateRow(row, controller) {
     row.controller = controller;
+    setHidden(row.set.box, this._hass.user?.is_admin === false);
     const { level, problems, restart } = this._problems(controller);
     const status = this._state(controller, "sensor.status");
     const update = this._is(controller, "binary_sensor.update_available");
@@ -4473,7 +4671,7 @@ class FppCard extends HTMLElement {
                   el(
                     "p",
                     { className: "note" },
-                    "To see requests as visitors make them, add your Remote Falcon API token in the options of the integration.",
+                    "To see requests as visitors make them, add your Remote Falcon API token.",
                   ),
                 ),
                 el(
@@ -4485,6 +4683,7 @@ class FppCard extends HTMLElement {
                   command("Restart listener", "Restart Listener"),
                 ),
                 part("said", el("p", { className: "note", role: "status" })),
+                this._buildAccount(row),
               ]
             : [
                 part("waiting", el("p", { className: "note" })),
@@ -4557,6 +4756,9 @@ class FppCard extends HTMLElement {
     setHidden(row.start, known);
     setHidden(row.stop, known);
     setHidden(row.hint, Boolean(allow));
+    setHidden(row.account.box, this._hass.user?.is_admin === false);
+    setText(row.account.known, allow ? "Saved" : "None");
+    setHidden(row.account.remove, !allow);
     const { state: number, attributes } = this._state(controller, "sensor.requests") ?? {};
     const {
       songs = [],
@@ -4592,6 +4794,94 @@ class FppCard extends HTMLElement {
     );
     this._fillSongs(row.wait, voting ? votes : songs, voting ? "votes" : undefined, known);
     setText(row.clear, row.asked ? "Clear all of them?" : "Clear requests");
+  }
+
+  /** The API token of Remote Falcon. What is saved is never shown again. */
+  _buildAccount(row) {
+    const account = (row.account = {});
+    const part = (name, node) => (account[name] = node);
+    const field = (name, label, type) =>
+      el(
+        "label",
+        { className: "field" },
+        label,
+        part(name, el("input", { type, autocomplete: "off", autocapitalize: "off", spellcheck: false, required: true })),
+      );
+    return part(
+      "box",
+      el(
+        "div",
+        { className: "linked" },
+        part(
+          "button",
+          el(
+            "button",
+            { type: "button", className: "expand", "aria-expanded": "false", onclick: () => this._toggleAccount(row) },
+            el("span", {}, "API token"),
+            part("known", el("span")),
+          ),
+        ),
+        part(
+          "form",
+          el(
+            "form",
+            {
+              className: "fields",
+              hidden: true,
+              noValidate: true,
+              onsubmit: (event) => {
+                event.preventDefault();
+                const [token, secret] = [account.token.value.trim(), account.secret.value.trim()];
+                if (token && secret) this._saveAccount(row, token, secret);
+                else {
+                  setText(account.error, ACCOUNT_ERRORS.remote_falcon_both);
+                  setHidden(account.error, false);
+                }
+              },
+            },
+            field("token", "API access token", "text"),
+            field("secret", "API secret key", "password"),
+            el(
+              "p",
+              { className: "muted" },
+              "In the ",
+              el("a", { href: "https://remotefalcon.com/control-panel", target: "_blank", rel: "noreferrer" }, "Remote Falcon control panel"),
+              ", open Account Settings, then Account, and request API access. The secret key is only shown right after you select " +
+                "Refresh Secret there, and other things that use the old one stop working.",
+            ),
+            el(
+              "div",
+              { className: "row" },
+              part("save", el("button", { className: "grow main" }, "Save")),
+              part("remove", el("button", { type: "button", className: "grow", onclick: () => this._saveAccount(row, "", "") }, "Remove")),
+            ),
+          ),
+        ),
+        part("error", el("p", { className: "failed", role: "alert", hidden: true })),
+      ),
+    );
+  }
+
+  _toggleAccount(row, open = row.account.form.hidden) {
+    const { form, button, token, secret, error } = row.account;
+    button.setAttribute("aria-expanded", String(open));
+    setHidden(form, !open);
+    setHidden(error, true);
+    token.value = secret.value = "";
+    if (open) token.focus();
+  }
+
+  async _saveAccount(row, token, secret) {
+    const { save, remove, error } = row.account;
+    save.disabled = remove.disabled = true;
+    try {
+      await this._hass.callWS({ type: `${PLATFORM}/remote_falcon`, device_id: row.controller.id, token, secret });
+      this._toggleAccount(row, false);
+    } catch (problem) {
+      setText(error, ACCOUNT_ERRORS[problem.code] ?? `Could not do this: ${problem.message}`);
+      setHidden(error, false);
+    }
+    save.disabled = remove.disabled = false;
   }
 
   /** List songs with their artwork, and perhaps a number. */

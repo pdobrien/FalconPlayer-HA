@@ -322,6 +322,7 @@ async def test_options_on_the_card(
         "notify": [],
         "alert_ready": True,
         "alert_not_ready": True,
+        "alert_problems": True,
     }
     assert (await ask())["result"] == options
 
@@ -333,6 +334,11 @@ async def test_options_on_the_card(
     assert entry.runtime_data is setups
     attributes = hass.states.get(CHECK).attributes
     assert attributes["next_check"] == before(45).isoformat()
+
+    # A card from before does not know all of them, and changes no others.
+    old = {key: options[key] for key in options if key != "alert_problems"}
+    assert (await ask(options=options | {"alert_problems": False}))["success"]
+    assert (await ask(options=old))["result"]["alert_problems"] is False
 
     # Turned off while it waits for a controller
     fpp.off = True

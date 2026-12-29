@@ -27,7 +27,9 @@ from .api import FppClient, FppError, default_argument
 from .check import DATA_CHECKS
 from .const import (
     CONF_ALERT_NOT_READY,
+    CONF_ALERT_PROBLEMS,
     CONF_ALERT_READY,
+    CONF_ALERT_REQUESTS,
     CONF_ALWAYS_POWERED,
     CONF_CHECK_MINUTES,
     CONF_DARK,
@@ -41,6 +43,7 @@ from .const import (
     CONF_NOTIFY,
     CONF_POWER_SWITCH,
     CONF_RECEIVER_POWER,
+    CONF_REQUEST_PAUSE,
     CONF_THINGS,
     CONF_WEATHER,
     CONF_WEATHER_NOTIFY,
@@ -58,6 +61,7 @@ from .const import (
     DAYLIGHT_SENSOR,
     DAYLIGHT_SUN,
     DEFAULT_CHECK_MINUTES,
+    DEFAULT_REQUEST_PAUSE,
     DOMAIN,
     LINKS,
     LOGGER,
@@ -74,7 +78,13 @@ from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
 from .levels import DATA_LEVELS, DATA_VOLUMES
 from .outlook import DATA_OUTLOOKS
 from .pixels import DATA_PIXELS
-from .plugins import name_item, name_request, next_request, wants_tags
+from .plugins import (
+    has_remote_falcon,
+    name_item,
+    name_request,
+    next_request,
+    wants_tags,
+)
 from .power import (
     ALWAYS,
     DATA_POWER_UPS,
@@ -617,6 +627,11 @@ def ws_show_check(
             vol.Required(CONF_NOTIFY): [cv.entity_domain("notify")],
             vol.Required(CONF_ALERT_READY): bool,
             vol.Required(CONF_ALERT_NOT_READY): bool,
+            vol.Optional(CONF_ALERT_PROBLEMS): bool,
+            vol.Optional(CONF_ALERT_REQUESTS): bool,
+            vol.Optional(CONF_REQUEST_PAUSE): vol.All(
+                int, vol.Range(min=0, max=MAX_CHECK_MINUTES)
+            ),
         },
     }
 )
@@ -624,7 +639,7 @@ def ws_show_check(
 def ws_check_options(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Tell or choose when to check before a show, and who hears about it.
+    """Tell or choose when to check before a show, and the messages to phones.
 
     This also works while the controllers are off.
     """
@@ -639,7 +654,13 @@ def ws_check_options(
         CONF_NOTIFY: [],
         CONF_ALERT_READY: True,
         CONF_ALERT_NOT_READY: True,
+        CONF_ALERT_PROBLEMS: True,
     }
+    if has_remote_falcon(entry):
+        usual |= {
+            CONF_ALERT_REQUESTS: True,
+            CONF_REQUEST_PAUSE: DEFAULT_REQUEST_PAUSE,
+        }
     connection.send_result(
         msg["id"],
         {key: entry.options.get(key, value) for key, value in usual.items()},

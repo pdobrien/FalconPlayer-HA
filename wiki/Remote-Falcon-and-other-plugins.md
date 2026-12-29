@@ -24,7 +24,7 @@ To set it up:
 
 1. In the [Remote Falcon control panel](https://remotefalcon.com/control-panel), open **Account Settings**, then **Account**, and request API access.
 2. Copy the access token. The secret key is only shown right after you select **Refresh Secret**, and other things that use the old secret stop working then.
-3. In Home Assistant, open the options of your player's integration entry, select **Remote Falcon**, and enter both.
+3. On the dashboard card, open **Remote Falcon** under **Plugins**, select **API token**, and enter both. They are tried before they are saved, and not shown again. Or use **Remote Falcon** in the options of your player's integration entry.
 
 This is the only part of the integration that uses the internet. It reads your show from Remote Falcon every 10 seconds during a show and every minute the rest of the time. What identifies visitors is not kept. Artwork comes from wherever the image is.
 

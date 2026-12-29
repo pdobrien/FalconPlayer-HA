@@ -103,19 +103,13 @@ from .const import (
     NAMES_FILE,
     NAMES_REMOTE_FALCON,
     NAMES_TAGS,
-    PLUGIN_REMOTE_FALCON,
 )
 from .coordinator import FppConfigEntry
 from .daylight import is_lux, levels_problem, source_problem, sun_height
 from .levels import BRIGHTNESS, DATA_LEVELS, VOLUME, Quantity
 from .moves import async_without_time
 from .outlook import usual_options, weather_problem, wind_unit
-from .plugins import (
-    RemoteFalconAuthError,
-    RemoteFalconBlockedError,
-    RemoteFalconError,
-    async_get_show,
-)
+from .plugins import async_check_account, has_remote_falcon
 from .power import POWER_DOMAINS
 
 HOST_SCHEMA = vol.Schema({vol.Required(CONF_HOST): TextSelector()})
@@ -545,7 +539,7 @@ class FppOptionsFlow(OptionsFlowWithReload):
             "song_names",
             "general",
         ]
-        if self._has_remote_falcon:
+        if has_remote_falcon(self.config_entry):
             menu.insert(6, "remote_falcon")
         return self.async_show_menu(step_id="init", menu_options=menu)
 
@@ -608,7 +602,7 @@ class FppOptionsFlow(OptionsFlowWithReload):
     ) -> ConfigFlowResult:
         """The check before the show, and messages."""
         schema = SHOW_SCHEMA
-        if self._has_remote_falcon:
+        if has_remote_falcon(self.config_entry):
             schema = schema.extend(REQUEST_SCHEMA)
         if user_input is not None:
             return self._async_save(schema, user_input)
@@ -777,15 +771,6 @@ class FppOptionsFlow(OptionsFlowWithReload):
             warnings += entry.runtime_data.status.data.warnings
         return warnings
 
-    @property
-    def _has_remote_falcon(self) -> bool:
-        """Return whether the fields for Remote Falcon make sense here."""
-        entry: FppConfigEntry = self.config_entry
-        return CONF_REMOTE_FALCON_TOKEN in entry.options or (
-            entry.state is ConfigEntryState.LOADED
-            and PLUGIN_REMOTE_FALCON in entry.runtime_data.plugins.data.installed
-        )
-
     async def _async_check_remote_falcon(
         self, user_input: dict[str, Any]
     ) -> str | None:
@@ -801,20 +786,6 @@ class FppOptionsFlow(OptionsFlowWithReload):
             CONF_REMOTE_FALCON_TOKEN: token,
             CONF_REMOTE_FALCON_SECRET: secret,
         }
-        if not all(new):
-            return "remote_falcon_both"
-        options = self.config_entry.options
-        if (token, secret) == (
-            options.get(CONF_REMOTE_FALCON_TOKEN),
-            options.get(CONF_REMOTE_FALCON_SECRET),
-        ):
-            return None
-        try:
-            await async_get_show(async_get_clientsession(self.hass), token, secret)
-        except RemoteFalconAuthError:
-            return "remote_falcon_auth"
-        except RemoteFalconBlockedError:
-            return "remote_falcon_blocked"
-        except RemoteFalconError:
-            return "remote_falcon_connect"
-        return None
+        return await async_check_account(
+            self.hass, self.config_entry.options, token, secret
+        )

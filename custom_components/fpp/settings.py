@@ -1,0 +1,162 @@
+"""The options of a controller that people can change on the dashboard card.
+
+They are the same as in the options of the integration.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components import websocket_api
+from homeassistant.const import CONF_SCAN_INTERVAL
+from homeassistant.core import HomeAssistant, callback
+import voluptuous as vol
+
+from .check import DATA_CHECKS
+from .const import (
+    CONF_MODEL_LIGHTS,
+    CONF_MQTT_TOPIC,
+    CONF_REMOTE_FALCON_SECRET,
+    CONF_REMOTE_FALCON_TOKEN,
+    CONF_SONG_NAMES,
+    CONF_USE_MQTT,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    MAX_SCAN_INTERVAL,
+    MIN_SCAN_INTERVAL,
+    NAMES_FILE,
+    NAMES_REMOTE_FALCON,
+    NAMES_TAGS,
+)
+from .coordinator import FppConfigEntry
+from .entity import device_id
+from .plugins import async_check_account, has_remote_falcon
+
+USUAL = {
+    CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL,
+    CONF_USE_MQTT: True,
+    CONF_MQTT_TOPIC: "",
+    CONF_MODEL_LIGHTS: False,
+}
+
+
+@callback
+def async_setup_settings(hass: HomeAssistant) -> None:
+    """Register the commands of the card."""
+    websocket_api.async_register_command(hass, ws_settings)
+    websocket_api.async_register_command(hass, ws_account)
+
+
+def _topic(value: str) -> str:
+    """Return a topic as MQTT wants it."""
+    topic = value.strip().strip("/")
+    if "#" in topic or "+" in topic:
+        raise vol.Invalid("A topic without wildcards")
+    return topic
+
+
+@callback
+def _async_get_entry(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> FppConfigEntry | None:
+    """Return a controller, or answer that there is none. It may be off."""
+    for entry in hass.config_entries.async_entries(DOMAIN, include_ignore=False):
+        if device_id(hass, entry) == msg["device_id"]:
+            return entry
+    connection.send_error(
+        msg["id"], websocket_api.ERR_NOT_FOUND, "This controller is not there any more"
+    )
+    return None
+
+
+@callback
+def _async_describe(hass: HomeAssistant, entry: FppConfigEntry) -> dict[str, Any]:
+    """Return the settings. The token is a secret, so only whether there is one."""
+    found = {key: entry.options.get(key, value) for key, value in USUAL.items()}
+    if hass.data[DATA_CHECKS].get(entry).remote:
+        return found
+    found[CONF_SONG_NAMES] = entry.options.get(CONF_SONG_NAMES, NAMES_REMOTE_FALCON)
+    if has_remote_falcon(entry):
+        found["account"] = CONF_REMOTE_FALCON_TOKEN in entry.options
+    return found
+
+
+@callback
+def _async_save(
+    hass: HomeAssistant, entry: FppConfigEntry, new: dict[str, Any]
+) -> None:
+    """Change options, and set up the controller again if that is needed."""
+    options = {key: value for key, value in entry.options.items() if key not in new}
+    # What is empty is not there, as in the options of the integration.
+    options |= {key: value for key, value in new.items() if value not in ("", None)}
+    if options == entry.options:
+        return
+    changed = {key for key in new if options.get(key) != entry.options.get(key)}
+    hass.config_entries.async_update_entry(entry, options=options)
+    # Everything that names a song looks at that itself.
+    if changed != {CONF_SONG_NAMES}:
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+    elif hasattr(entry, "runtime_data"):
+        entry.runtime_data.status.async_update_listeners()
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/settings",
+        vol.Required("device_id"): str,
+        # Without it, this only tells how it is.
+        vol.Optional("options"): {
+            vol.Optional(CONF_SCAN_INTERVAL): vol.All(
+                int, vol.Range(min=MIN_SCAN_INTERVAL, max=MAX_SCAN_INTERVAL)
+            ),
+            vol.Optional(CONF_USE_MQTT): bool,
+            vol.Optional(CONF_MQTT_TOPIC): vol.All(str, _topic),
+            vol.Optional(CONF_MODEL_LIGHTS): bool,
+            vol.Optional(CONF_SONG_NAMES): vol.In(
+                (NAMES_REMOTE_FALCON, NAMES_TAGS, NAMES_FILE)
+            ),
+        },
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_settings(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Tell or change how the integration treats a controller."""
+    if not (entry := _async_get_entry(hass, connection, msg)):
+        return
+    if options := msg.get("options"):
+        _async_save(hass, entry, options)
+    connection.send_result(msg["id"], _async_describe(hass, entry))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/remote_falcon",
+        vol.Required("device_id"): str,
+        # Both empty to do without them again
+        vol.Required("token"): vol.All(str, vol.Strip),
+        vol.Required("secret"): vol.All(str, vol.Strip),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_account(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Try the token and secret of Remote Falcon, and keep them if they work."""
+    if not (entry := _async_get_entry(hass, connection, msg)):
+        return
+    token, secret = msg["token"], msg["secret"]
+    if (token or secret) and (
+        problem := await async_check_account(hass, entry.options, token, secret)
+    ):
+        connection.send_error(msg["id"], problem, "Remote Falcon does not take these")
+        return
+    _async_save(
+        hass,
+        entry,
+        {CONF_REMOTE_FALCON_TOKEN: token, CONF_REMOTE_FALCON_SECRET: secret},
+    )
+    connection.send_result(msg["id"], _async_describe(hass, entry))

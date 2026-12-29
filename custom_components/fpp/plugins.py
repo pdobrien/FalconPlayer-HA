@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
@@ -12,7 +12,9 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 import jwt
@@ -20,6 +22,8 @@ import jwt
 from .api import FppClient, FppConnectionError, FppItem, FppResponseError
 from .const import (
     ACTIVE_STATES,
+    CONF_REMOTE_FALCON_SECRET,
+    CONF_REMOTE_FALCON_TOKEN,
     CONF_SONG_NAMES,
     DOMAIN,
     LOGGER,
@@ -735,3 +739,33 @@ def next_request(entry: FppConfigEntry) -> RemoteFalconSong | None:
     return next(
         (song for song in data.show.data.requests if song.sequence != playing), None
     )
+
+
+def has_remote_falcon(entry: FppConfigEntry) -> bool:
+    """Return whether the options for Remote Falcon make sense here."""
+    return CONF_REMOTE_FALCON_TOKEN in entry.options or (
+        entry.state is ConfigEntryState.LOADED
+        and PLUGIN_REMOTE_FALCON in entry.runtime_data.plugins.data.installed
+    )
+
+
+async def async_check_account(
+    hass: HomeAssistant, options: Mapping[str, Any], token: str, secret: str
+) -> str | None:
+    """Try a token and a secret, and return what is wrong with them."""
+    if not (token and secret):
+        return "remote_falcon_both"
+    if (token, secret) == (
+        options.get(CONF_REMOTE_FALCON_TOKEN),
+        options.get(CONF_REMOTE_FALCON_SECRET),
+    ):
+        return None
+    try:
+        await async_get_show(async_get_clientsession(hass), token, secret)
+    except RemoteFalconAuthError:
+        return "remote_falcon_auth"
+    except RemoteFalconBlockedError:
+        return "remote_falcon_blocked"
+    except RemoteFalconError:
+        return "remote_falcon_connect"
+    return None

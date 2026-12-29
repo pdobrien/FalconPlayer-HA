@@ -8,7 +8,7 @@ The card is made of blocks. Each has a title that opens and closes it, with a sh
 
 It has the song, the string of lights that shows how far it is, and everything that is wrong: tripped fuses, warnings, remotes that do not play along, lost connections, and a [preshow check](#preshow-check) that found something. Select a problem to go to where it is.
 
-- The title, artist and artwork are those of Remote Falcon, if you use it with an API token. In the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#song-names), you can choose the tags of the media files or the file names instead.
+- The title, artist and artwork are those of Remote Falcon, if you use it with an API token. In the [settings of the player](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#settings-of-a-controller), you can choose the tags of the media files or the file names instead.
 - **Up next** opens to the running playlist, in the order FPP shuffled it. Songs that visitors request through Remote Falcon only show once FPP plays them, unless you add an [API token](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token).
 
 ## Play
@@ -40,7 +40,7 @@ The same for the brightness, if the player has the `fpp-brightness` plugin. Insi
 Next to the title is when the next [check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show) is, and after that whether everything is **Ready**. Open it to see what is wrong, or to look right away with **Check now**. There you also choose:
 
 - whether to check before each show, and how many minutes before it
-- who gets a message, and whether that is only when something is wrong or also when everything is ready
+- who gets [messages](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone), and about what: the result of the check, problems during the show, and song requests, with the least time between those
 
 Only an administrator can change this.
 
@@ -134,6 +134,19 @@ FPP turns the ports on when the lights start and off when they stop, so a port y
 A fuse trips because a port draws too much, often because of water or a damaged wire. Look at the props on that port before you reset it. If the cause is still there, it trips again.
 
 When you know that a warning of FPP is harmless, choose **Ignore** next to it. It no longer counts as a problem on that controller, also when the measured values in it change. To take that back, choose **Stop ignoring**, or use the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#power-updates-mqtt-and-lights) of that controller.
+
+### Settings of a controller
+
+Open a controller and then **Settings**, for what you set once:
+
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/settings.png" alt="The settings of a player" width="352">
+
+- where the titles and artists of songs come from, only for the player
+- how often to ask the controller for its status
+- instant updates with [MQTT](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation#instant-updates-with-mqtt-optional), and the topic if it is not found by itself
+- whether to add a [light for each model](https://github.com/pdobrien/FalconPlayer-HA/wiki/Models-as-lights)
+
+What each of them does is under [Options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options). When you save, the integration connects to the controller again, which takes a few seconds and does not touch the show. Only an administrator sees this.
 
 ![An opened controller with its ports, a light test, and the form of a command](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/sections.png)
 

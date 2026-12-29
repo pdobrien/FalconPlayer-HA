@@ -1,3 +1,5 @@
+You can change nearly all of these on the [Dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card), right where you use them. Only *After the show* is just here. They are the same settings, so it does not matter where you change them.
+
 Each controller has its own options. Go to **Settings > Devices & services > Falcon Player** and select the gear next to a controller. A player has all of these subjects. A controller in remote mode only has *Power, updates, MQTT and lights*.
 
 ## Show check and messages
@@ -11,6 +13,8 @@ Each controller has its own options. Go to **Settings > Devices & services > Fal
 | Problems during the show, and when they are solved | on | Such as a tripped fuse or a controller that drops out |
 | Song requests | on | Only with Remote Falcon on the player |
 | Least time between messages about requests | 10 minutes | Requests in between are left out. 0 tells about every one |
+
+On the card, these are under [Preshow check](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#preshow-check).
 
 ## Brightness and volume of all controllers
 
@@ -62,6 +66,8 @@ You can also change these on the [dashboard card](https://github.com/pdobrien/Fa
 
 This is for everything that names a song: the card, the media player, *Next item*, messages, events and the logs. See [Names and artwork of songs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#names-and-artwork-of-songs).
 
+On the card, this is in the [settings of the player](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#settings-of-a-controller).
+
 ## Remote Falcon
 
 Only when the plugin is on the player.
@@ -70,7 +76,11 @@ Only when the plugin is on the player.
 | --- | --- |
 | Remote Falcon API access token, API secret key | Shows requests as soon as visitors make them. See [how to get them](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token) |
 
+On the card, this is under **Plugins**, when you open **Remote Falcon**.
+
 ## Power, updates, MQTT and lights
+
+On the card, the outlet is under [Controller power](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power), an ignored warning next to the controller, and the rest in the [settings of the controller](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#settings-of-a-controller).
 
 | Option | Default | What it does |
 | --- | --- | --- |

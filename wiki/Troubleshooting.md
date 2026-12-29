@@ -61,7 +61,7 @@
 
 **There is no Viewer control switch.** It needs the API token too.
 
-**A song has the wrong title or artist.** Look in the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#song-names) where the names come from first. With Remote Falcon, correct them in its control panel, under **Sequences**. Otherwise, correct the tags in the media file and upload it to FPP again.
+**A song has the wrong title or artist.** Look in the [settings of the player](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#settings-of-a-controller) where the names come from first. With Remote Falcon, correct them in its control panel, under **Sequences**. Otherwise, correct the tags in the media file and upload it to FPP again.
 
 **There is nothing about Remote Falcon at all.** It can take five minutes after you install the plugin. An old version of the plugin has no status page, so update it.
 

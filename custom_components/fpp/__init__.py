@@ -51,6 +51,7 @@ from .power import DATA_POWER_UPS, PowerUps
 from .push import FppPush
 from .relay import DATA_RELAY, Relay
 from .services import async_setup_services
+from .settings import async_setup_settings
 from .shutdown import DATA_SHUTDOWNS, Shutdowns
 from .skip import DATA_SKIPS, async_setup_skips
 from .songs import FppFiles, FppSongs
@@ -67,6 +68,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register what does not depend on a controller."""
     async_setup_services(hass)
     async_setup_websocket(hass)
+    async_setup_settings(hass)
     await async_register_card(hass)
     await async_setup_checks(hass)
     await async_setup_journals(hass)
