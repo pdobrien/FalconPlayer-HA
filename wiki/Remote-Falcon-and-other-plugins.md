@@ -44,7 +44,7 @@ A song is matched with Remote Falcon by the name of its sequence, or else that o
 
 ## Most requested songs
 
-The most requested songs count from when you install this, with or without a token. Only songs that played count. After 60 days without requests, a new season starts.
+The most requested songs count from when you install this, with or without a token. Only songs that played count. After 60 days without requests, a new season starts. You can also [start one yourself](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history#reset-season).
 
 ## How it works
 

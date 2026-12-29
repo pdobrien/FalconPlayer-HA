@@ -74,6 +74,19 @@ def test_songs_and_seasons() -> None:
     assert history.details(1) is None
     assert History().describe(now)["season"]["since"] is None
 
+    # Halloween is over, and Christmas is only a few weeks later.
+    history.start_season(now)
+    assert history.season == []
+    assert history.describe(now)["season"]["since"] == now
+    assert len(history.describe(now)["shows"]) == 3
+    history.begin(now + 10, "Christmas")
+    history.start_season(now + 20)  # during a show, which counts
+    history.end(now + 3600)
+    assert [show.start for show in history.season] == [now + 10]
+    assert History.from_dict(history.as_dict()) == history
+    history.shows.pop()
+    history.reset = None
+
     # Somebody only tried something.
     history.begin(now, "Test")
     history.play("Try.fseq", "Try", None)
@@ -231,6 +244,22 @@ async def test_evening(
         "Something else",
     ]
     assert result["problems"][0]["until"] > result["problems"][0]["at"]
+    await client.close()
+
+    # A new season, from the card
+    client = await hass_ws_client(hass, token())
+    await client.send_json_auto_id(
+        {"type": "fpp/history/start_season", "entity_id": PLAYER}
+    )
+    assert (await client.receive_json())["success"]
+    assert history.season == []
+    assert len(history.shows) == 1
+    hass_admin_user.groups = []
+    hass_admin_user.mock_policy({"entities": True})
+    await client.send_json_auto_id(
+        {"type": "fpp/history/start_season", "entity_id": PLAYER}
+    )
+    assert (await client.receive_json())["error"]["code"] == "unauthorized"
     await client.close()
 
     freezer.tick(61)

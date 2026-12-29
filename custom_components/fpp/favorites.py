@@ -57,17 +57,21 @@ class Favorites:
             return self._today
         return Counter()
 
+    def start_season(self) -> None:
+        """Forget what was counted so far."""
+        self.season, self.since, self.names = Counter(), dt_util.now().date(), {}
+        self._today = Counter()
+
     def add(self, sequence: str, at: datetime) -> None:
         """Count one."""
-        now = dt_util.now()
         if (
             self.since is None
             or self.last is None
             or at.timestamp() - self.last > OFF_SEASON.total_seconds()
         ):
-            self.season, self.since, self.names = Counter(), now.date(), {}
+            self.start_season()
         self.season[sequence] += 1
-        self._today, self._day = self.today, now.date().isoformat()
+        self._today, self._day = self.today, dt_util.now().date().isoformat()
         self._today[sequence] += 1
         self.last = at.timestamp()
 
@@ -113,6 +117,17 @@ class FavoritesStore:
             histories = self._hass.data[DATA_HISTORIES]
             histories.get(entry).request(song.sequence, name.title, name.artist)
             histories.async_changed(entry)
+        self._changed(entry)
+
+    @callback
+    def async_start_season(self, entry: FppConfigEntry) -> None:
+        """Begin to count anew."""
+        if found := self._known.get(entry.entry_id):
+            found.start_season()
+            self._changed(entry)
+
+    @callback
+    def _changed(self, entry: FppConfigEntry) -> None:
         self._save()
         for update in self._listeners.get(entry.entry_id, []):
             update()

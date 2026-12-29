@@ -3,10 +3,19 @@ The **Show history** block of the card has every show since you installed versio
 <img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/history.png" alt="The shows of the last days, one of them open with its problems and songs" width="374">
 
 - Open a show to see what went wrong, from when to when, and how often each song played.
-- **Most played this season** adds up all shows of the season. A new season starts after 60 days without a show.
+- **Most played this season** adds up all shows of the season. A new season starts when you choose [Reset season](#reset-season), or after 60 days without a show.
 - **Show earlier** goes further back. Home Assistant keeps the last 400 shows.
 
 When you update to version 0.22.0, the history begins with the shows that the logs still know.
+
+## Reset season
+
+Choose this before the first show with other props or songs, for example between Halloween and Christmas. Then
+
+- the totals, **Most played this season** and the [most requested songs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins) start from zero, and
+- what each port [usually draws](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card#a-port-that-draws-less-than-usual) is forgotten and learned again, on the player and all controllers that follow it.
+
+The list of past shows stays, with the songs and problems of each. If a show is running, it is the first one of the new season. You cannot undo this. Only an administrator sees the button.
 
 ## What counts
 

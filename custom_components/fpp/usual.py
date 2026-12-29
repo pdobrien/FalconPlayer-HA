@@ -314,6 +314,14 @@ class UsualCurrents:
         return found
 
     @callback
+    def async_start_season(self, player: FppConfigEntry) -> None:
+        """Learn everything anew, for a player and the controllers that follow it."""
+        for entry in self._hass.data[DATA_CHECKS].controllers(player):
+            self._known.pop(entry.entry_id, None)
+        self._save()
+        self._hass.data[DATA_WIRING].async_tell()
+
+    @callback
     def async_reset(self, entry: FppConfigEntry, name: str) -> None:
         """Take what a port draws from now on for the usual."""
         if usual := self._known.get(entry.entry_id):

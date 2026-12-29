@@ -176,5 +176,13 @@ async def test_show(
     await play(12)
     assert usual.low(entry) == {}
 
+    draw(p2=0.1, p3=0.2)
+    await play(9)
+    assert usual.low(entry).keys() == {"2"}
+    usual.async_start_season(entry)
+    assert usual.low(entry) == {}
+    await play(12)
+    assert usual.low(entry) == {}
+
     await hass.config_entries.async_remove(entry.entry_id)
     assert usual.low(entry) == {}

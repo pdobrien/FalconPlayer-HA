@@ -75,6 +75,7 @@ from .const import (
 from .coordinator import FppConfigEntry
 from .daylight import DATA_DAYLIGHT
 from .entity import device_id
+from .favorites import DATA_FAVORITES
 from .history import DATA_HISTORIES
 from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
 from .levels import DATA_LEVELS, DATA_VOLUMES
@@ -127,6 +128,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_logs)
     websocket_api.async_register_command(hass, ws_history)
     websocket_api.async_register_command(hass, ws_history_show)
+    websocket_api.async_register_command(hass, ws_start_season)
     websocket_api.async_register_command(hass, ws_ports)
     websocket_api.async_register_command(hass, ws_ignore_warning)
     websocket_api.async_register_command(hass, ws_times)
@@ -498,6 +500,28 @@ def ws_history_show(
     if entry := _async_get_entry(hass, connection, msg, loaded=False):
         found = hass.data[DATA_HISTORIES].get(entry).details(msg["start"])
         connection.send_result(msg["id"], found)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/history/start_season",
+        vol.Required("entity_id"): cv.entity_id,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_start_season(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Begin to count and to learn anew. Past shows stay in the list."""
+    if entry := _async_get_entry(hass, connection, msg, loaded=False):
+        hass.data[DATA_JOURNALS].async_settle(entry)
+        histories = hass.data[DATA_HISTORIES]
+        histories.get(entry).start_season(dt_util.utcnow().timestamp())
+        histories.async_changed(entry)
+        hass.data[DATA_FAVORITES].async_start_season(entry)
+        hass.data[DATA_USUAL].async_start_season(entry)
+        connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(

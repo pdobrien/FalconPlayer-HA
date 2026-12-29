@@ -1240,6 +1240,21 @@ class FppCard extends HTMLElement {
           this._showHistory();
         } }, "Show earlier")),
         ref("most", el("details", { className: "night" }, el("summary", {}, "Most played this season"), el("ol", { className: "list" }))),
+        ref("seasonAsk", el("button", { type: "button", onclick: () => this._askSeason(true) }, "Reset season")),
+        ref(
+          "seasonBox",
+          el(
+            "div",
+            { className: "cut", hidden: true },
+            ref("seasonText", el("p", { role: "alert" })),
+            el(
+              "div",
+              { className: "row" },
+              el("button", { type: "button", className: "grow danger", onclick: () => this._startSeason() }, "Reset season"),
+              el("button", { type: "button", className: "grow", onclick: () => this._askSeason(false) }, "Cancel"),
+            ),
+          ),
+        ),
       ),
     );
     block(
@@ -5370,9 +5385,17 @@ class FppCard extends HTMLElement {
       ].filter(Boolean);
       text = number
         ? `This season, since ${day}: ${all.join(", ")}.`
-        : "Nothing yet. This fills up with each show, and stays after the season.";
+        : since
+          ? `A new season, since ${day}. The next show is the first one.`
+          : "Nothing yet. This fills up with each show, and stays after the season.";
     }
     setText(refs.historyText, text);
+
+    // A season without a show has nothing to forget.
+    const can = Boolean(history?.season.shows) && this._hass.user?.is_admin !== false;
+    if (!can) this._seasonAsked = false;
+    setHidden(refs.seasonAsk, !can || this._seasonAsked);
+    setHidden(refs.seasonBox, !can || !this._seasonAsked);
 
     const nights = shows.slice(0, this._nights ?? NIGHTS);
     setHidden(refs.nights, !nights.length);
@@ -5410,6 +5433,27 @@ class FppCard extends HTMLElement {
     const most = history?.season.most ?? [];
     setHidden(refs.most, !most.length);
     this._fillCounts(refs.most.lastChild, most);
+  }
+
+  _askSeason(asked) {
+    this._seasonAsked = asked;
+    setText(
+      this._refs.seasonText,
+      "The totals, the most played songs and the most requested ones start from zero, and what each port usually " +
+        "draws is learned again. The list of past shows stays. You cannot undo this.",
+    );
+    this._showHistory();
+    if (asked) this._refs.seasonBox.scrollIntoView({ block: "nearest" });
+  }
+
+  async _startSeason() {
+    try {
+      await this._hass.callWS({ type: `${PLATFORM}/history/start_season`, entity_id: this._historyOf });
+      this._seasonAsked = false;
+      this._showHistory();
+    } catch (error) {
+      setText(this._refs.seasonText, `This did not work: ${error?.message || "no answer"}`);
+    }
   }
 
   _buildNight(start) {

@@ -754,6 +754,14 @@ async def test_most_requested(
     assert saved.get(entry).as_dict() == store.get(entry).as_dict()
     assert hass_storage["fpp.favorites"]["data"][entry.entry_id]["season"]
 
+    # Someone resets the season.
+    store.async_start_season(entry)
+    assert counts("season") == counts("today") == []
+    await update(hass, entry)  # still the last one, which was counted before
+    assert counts("season") == []
+    await insert("Snow", 60)
+    assert counts("season") == [("Let It Snow", 1)]
+
     # A new season. The jumps in time cut off requests for tags.
     freezer.tick(40)
     async_fire_time_changed(hass)

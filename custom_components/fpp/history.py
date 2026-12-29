@@ -79,6 +79,8 @@ class History:
     shows: list[Show] = field(default_factory=list)
     # Title and artist of each song, as they were the last time
     names: dict[str, list[str | None]] = field(default_factory=dict)
+    # When someone began a new season
+    reset: float | None = None
 
     @property
     def running(self) -> Show | None:
@@ -195,14 +197,23 @@ class History:
 
     @property
     def season(self) -> list[Show]:
-        """Return the shows since the last long break."""
+        """Return the shows since the last long break, or since a reset."""
+        reset = self.reset or 0
         first = len(self.shows) - 1
+        if first >= 0 and self.shows[first].start < reset:
+            return []
         while first > 0:
+            if self.shows[first - 1].start < reset:
+                break
             before = self.shows[first - 1]
             if self.shows[first].start - (before.end or before.start) > OFF_SEASON:
                 break
             first -= 1
         return self.shows[max(first, 0) :]
+
+    def start_season(self, at: float) -> None:
+        """Begin a new season. A show that goes on is the first one of it."""
+        self.reset = show.start if (show := self.running) else at
 
     def describe(self, now: float) -> dict[str, Any]:
         """Return all shows in short, the newest first, and the season."""
@@ -220,7 +231,7 @@ class History:
                 for show in reversed(self.shows)
             ],
             "season": {
-                "since": season[0].start if season else None,
+                "since": season[0].start if season else self.reset,
                 "shows": len(season),
                 "seconds": sum((show.end or now) - show.start for show in season),
                 "songs": sum(sum(show.songs.values()) for show in season),
@@ -244,12 +255,18 @@ class History:
 
     def as_dict(self) -> dict[str, Any]:
         """Return what goes to disk."""
-        return {"shows": [asdict(show) for show in self.shows], "names": self.names}
+        return {
+            "shows": [asdict(show) for show in self.shows],
+            "names": self.names,
+            "reset": self.reset,
+        }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> History:
         """Read it back."""
-        return cls([Show(**show) for show in data["shows"]], data["names"])
+        return cls(
+            [Show(**show) for show in data["shows"]], data["names"], data.get("reset")
+        )
 
 
 class Histories:

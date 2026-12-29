@@ -23,7 +23,7 @@ When a string breaks in the middle, the rest of it stays dark, but the show goes
 
 - Look at the props on that port, or use [Check pixels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-pixels) to find out where it breaks.
 - The hint goes away by itself after a repair, once several songs draw as much as before.
-- If you changed something on purpose, for example the brightness of the port or your sequences, choose **This is fine**. The port is then learned again. After changing the props on a port in FPP, that happens by itself.
+- If you changed something on purpose, for example the brightness of the port or your sequences, choose **This is fine**. The port is then learned again. After changing the props on a port in FPP, that happens by itself. To learn all ports again, for example when the props change after Halloween, choose [Reset season](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history#reset-season) on the other card.
 
 It needs time to learn: each song has to play twice, and then nine more songs, so nothing happens on the first evening or so. It also needs at least four ports that draw something, to tell a broken string from lights that are all dimmed. It only finds a loss of about a third of a port or more. [How it knows](#how-it-works)
 
