@@ -1,0 +1,508 @@
+"""Pixel controllers of other makers, as far as FPP can tell.
+
+FPP finds these boards on the network, sends them channel data, and passes on
+what they say about themselves (api/system/status?type=...).  Nobody working on
+this had one at hand, so what they say here comes from three places:
+
+* answers recorded from real boards by others: Falcon V4 (in xLights) and
+  Falcon V5 (in ha-falcon-controller),
+* the fields that FPP and xLights read: Falcon V3 and Genius,
+* FPP's own code for how it finds and asks them.
+
+Anything that none of those show is left out rather than made up.  See
+UNCONFIRMED for what still needs a look at a real board.
+
+It only needs Python, and can stand in for a board on a network too:
+
+    python fake_boards.py f16v5 --name "Garage" --port 8080
+    then open http://<this computer>:8080/simulate to heat it up or switch it off
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import socket
+import struct
+import threading
+import time
+from typing import Any
+from urllib.parse import parse_qsl, urlsplit
+from xml.etree import ElementTree
+from xml.sax.saxutils import escape
+
+UNCONFIRMED = {
+    "falcon_v3": "How v1 and v2 are written (a plain number, or with a unit).",
+    "falcon_v4": "Since which firmware one page holds the temperatures too.",
+    "genius": (
+        "Whether /api/state has temperatures, voltages, currents or fuses, and"
+        " what those are called.  Only the names below are known."
+    ),
+}
+
+FUSE_GOOD, FUSE_OFF, FUSE_BLOWN, FUSE_UNKNOWN = 0, 1, 2, -1
+
+type Answer = tuple[int, str, str]
+
+
+class Board:
+    """What the boards have in common."""
+
+    type_id = 0
+    model = ""  # as in FPP's list
+    ask = ""  # the type FPP asks for its status with
+    page = "<html></html>"
+    knobs: tuple[str, ...] = ()
+
+    def __init__(self, name: str, address: str = "127.0.0.1") -> None:
+        self.name = name
+        self.address = address
+        self.mac = "02:00:00:00:00:01"
+        self.version = "1.0"
+        self.on = True
+        self.password = False  # its web page has one
+        self.uptime = 3600
+        self.requests: list[tuple[str, str]] = []
+
+    def answer(self, method: str, path: str, body: str = "") -> Answer | None:
+        """Answer like the board, or None if it does not answer at all."""
+        self.requests.append((method, path))
+        if not self.on:
+            return None
+        if self.password:
+            return 401, "text/html", "Unauthorized"
+        if method == "GET" and path == "/":
+            return 200, "text/html", self.page
+        return self.api(method, path, body) or (404, "text/html", "Not found")
+
+    def api(self, method: str, path: str, body: str) -> Answer | None:
+        """Answer what this kind of board knows."""
+        raise NotImplementedError
+
+    def peer(self, **more: Any) -> dict[str, Any]:
+        """Give its line in FPP 10's api/fppd/multiSyncSystems.
+
+        FPP 8 and 9 know no "uuid" of such boards, and leave it empty.
+        """
+        major, minor = _numbers(self.version)
+        now = int(time.time())
+        return {
+            "type": self.model,
+            "typeId": self.type_id,
+            "lastSeen": now,
+            "lastSeenStr": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
+            "majorVersion": major,
+            "minorVersion": minor,
+            "uuid": f"MAC:{self.mac.replace(':', '')}",
+            "fppMode": 1,
+            "multisync": False,
+            "fppModeString": "bridge",
+            "address": self.address,
+            "hostname": self.name,
+            "version": self.version,
+            "model": self.model,
+            "channelRanges": "",
+            "local": 0,
+            "multiSyncCapable": 1,
+            **more,
+        }
+
+    def ping(self, address: str) -> bytes:
+        """Give the message that it sends to be found (version 2, no UUID)."""
+        major, minor = _numbers(self.version)
+        data = struct.pack(
+            ">BBBHHB4s65s41s41s",
+            *(2, 0, self.type_id, major, minor, 1),
+            socket.inet_aton(address),
+            *(text.encode()[:40] for text in (self.name, self.version, self.model)),
+        )
+        data = data.ljust(214, b"\0")
+        return b"FPPD" + struct.pack("<BH", 4, len(data)) + data
+
+
+class FalconV3(Board):
+    """A Falcon F16V3: a few values as XML."""
+
+    type_id = 0x85
+    model = "Falcon F16v3"
+    ask = "FV3"
+    page = '<html><link rel="stylesheet" href="css/falcon.css"></html>'
+    knobs = ("v1", "v2")
+
+    def __init__(self, name: str = "Falcon V3", address: str = "127.0.0.1") -> None:
+        super().__init__(name, address)
+        self.version = "2.61"
+        self.v1, self.v2 = 12.1, 5.0
+
+    def api(self, method: str, path: str, body: str) -> Answer | None:
+        if (method, path) != ("GET", "/status.xml"):
+            return None
+        values = {
+            "fv": self.version,
+            "n": self.name,
+            "p": self.type_id - 0x80,
+            "a": 0,
+            "m": 0,
+            "u": _clock(self.uptime),
+            "v1": self.v1,
+            "v2": self.v2,
+        }
+        text = "".join(f"<{k}>{escape(str(v))}</{k}>" for k, v in values.items())
+        return 200, "text/xml", f"<response>{text}</response>"
+
+
+class Falcon(Board):
+    """A Falcon V4 or V5: questions as JSON, with the answers in pages.
+
+    FPP only asks for the first page.  Firmware 1.00 of a V4 keeps its
+    temperatures and voltages on the second (`paged`), so FPP lacks them there.
+    """
+
+    ask = "FV4"
+    page = FalconV3.page
+    knobs = ("t1", "t2", "v1", "v2", "too_hot_at", "testing", "paged")
+    MODELS = {  # type, product in status.xml, ports, BR
+        "F16v4": (0x88, 128, 16, 16),
+        "F48v4": (0x89, 129, 48, 48),
+        "F16v5": (0x8A, 130, 16, 165),
+        "F48v5": (0x8B, 131, 48, 485),
+        "F32v5": (0x8C, 132, 32, 325),
+    }
+
+    def __init__(
+        self,
+        name: str = "Falcon",
+        address: str = "127.0.0.1",
+        *,
+        kind: str = "F16v5",
+        paged: bool = False,
+    ) -> None:
+        super().__init__(name, address)
+        self.kind = kind
+        self.type_id, self.product, count, self.board = self.MODELS[kind]
+        self.model = f"Falcon {kind}"
+        self.version = "38" if kind.endswith("v5") else f"{kind.upper()} v1.00"
+        self.paged = paged
+        self.t1, self.t2 = 31.2, 29.8
+        self.v1, self.v2 = 12.1, 12.0
+        self.too_hot_at = 50
+        self.testing = False
+        self.page_size = 16
+        self.commands: list[tuple[str, dict[str, Any]]] = []
+        self.ports = [
+            {"p": p, "r": 0, "i": 0, "pc": -1, "a": 1, "f": FUSE_GOOD, "X": 1}
+            for p in range(count)
+        ]
+
+    def api(self, method: str, path: str, body: str) -> Answer | None:
+        if (method, path) == ("GET", "/status.xml"):
+            text = (
+                f"<p>{self.product}</p><np>{len(self.ports)}</np>"
+                f"<n>{escape(self.name)}</n><fv>{escape(self.version)}</fv>"
+            )
+            return 200, "text/xml", f"<response>{text}</response>"
+        if (method, path) != ("POST", "/api"):
+            return None
+        question = json.loads(body)
+        kind, name, page = question["T"], question["M"], question["B"]
+        values = question.get("P") or {}
+        last, result = True, {}
+        if (kind, name) == ("Q", "ST"):
+            pages = self._status()
+            page = min(page, len(pages) - 1)
+            last, result = page == len(pages) - 1, pages[page]
+        elif (kind, name) == ("Q", "CQ"):
+            start = page * self.page_size
+            last = start + self.page_size >= len(self.ports)
+            result = {"A": self.ports[start : start + self.page_size]}
+        elif kind == "S" and name in ("TF", "FR", "FT"):
+            self.commands.append((name, values))
+            self._fuses(name, values)
+        text = {
+            "R": 200,
+            "T": kind,
+            "RB": 0,
+            "F": int(last),
+            "B": page,
+            "M": name,
+            "P": result,
+            "W": " ",
+            "L": "",
+        }
+        return 200, "application/json", json.dumps(text)
+
+    def _status(self) -> list[dict[str, Any]]:
+        """Give the pages of its status."""
+        about = {
+            "SD": "D",
+            "I": self.address,
+            "U": self.uptime,
+            "N": self.name,
+            "O": 0,
+            "BR": self.board,
+            "V": self.version,
+            # The real ones have this too: what is in it must not leave here.
+            "WS": "wifi-name-nobody-should-see",
+            "WP": "wifi-password-nobody-should-see",
+        }
+        one_sensor = len(self.ports) == 48
+        now = {
+            "T1": round(self.t1 * 10),
+            "T2": 0 if one_sensor else round(self.t2 * 10),
+            "V1": round(self.v1 * 10),
+            "V2": 0 if one_sensor else round(self.v2 * 10),
+            "PT": 455,
+            "FN": 2550,
+            "C": self.mac.replace(":", "-"),
+            "BS": self.too_hot_at,
+            "TS": int(self.testing),
+        }
+        return [about, now] if self.paged else [about | now]
+
+    def _fuses(self, name: str, values: dict[str, Any]) -> None:
+        for port in self.ports:
+            fuse = port["f"]
+            if name == "TF" and (port["p"], port["r"]) == (values["P"], values["R"]):
+                port["f"] = FUSE_OFF if fuse == FUSE_GOOD else FUSE_GOOD
+            elif name == "FR" and fuse == FUSE_BLOWN:
+                port["f"] = FUSE_GOOD
+            elif name == "FT" and fuse != FUSE_UNKNOWN:
+                port["f"] = FUSE_GOOD if values["T"] else FUSE_OFF
+
+
+class Genius(Board):
+    """An Experience Lights Genius, as far as its answers are known."""
+
+    ask = "Genius"
+    page = "<html><title>Genius</title></html>"
+    knobs = ("without_system",)
+    MODELS = {
+        "Pixel 16": (0xA0, 16, 2),
+        "Pixel 8": (0xA1, 8, 2),
+        "Long Range": (0xA2, 0, 10),
+        "PRO 16": (0xA3, 16, 2),
+        "PRO 32": (0xA4, 32, 2),
+    }
+
+    def __init__(
+        self,
+        name: str = "Genius",
+        address: str = "127.0.0.1",
+        *,
+        kind: str = "PRO 16",
+    ) -> None:
+        super().__init__(name, address)
+        self.type_id, self.outputs, self.long_range = self.MODELS[kind]
+        self.model = f"Genius {kind}"
+        self.version = "2.2.0-0"
+        self.without_system = False  # FPP has seen answers without it
+
+    def api(self, method: str, path: str, body: str) -> Answer | None:
+        if method != "GET":
+            return None
+        network = {"wired": {"mac_address": self.mac, "ip_address": self.address}}
+        if path == "/api/current_state":  # firmware 2.x
+            return 200, "application/json", json.dumps({"network": network})
+        if path != "/api/state":
+            return None
+        system = {
+            "controller_model_name": self.model,
+            "controller_model": self.model.upper().replace(" ", "_") + "_2024",
+            "firmware_version": self.version,
+            "number_of_local_outputs": self.outputs,
+            "number_of_long_range_pixel_ports": self.long_range,
+            "uptime_seconds": self.uptime,
+            "friendly_name": self.name,
+        }
+        state = {} if self.without_system else {"system": system}
+        return 200, "application/json", json.dumps(state)
+
+
+def _numbers(version: str) -> tuple[int, int]:
+    """Read "F16V4 v1.00", "2.61" or "38"."""
+    first, _, rest = version.rpartition(" ")[2].removeprefix("v").partition(".")
+    minor = rest.partition(".")[0].partition("-")[0]
+    return int(first or 0), int(minor or 0)
+
+
+def _clock(seconds: int) -> str:
+    return f"{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}"
+
+
+def make(kind: str, name: str = "", address: str = "127.0.0.1") -> Board:
+    """Make a board from a name such as "f16v4", "f16v3" or "genius pro 16"."""
+    wanted = kind.lower().replace(" ", "").removeprefix("falcon").removeprefix("genius")
+    if wanted == "f16v3":
+        return FalconV3(name or "Falcon F16V3", address)
+    for model in Falcon.MODELS:
+        if wanted.startswith(model.lower()):
+            old = wanted.endswith("old")
+            name = name or f"Falcon {model.upper()}"
+            return Falcon(name, address, kind=model, paged=old)
+    for model in Genius.MODELS:
+        if wanted == model.lower().replace(" ", ""):
+            return Genius(name or f"Genius {model}", address, kind=model)
+    raise ValueError(f"No board is called {kind}")
+
+
+# How FPP's www/api/controllers/system.php asks each kind, and what it makes of it
+QUESTIONS = {
+    "Genius": ("GET", "/api/state", ""),
+    "WLED": ("GET", "/json/info", ""),
+    "Baldrick": ("GET", "/system_state", ""),
+    "FV3": ("GET", "/status.xml", ""),
+    "FV4": ("POST", "/api", '{"T":"Q","M":"ST","B":0,"E":0,"I":0,"P":{}}'),
+}
+
+
+def ask_board(board: Board, kind: str) -> dict[str, Any]:
+    """Pass on what a board says, like FPP does."""
+    unknown = {
+        "fppd": "unknown",
+        "status": "stopped",
+        "wifi": [],
+        "interfaces": [],
+        "status_name": "unknown",
+        "uuid": "M1-the-one-that-asked",
+    }
+    answer = board.answer(*QUESTIONS.get(kind, ("GET", "/api/system/status", "")))
+    if answer is None:
+        return unknown | {"status_name": "unreachable"}
+    status, _, text = answer
+    if status == 401:
+        reason = "Cannot Access - Web GUI Password Set"
+        return unknown | {"status_name": "password", "reason": reason}
+    if status != 200:
+        return unknown
+    if kind == "FV3":  # PHP adds it to the XML, where it ends up like this
+        return {"@attributes": {"status_name": "Running"}} | _xml(text)
+    data = json.loads(text)
+    data.setdefault("status_name", "Running")
+    return data
+
+
+def _xml(text: str) -> dict[str, Any]:
+    """Read it as PHP does: only text, and an empty field as an empty object."""
+    # It is this module's own XML.
+    return {item.tag: item.text or {} for item in ElementTree.fromstring(text)}
+
+
+# From here on it is only for standing in for a board on a network.
+
+
+def _form(board: Board) -> str:
+    lines = []
+    for knob in ("on", "password", *board.knobs):
+        value = getattr(board, knob)
+        if isinstance(value, bool):
+            field = "".join(
+                f"<option{' selected' if (text == 'yes') == value else ''}>{text}"
+                for text in ("yes", "no")
+            )
+            field = f'<select name="{knob}">{field}</select>'
+        else:
+            field = f'<input name="{knob}" type="number" step="any" value="{value}">'
+        lines.append(f"<p><label>{knob.replace('_', ' ')} {field}</label>")
+    title = html.escape(f"{board.name} ({board.model}, simulated)")
+    return (
+        f"<!doctype html><title>{title}</title><h1>{title}</h1>"
+        f'<form method="post">{"".join(lines)}<p><button>Set</button></form>'
+    )
+
+
+def _set(board: Board, values: dict[str, str]) -> None:
+    for knob in ("on", "password", *board.knobs):
+        if knob not in values:
+            continue
+        if isinstance(getattr(board, knob), bool):
+            setattr(board, knob, values[knob] == "yes")
+        else:
+            setattr(board, knob, float(values[knob]))
+
+
+def serve(board: Board, host: str = "", port: int = 80) -> ThreadingHTTPServer:
+    """Answer on the network.  Its /simulate page also works while it is off."""
+    started = time.monotonic()
+
+    class Handler(BaseHTTPRequestHandler):
+        def _answer(self) -> None:
+            path = urlsplit(self.path).path
+            size = min(int(self.headers.get("Content-Length") or 0), 65536)
+            body = self.rfile.read(size).decode(errors="replace")
+            board.uptime = 3600 + int(time.monotonic() - started)
+            if path == "/simulate":
+                if self.command == "POST":
+                    _set(board, dict(parse_qsl(body)))
+                answer: Answer | None = (200, "text/html", _form(board))
+            else:
+                answer = board.answer(self.command, path, body)
+            self.close_connection = True  # as the Falcons do
+            if answer is None:
+                return
+            status, kind, text = answer
+            data = text.encode()
+            self.send_response(status)
+            self.send_header("Content-Type", f"{kind}; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(data)
+
+        do_GET = do_POST = _answer
+
+        def log_message(self, format: str, *args: Any) -> None:
+            """Stay quiet."""
+
+    server = ThreadingHTTPServer((host, port), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def announce(board: Board) -> None:
+    """Tell FPP every now and then that it is there, and when FPP asks."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.bind(("", 32320))
+        sock.settimeout(60)
+        while True:
+            if board.on:
+                sock.sendto(board.ping(board.address), ("255.255.255.255", 32320))
+            deadline = time.monotonic() + 60
+            while (left := deadline - time.monotonic()) > 0:
+                sock.settimeout(left)
+                try:
+                    data, (sender, _) = sock.recvfrom(2048)
+                except TimeoutError:
+                    break
+                asks = len(data) > 8 and data[:5] == b"FPPD\x04" and data[8] == 1
+                if board.on and asks and sender != board.address:
+                    sock.sendto(board.ping(board.address), (sender, 32320))
+
+
+def _own_address() -> str:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.connect(("192.0.2.1", 9))  # sends nothing
+        return sock.getsockname()[0]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Stand in for a pixel controller.")
+    parser.add_argument(
+        "board", help="f16v3, f16v4, f16v4-old, f16v5, genius-pro16 ..."
+    )
+    parser.add_argument("--name", default="")
+    parser.add_argument("--port", type=int, default=80)
+    args = parser.parse_args()
+    address = _own_address()
+    board = make(args.board.replace("-", " "), args.name, address)
+    board.mac = "02:00:" + ":".join(f"{int(n):02x}" for n in address.split("."))
+    serve(board, port=args.port)
+    print(f"{board.name} ({board.model}) on http://{address}:{args.port}", flush=True)
+    announce(board)
+
+
+if __name__ == "__main__":
+    main()

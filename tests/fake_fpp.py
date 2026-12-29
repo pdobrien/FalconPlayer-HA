@@ -14,6 +14,8 @@ from typing import Any
 
 from aiohttp import web
 
+from .fake_boards import Board, ask_board
+
 
 def song(name: str, **more: Any) -> dict[str, Any]:
     """An item of a playlist with a sequence and its music."""
@@ -248,6 +250,8 @@ class FakeFpp:
         self.unreachable = False  # only for Home Assistant
         # The other controllers on the network of the show, by address
         self.wired: dict[str, FakeFpp] = {}
+        # Controllers of other makers there, by address
+        self.boards: dict[str, Board] = {}
         self.obeys = False  # goes off when it is told to shut down
         self.plugins_away = False
         # What the plugins and Remote Falcon answer; None for nothing useful
@@ -313,7 +317,8 @@ class FakeFpp:
         if path == "fppd/status" and get:
             return web.json_response(self.status())
         if path == "fppd/multiSyncSystems" and get:
-            return web.json_response({"systems": self.peers, "Status": "OK"})
+            boards = [board.peer(address=ip) for ip, board in self.boards.items()]
+            return web.json_response({"systems": self.peers + boards, "Status": "OK"})
         if path == "system/info" and get:
             return web.json_response(self.info())
         if (
@@ -321,7 +326,15 @@ class FakeFpp:
             and get
             and (hosts := request.query.getall("ip[]", []))
         ):
-            return web.json_response({host: self._ask(host) for host in hosts})
+            kind = request.query.get("type", "FPP")
+            return web.json_response(
+                {
+                    host: ask_board(self.boards[host], kind)
+                    if host in self.boards
+                    else self._ask(host)
+                    for host in hosts
+                }
+            )
         if path == "system/status" and get:
             data = self.status() if self.running else {"fppd": "Not Running"}
             data |= {
