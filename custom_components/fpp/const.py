@@ -97,6 +97,9 @@ WIFI_QUALITIES: Final = [WIFI_EXCELLENT, WIFI_GOOD, WIFI_FAIR, WIFI_WEAK]
 # FPP publishes under <prefix>/falcon/player/<HostName>/...
 MQTT_BASE: Final = "falcon/player"
 
+# Older versions may work, but nobody looks at them any more.
+OLDEST_FPP: Final = (9, 5)
+
 # MultiSync type ids 0x01-0x7F are real FPP instances. Everything above is
 # third-party hardware (Falcon, WLED, ESPixelStick, ...) without FPP's API.
 FPP_TYPE_IDS: Final = range(0x01, 0x80)

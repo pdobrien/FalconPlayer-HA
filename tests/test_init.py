@@ -5,10 +5,15 @@ from datetime import timedelta
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    issue_registry as ir,
+)
 from homeassistant.util import dt as dt_util
 import pytest
 
+from custom_components.fpp.const import DOMAIN
 from custom_components.fpp.diagnostics import async_get_config_entry_diagnostics
 
 from .conftest import add
@@ -500,3 +505,19 @@ async def test_ignored_warnings(
     assert len(look()[1]) == 2
     await ignore(second, False)
     assert "ignored_warnings" not in entry.options
+
+
+async def test_too_old(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    """Someone with an old FPP hears that it needs an update."""
+    fpp.version = "8.5.1-24-gfeb557eb"
+    entry = await add(hass, fpp)
+    issues = ir.async_get(hass)
+    key = (DOMAIN, f"old_fpp_{entry.entry_id}")
+    assert issues.async_get_issue(*key).translation_placeholders == {
+        "name": "FPP",
+        "version": "8.5.1-24-gfeb557eb",
+        "oldest": "9.5",
+    }
+    fpp.version = "9.5.3"
+    await entry.runtime_data.system.async_refresh()
+    assert issues.async_get_issue(*key) is None

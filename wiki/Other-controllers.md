@@ -34,7 +34,7 @@ A Genius can measure its ports too, but how it tells is not known here. With a G
 Most receivers only listen, so nothing can tell whether they work. Falcon V5 receivers answer:
 
 - **On a Falcon V5 controller,** each receiver is listed with the current and fuse of its ports. When one answered before and stops, that is a problem. One that never answered since Home Assistant started is only mentioned in the check before the show.
-- **On a controller with FPP** and the hardware to hear them, their ports are on the [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card) with their current. During a show, you hear about a receiver that has not answered since FPP started. FPP keeps the last answer forever, so it cannot tell when one stops later.
+- **On a controller with FPP** and the hardware to hear them, their ports are on the [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card) with their current. During a show, you hear about a Falcon V5 receiver that has not answered since FPP started. FPP keeps the last answer forever, so it cannot tell when one stops later.
 
 What arrives from a receiver is the current, fuse and number of pixels of each port. A voltage or temperature does not.
 
@@ -51,6 +51,6 @@ In the [check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/
 
 Home Assistant asks your player, and your player asks the controller, as FPP's own MultiSync page does. So this also works when the controllers are on a network that Home Assistant cannot reach. A controller that does not answer three times in a row is gone.
 
-FPP only passes on the first page of what a Falcon says. For the rest, which is the ports and the temperatures of old firmware, the question goes through the player to the controller itself. FPP forwards such questions since version 9.5. With older versions, Home Assistant asks the controller directly, if it can, after checking that it has the same name as the one that FPP means.
+FPP only passes on the first page of what a Falcon says. For the rest, which is the ports and the temperatures of old firmware, the question goes through the player to the controller itself. If FPP cannot forward it, Home Assistant asks the controller directly, after checking that it has the same name as the one that FPP means.
 
 Everything here only reads. Nothing is ever changed on these controllers. The answer of a Falcon also has the password of its Wi-Fi in it. That is never kept or shown.

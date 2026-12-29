@@ -1,5 +1,6 @@
 """Controllers of other makers, read through the player."""
 
+from copy import deepcopy
 from datetime import timedelta
 from functools import partial
 import json
@@ -9,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
 
-from custom_components.fpp import boards as module
+from custom_components.fpp import boards as module, power
 from custom_components.fpp.boards import (
     FALCON_V3,
     FALCON_V4,
@@ -249,7 +250,7 @@ async def test_gone(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
 async def test_without_fpp_in_between(
     hass: HomeAssistant, fpp: FakeFpp, card: Card, monkeypatch, freezer
 ) -> None:
-    """FPP before 9.5 does not forward questions, so ask the board itself."""
+    """If FPP cannot forward questions, ask the board itself."""
     board = Falcon("Garage", "10.0.0.7", kind="F48v5")
     fpp.boards = {"10.0.0.7": board}
     fpp.forwards = False
@@ -331,7 +332,7 @@ async def test_others(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
 
 
 async def test_old_fpp(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
-    """FPP 8 and 9 know no ID of such a board, so its address has to do."""
+    """FPP 9 knows no ID of such a board, so its address has to do."""
     board = Genius("Roof", "10.0.0.8")
     old = {"uuid": "", "type": "Unknown System Type", "model": ""}
     board.peer = lambda **more: Genius.peer(board, **more) | old
@@ -349,8 +350,6 @@ async def test_receiver_that_never_answered(hass: HomeAssistant, fpp: FakeFpp) -
     entry = await add(hass, fpp)
     data = entry.runtime_data
     before = controller_problems(hass, [entry])[0]
-    from custom_components.fpp import power
-
     (receiver, *_) = power.async_receivers(hass, entry)
     numbers = [name.rstrip("ABCDEF") for name in receiver.ports]
     letter = receiver.ports[0][len(numbers[0]) :] or "A"
@@ -366,6 +365,15 @@ async def test_receiver_that_never_answered(hass: HomeAssistant, fpp: FakeFpp) -
     fpp.play("Show")
     await data.status.async_refresh()
     expected = f"Receiver {receiver.name} of {entry.title} does not answer"
+    # The board hears receivers of any kind, but only one kind answers.
+    assert receiver.kind != "Falcon v5"
+    assert controller_problems(hass, [entry])[0] == before
+    outputs = deepcopy(fpp.strings)
+    for port in outputs["channelOutputs"][0]["outputs"]:
+        if port.get("virtualStringsB"):
+            port["differentialType"] = 11
+    fpp.strings = outputs
+    await data.system.async_refresh()
     assert expected in controller_problems(hass, [entry])[0]
     fpp.ports = ports
     await data.hardware.async_refresh()

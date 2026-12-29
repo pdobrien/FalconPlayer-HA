@@ -32,6 +32,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util.hass_dict import HassKey
 
+from .api import FALCON_V5_RECEIVER
 from .boards import async_boards as async_others
 from .const import (
     CONF_ALWAYS_POWERED,
@@ -145,7 +146,8 @@ def async_receiver_problems(hass: HomeAssistant, entry: FppConfigEntry) -> list[
 def async_silent_receivers(entry: FppConfigEntry) -> list[str]:
     """Return which Falcon V5 receivers never answered FPP.
 
-    FPP asks them while it sends to the lights, and only on some boards. It
+    FPP asks them while it sends to the lights, and only on some boards. Those
+    boards can hear receivers of any kind, but only this kind answers. It
     remembers the last answer for good, so one that stops later goes unnoticed.
     """
     data = entry.runtime_data
@@ -154,7 +156,9 @@ def async_silent_receivers(entry: FppConfigEntry) -> list[str]:
     ports, listening = data.hardware.data.ports, data.hardware.data.listening
     silent = []
     for receiver in async_receivers(data.status.hass, entry):
-        if outlet_that_is_off(data.status.hass, entry, receiver.key):
+        if receiver.kind != FALCON_V5_RECEIVER or outlet_that_is_off(
+            data.status.hass, entry, receiver.key
+        ):
             continue  # That is told already.
         names = [
             f"{name}{'' if name[-1:].isalpha() else 'A'}" for name in receiver.ports

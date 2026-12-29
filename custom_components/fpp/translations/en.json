@@ -853,7 +853,7 @@
           "name": "Repeat"
         },
         "schedule_protected": {
-          "description": "Keep FPP's scheduler from replacing it. Needs FPP 9.5 or later.",
+          "description": "Keep FPP's scheduler from replacing it.",
           "name": "Protect from schedule"
         },
         "start_item": {
@@ -910,6 +910,12 @@
         }
       },
       "name": "Test lights"
+    }
+  },
+  "issues": {
+    "old_fpp": {
+      "title": "Update FPP on {name}",
+      "description": "{name} runs FPP {version}. This integration only supports FPP {oldest} and later. It may still work, but new features are not made or tested for older versions.\n\nUpdate FPP on the controller, on the About page of its web interface. Do that when no show is coming up."
     }
   }
 }

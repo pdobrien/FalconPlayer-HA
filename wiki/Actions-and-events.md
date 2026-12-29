@@ -21,7 +21,7 @@ data:
 | `repeat` | Repeat until stopped. Off when left out |
 | `start_item` | The item to start with. The first is 1 |
 | `if_not_running` | Do nothing when this playlist is already playing |
-| `schedule_protected` | Keep FPP's scheduler from replacing it. Needs FPP 9.5 or later |
+| `schedule_protected` | Keep FPP's scheduler from replacing it |
 
 ### Stop playlist
 

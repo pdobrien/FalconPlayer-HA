@@ -15,6 +15,7 @@ from homeassistant.helpers import (
     config_validation as cv,
     discovery_flow,
     entity_registry as er,
+    issue_registry as ir,
 )
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
@@ -289,6 +290,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool
     """Unload a controller."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
+    ir.async_delete_issue(hass, DOMAIN, f"old_fpp_{entry.entry_id}")
     _async_unload_card(hass, entry)
     return True
 

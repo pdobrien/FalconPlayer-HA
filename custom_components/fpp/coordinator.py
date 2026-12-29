@@ -7,13 +7,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+import re
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -43,6 +44,7 @@ from .const import (
     DOMAIN,
     LOGGER,
     MODE_REMOTE,
+    OLDEST_FPP,
     SYSTEM_SCAN_INTERVAL,
     TEST_SCAN_INTERVAL,
 )
@@ -401,6 +403,8 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
                 "Could not read presets, commands, models or schedule: %s", err
             )
 
+        if old is None or old.info.version != info.version:
+            self._tell_about_old_version(info.version)
         if old and old.info.version != info.version:
             self._update_device_version(info.version)
         return FppSystemData(
@@ -417,6 +421,26 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
             wifi=wifi,
             models=models,
         )
+
+    def _tell_about_old_version(self, version: str | None) -> None:
+        issue = f"old_fpp_{self.config_entry.entry_id}"
+        numbers = re.match(r"v?(\d+)\.(\d+)", version or "")
+        if numbers and (int(numbers[1]), int(numbers[2])) < OLDEST_FPP:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="old_fpp",
+                translation_placeholders={
+                    "name": self.config_entry.title,
+                    "version": version or "",
+                    "oldest": ".".join(map(str, OLDEST_FPP)),
+                },
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, issue)
 
     def _update_device_version(self, version: str | None) -> None:
         registry = dr.async_get(self.hass)

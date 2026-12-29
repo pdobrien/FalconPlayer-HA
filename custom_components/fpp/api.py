@@ -1,7 +1,6 @@
 """Small async client for the Falcon Player HTTP API.
 
-Only endpoints that exist in FPP 8, 9 and the current development branch are
-used. This module has no Home Assistant imports.
+Only endpoints that exist in FPP 9.5 and later are used. This module has no Home Assistant imports.
 """
 
 from __future__ import annotations
@@ -305,6 +304,10 @@ def parse_strings(data: dict[str, Any]) -> list[FppLights]:
     return ports
 
 
+# The only receivers that answer
+FALCON_V5_RECEIVER = "Falcon v5"
+
+
 def receiver_kind(kind: int) -> str | None:
     """Return the protocol of the smart receivers, from FPP's differentialType."""
     if kind <= 0:
@@ -313,7 +316,7 @@ def receiver_kind(kind: int) -> str | None:
         return "Smart v1"
     if kind <= 9:
         return "Smart v2"
-    return "Falcon v5" if kind <= 15 else "Falcon v4"
+    return FALCON_V5_RECEIVER if kind <= 15 else "Falcon v4"
 
 
 def _cables(ports: dict[int, dict[str, Any]], cape: dict[str, Any]) -> dict[int, int]:
@@ -1193,7 +1196,7 @@ class FppClient:
         }
 
     async def get_playlist_sizes(self) -> dict[str, int]:
-        """Count the items of each playlist. FPP 8 and 9 may not tell."""
+        """Count the items of each playlist. FPP 9 may not tell."""
         data = await self._get("playlists/validate")
         return {
             name: count
@@ -1339,7 +1342,7 @@ class FppClient:
         return _dict(await self._get(f"system/status?type={kind}&{query}"))
 
     async def ask_through(self, address: str, question: dict[str, Any]) -> str | None:
-        """Send a question to a board through FPP, which 9.5 and later forward.
+        """Send a question to a board through FPP, which forwards it.
 
         FPP does not ask for its password there, and the board has no use for it.
         """
