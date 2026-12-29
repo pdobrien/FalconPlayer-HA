@@ -3,6 +3,7 @@
 import copy
 from datetime import datetime
 from typing import Any
+from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -26,12 +27,14 @@ from .evening import (
     Day,
     Scheduler,
     at,
+    automation,
     clock,
     day,
     entry,
 )
+from .test_alerts import PHONE, sent
 
-__all__ = ["day"]  # a fixture
+__all__ = ["day", "sent"]  # fixtures
 
 PLAYER = "media_player.fpp"
 CONTROL_ON = "Remote Falcon - Turn Viewer Control On"
@@ -369,6 +372,47 @@ async def test_turned_off_by_hand(hass: HomeAssistant, day: Day) -> None:
     await day.until("18:30")
     assert "Lights" not in [name for name, _ in log(day)]
     assert hass.states.is_state("automation.lights", "off")
+
+
+async def test_failed(hass: HomeAssistant, day: Day, sent) -> None:
+    """Nobody would see that an automation did not do its part."""
+    await day.begin("16:00", power=True, notify=[PHONE])
+    lights = {
+        **automation("Lights on", "22:01:00"),
+        "actions": [
+            {"action": "test.shaky", "continue_on_error": True},
+            {"repeat": {"count": 1, "sequence": [{"action": "test.broken"}]}},
+            {"event": "ran", "event_data": {"what": "Lights on"}},
+        ],
+    }
+
+    async def broken(_: Any) -> None:
+        raise HomeAssistantError("The lights do not answer.")
+
+    async def shaky(_: Any) -> None:
+        raise HomeAssistantError("One of them does not answer")
+
+    hass.services.async_register("test", "broken", broken)
+    hass.services.async_register("test", "shaky", shaky)
+    outlets = automation("Outlets", "17:15:00")
+    # With a condition, it is right that nothing happens.
+    doors = {
+        **automation("Doors", "17:10:00"),
+        "conditions": [{"condition": "template", "value_template": "{{ false }}"}],
+    }
+    with patch(
+        "homeassistant.config.load_yaml_config_file",
+        return_value={"automation": [outlets, doors, lights]},
+    ):
+        await hass.services.async_call("automation", "reload", blocking=True)
+    await change(day, "17:20", "22:14")
+    await day.until("18:00")
+    assert not any(" failed: " in text for text in day.texts())
+    await day.until("23:30")
+    text = "Lights on failed: The lights do not answer"
+    assert text in day.texts()
+    assert (PHONE, "Light show problem", text) in sent
+    assert "Lights on" not in [what for what, _ in day.log]
 
 
 async def test_two_shows(day: Day, monkeypatch: pytest.MonkeyPatch) -> None:

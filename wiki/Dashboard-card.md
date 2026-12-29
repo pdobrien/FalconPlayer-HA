@@ -74,6 +74,14 @@ Then a controller without power is no longer a surprise:
 
 An outlet that is not available says nothing about what is on it. A controller is then not reachable, as without an outlet.
 
+#### Other things on an outlet
+
+An FM transmitter, moving heads or static light strings are connected to no controller, but they belong to the show. Select **Add something else** below the controllers, give it a name, and choose its outlet. The name is then on the button of that outlet, next to the controllers on it, and in the question before the outlet goes off.
+
+**The show needs it** is on at first. Then the preshow check tells when its outlet is off, and so does a message during a show. Turn it off for things that may be dark while the show plays.
+
+Several things can have the same outlet. Select the outlet next to a name to change or remove it.
+
 #### Shut down first
 
 **Shut down, then turn off** does it properly, for all controllers on that outlet:
@@ -120,6 +128,8 @@ Open a controller for:
 While lights are running, switching a port off takes a second tap, so that you do not do it by accident.
 
 FPP turns the ports on when the lights start and off when they stop, so a port you switch off here comes back with the next show.
+
+**Playing, out of reach:** often only the Wi-Fi of a controller is gone, and it goes on playing, because FPP does not need Home Assistant for that. If another controller can still reach it, for example over a cable between them, the card tells that it still plays, which song, and what FPP warns about. Until it is back, you cannot control it. [How it knows](https://github.com/pdobrien/FalconPlayer-HA/wiki/How-it-works#when-a-controller-does-not-answer)
 
 A fuse trips because a port draws too much, often because of water or a damaged wire. Look at the props on that port before you reset it. If the cause is still there, it trips again.
 

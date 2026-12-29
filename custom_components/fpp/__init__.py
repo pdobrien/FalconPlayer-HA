@@ -49,6 +49,7 @@ from .pixels import DATA_PIXELS, PixelCounts
 from .plugins import FppPluginCoordinator, RemoteFalconCoordinator, wants_tags
 from .power import DATA_POWER_UPS, PowerUps
 from .push import FppPush
+from .relay import DATA_RELAY, Relay
 from .services import async_setup_services
 from .shutdown import DATA_SHUTDOWNS, Shutdowns
 from .skip import DATA_SKIPS, async_setup_skips
@@ -75,6 +76,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await wiring.async_load()
     hass.data[DATA_SHUTDOWNS] = Shutdowns(hass)
     hass.data[DATA_POWER_UPS] = PowerUps(hass)
+    hass.data[DATA_RELAY] = Relay(hass)
     pixels = hass.data[DATA_PIXELS] = PixelCounts(hass)
     await pixels.async_load()
     levels = hass.data[DATA_LEVELS] = LevelStore(hass, BRIGHTNESS)

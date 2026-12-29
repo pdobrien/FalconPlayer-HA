@@ -120,6 +120,7 @@ function modernize({
 const PULSEMESH_STATS = "https://pulsemesh.io/dashboard";
 const DAY = 864e5;
 const ALWAYS = "always"; // in place of an outlet
+const STALLED = /main loop is stalled/; // a warning of FPP while the lights stand still
 const START_TIME = 18e4; // for a controller that just got power
 const WIFI = { excellent: 4, good: 3, fair: 2, weak: 1 }; // bars
 
@@ -378,7 +379,7 @@ const STYLE = `
     color: var(--secondary-text-color); }
   .field.outlet { grid-template-columns: minmax(0, 1fr) 180px; gap: 4px 10px; align-items: center;
     color: var(--primary-text-color); }
-  .field.outlet small { display: block; font-size: 12px; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+  .field.outlet small { display: block; font-size: 12px; font-weight: 400; color: var(--secondary-text-color); overflow-wrap: anywhere; }
   .field.outlet select { padding: 0 30px 0 10px; font-size: 14px; }
   .field.outlet.receiver { padding-left: 14px; }
   .field.outlet:not(.receiver):not(:first-child) { margin-top: 10px; }
@@ -477,6 +478,9 @@ const STYLE = `
   .minutes input { border-radius: 0; border-width: 1px 0; padding: 0; text-align: center; appearance: textfield; }
   .minutes input::-webkit-inner-spin-button { appearance: none; margin: 0; }
   label.lasting { display: flex; gap: 12px; align-items: center; min-height: 44px; font-size: 14px; cursor: pointer; }
+  .lasting small { display: block; font-size: 13px; color: var(--secondary-text-color); }
+  .field.outlet > button { min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fields.thing { padding: 12px; border-radius: 12px; border: 1px solid var(--divider-color); }
   .lasting input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
   .expand b { font-weight: 600; color: var(--primary-text-color); }
   .moves { margin: 0; padding: 0; list-style: none; font-size: 14px; }
@@ -762,7 +766,9 @@ class FppCard extends HTMLElement {
 
   /** Also follow what is not part of a controller. */
   _watchExtras() {
-    const outlets = Object.values(this._power ?? {}).flatMap((one) => [one.outlet, ...one.receivers.map(({ outlet }) => outlet)]);
+    const outlets = Object.values(this._power ?? {}).flatMap((one) => 
+      [one, ...one.receivers, ...(one.things ?? [])].map(({ outlet }) => outlet),
+    );
     this._extras = [...this._picked, ...outlets.filter((id) => id && id !== ALWAYS)];
   }
 
@@ -1284,9 +1290,43 @@ class FppCard extends HTMLElement {
                   "p",
                   { className: "muted" },
                   "While its outlet is off, a controller is off on purpose, and not a problem. A receiver cannot tell " +
-                    "whether it has power, so its outlet does. An outlet that is not listed: add it under Outlets and switches in the settings of this card.",
+                    "whether it has power, so its outlet does. Something else is what FPP knows nothing about, such as an FM transmitter or moving heads. " +
+                    "An outlet that is not listed: add it under Outlets and switches in the settings of this card.",
                 ),
                 ref("outletError", el("p", { className: "failed", role: "alert", hidden: true })),
+                ref("thingAdd", el("button", { type: "button", onclick: () => this._editThing({}) }, "Add something else")),
+                ref(
+                  "thingForm",
+                  el(
+                    "form",
+                    { className: "fields thing", hidden: true, onsubmit: (event) => this._saveThing(event) },
+                    el(
+                      "label",
+                      { className: "field" },
+                      "Name",
+                      ref("thingName", el("input", { type: "text", maxLength: 60, required: true, placeholder: "FM transmitter" })),
+                    ),
+                    el(
+                      "label",
+                      { className: "field" },
+                      "Outlet",
+                      el("span", { className: "pick" }, ref("thingOutlet", el("select"))),
+                    ),
+                    el(
+                      "label",
+                      { className: "lasting" },
+                      ref("thingNeeded", el("input", { type: "checkbox" })),
+                      el("span", {}, "The show needs it", el("small", {}, "You hear about it when its outlet is off")),
+                    ),
+                    el(
+                      "div",
+                      { className: "row" },
+                      el("button", { className: "grow main" }, "Save"),
+                      ref("thingRemove", el("button", { type: "button", className: "grow", onclick: () => this._changeThing(null) }, "Remove")),
+                      el("button", { type: "button", className: "grow", onclick: () => this._editThing(undefined) }, "Cancel"),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -1449,9 +1489,11 @@ class FppCard extends HTMLElement {
       if (!this._controllers.includes(controller)) continue;
       const player = this._state(controller, "media_player.player");
       const away = missing(player);
+      const heard = this._heard(controller);
       // The title tells about the player. While it is off, the others usually are too.
-      if ((controller === this._main && (away || player.state === "off")) || (away && missing(main))) continue;
+      if ((controller === this._main && ((away && !heard) || player?.state === "off")) || (away && !heard && missing(main))) continue;
       const { level, problems } = this._problems(controller);
+      if (controller === this._main && heard) problems.shift();
       errors.push(...problems.map((text) => ({ level, text: `${controller.name}: ${text}`, block: "controllers", item })));
     }
     for (const { kind, controller, item, lamp, name } of this._services.values()) {
@@ -1482,6 +1524,13 @@ class FppCard extends HTMLElement {
           item: this._tailscale.item,
         })),
       );
+    }
+    if (this._isRunning(this._main)) {
+      for (const { name, outlet, needed } of this._things()) {
+        const state = needed && this._hass.states[outlet];
+        if (state?.state !== "off") continue;
+        errors.push({ level: "bad", text: `${name} has no power: ${state.attributes.friendly_name ?? outlet} is off`, block: "entities" });
+      }
     }
     const check = this._showCheck();
     if (check?.state === "not_ready" && this._isChecked(check)) {
@@ -2090,6 +2139,17 @@ class FppCard extends HTMLElement {
     return { word: "Starting", text: `${name} is on. The controller needs a moment to start.` };
   }
 
+  /** What another controller tells about one that Home Assistant cannot reach. */
+  _heard(controller) {
+    if (!missing(this._state(controller, "media_player.player"))) return undefined;
+    return this._power?.[controller?.id]?.heard ?? undefined;
+  }
+
+  /** What someone added that only has an outlet, such as an FM transmitter. */
+  _things() {
+    return this._controllers.flatMap(({ id }) => (this._power?.[id]?.things ?? []).map((thing) => ({ ...thing, id })));
+  }
+
   /** The receivers of a controller whose outlet is off, by outlet. */
   _darkReceivers(controller) {
     const off = new Map();
@@ -2124,6 +2184,8 @@ class FppCard extends HTMLElement {
         of(other).names.push(`${controller.name} receiver${names.length > 1 ? "s" : ""} ${names.join(", ")}`);
       }
     }
+    const things = this._things();
+    for (const { name, outlet } of things) if (outlet) of(outlet).names.push(name);
     const outlets = [...powered.keys()];
     const others = config.power.filter((id) => !powered.has(id));
     // A list from before keeps working until Home Assistant has the new version.
@@ -2134,6 +2196,7 @@ class FppCard extends HTMLElement {
       const { outlet, receivers = [] } = power?.[id] ?? {};
       return [outlet, ...receivers.map((receiver) => receiver.outlet)];
     });
+    all.push(...things.map(({ outlet }) => outlet));
     const known = all.filter(Boolean).length;
     setText(refs.outletKnown, known === all.length ? `All ${known} assigned` : `${known} of ${all.length} assigned`);
     setHidden(refs.switchesSection, !others.length);
@@ -2156,10 +2219,12 @@ class FppCard extends HTMLElement {
         : running.includes(this._main) ? " This ends the show."
           : ` The show goes on without ${several ? "them" : "it"}.`;
       const { error } = shutdownOf(this._cutting) ?? {};
+      const too = things.filter(({ outlet: id }) => id === this._cutting).map(({ name }) => name);
+      const also = too.length ? ` It also turns off ${new Intl.ListFormat("en").format(too)}.` : "";
       setText(
         refs.cutText,
         `${error ? `${error}. ` : ""}${names} ${several ? "are" : "is"} still running on ${outlet}. ` +
-          `Cutting the power can damage ${several ? "their SD cards" : "its SD card"}.${show}`,
+          `Cutting the power can damage ${several ? "their SD cards" : "its SD card"}.${also}${show}`,
       );
     }
     setText(refs.outletsCount, outlets.length ? `${lit} of ${outlets.length} on` : "");
@@ -2274,16 +2339,68 @@ class FppCard extends HTMLElement {
     refs.outletButton.setAttribute("aria-expanded", String(open));
     setHidden(refs.outletError, true);
     if (open) this._showOutletForm();
+    else this._editThing(undefined);
+  }
+
+  /** Name something and choose its outlet: a new one, one that is there, or none. */
+  _editThing(thing) {
+    const { _refs: refs } = this;
+    this._thing = thing;
+    setHidden(refs.thingForm, !thing);
+    setHidden(refs.thingAdd, Boolean(thing));
+    if (!thing) return;
+    setHidden(refs.outletError, true);
+    refs.thingName.value = thing.name ?? "";
+    refs.thingNeeded.checked = thing.needed ?? true;
+    setHidden(refs.thingRemove, !thing.key);
+    setOptions(refs.thingOutlet, this._outletChoices(thing.outlet, false), thing.outlet ?? "");
+    refs.thingName.focus();
+  }
+
+  _saveThing(event) {
+    event.preventDefault();
+    const { thingName, thingOutlet, thingNeeded } = this._refs;
+    const name = thingName.value.trim();
+    if (name) this._changeThing({ name, outlet: thingOutlet.value || null, needed: thingNeeded.checked });
+  }
+
+  async _changeThing(thing) {
+    const { outletError } = this._refs;
+    const { key, id = (this._main ?? this._controllers[0]).id } = this._thing;
+    try {
+      await this._hass.callWS({
+        type: `${PLATFORM}/power/thing`,
+        device_id: id,
+        thing,
+        ...(key ? { key } : {}),
+      });
+      this._editThing(undefined);
+    } catch (error) {
+      const text = error.code === "unknown_command" ? "Restart Home Assistant to use this." : `Could not save this: ${error.message}`;
+      setText(outletError, text);
+      setHidden(outletError, false);
+    }
+  }
+
+  /** The outlets to choose from. */
+  _outletChoices(chosen, always = true) {
+    const ids = [...new Set([...this._config.power, chosen])].filter((one) => one && one !== ALWAYS);
+    return [
+      ["", "Not known"],
+      ...(always ? [[ALWAYS, "Permanently powered"]] : []),
+      ...ids.map((one) => [one, this._hass.states[one]?.attributes.friendly_name ?? one]),
+    ];
   }
 
   /** For each controller, where its power comes from. */
   _showOutletForm() {
-    const { _refs: refs, _config: config, _hass: hass } = this;
+    const { _refs: refs } = this;
     const lines = this._controllers.flatMap(({ id, name }) => [
       { id, name },
       ...(this._power[id]?.receivers ?? []).map(({ key, name: ports, props }) => ({ id, name, key, ports, props })),
     ]);
-    const key = JSON.stringify(lines);
+    const things = this._things();
+    const key = JSON.stringify([lines, things]);
     if (refs.outletFields.dataset.key !== key) {
       refs.outletFields.dataset.key = key;
       refs.outletFields.replaceChildren(
@@ -2302,18 +2419,23 @@ class FppCard extends HTMLElement {
             el("span", { className: "pick" }, select),
           );
         }),
+        ...things.map((thing) => {
+          const { name, needed, outlet } = thing;
+          const known = outlet ? this._hass.states[outlet]?.attributes.friendly_name ?? outlet : "Not known";
+          return el(
+            "div",
+            { className: "field outlet" },
+            el("span", {}, el("span", {}, name), ...(needed ? [] : [el("small", {}, "The show does not need it")])),
+            el("button", { type: "button", "aria-label": `Change ${name}`, onclick: () => this._editThing(thing) }, known),
+          );
+        }),
       );
     }
     const selects = refs.outletFields.querySelectorAll("select");
     lines.forEach(({ id, key: receiver }, index) => {
       const { outlet, receivers = [] } = this._power[id] ?? {};
       const chosen = (receiver === undefined ? outlet : receivers.find((one) => one.key === receiver)?.outlet) ?? "";
-      const ids = [...new Set([...config.power, chosen])].filter((one) => one && one !== ALWAYS);
-      setOptions(
-        selects[index],
-        [["", "Not known"], [ALWAYS, "Permanently powered"], ...ids.map((one) => [one, hass.states[one]?.attributes.friendly_name ?? one])],
-        chosen,
-      );
+      setOptions(selects[index], this._outletChoices(chosen), chosen);
     });
   }
 
@@ -2547,6 +2669,13 @@ class FppCard extends HTMLElement {
     if (missing(player)) {
       const away = this._away(this._main);
       if (away) return [away.word, away.text];
+      const heard = this._heard(this._main);
+      if (heard) {
+        const { name } = this._main;
+        const look = `Home Assistant cannot reach ${name}, so look at its Wi-Fi or its cable.`;
+        if (heard.plays) return ["Still playing", `${heard.playing ? `${heard.playing}. ` : ""}${look}`];
+        return heard.running ? ["Out of reach", `${heard.by} can still reach it. ${look}`] : ["FPP is not running", look];
+      }
       const always = this._power?.[this._main?.id]?.outlet === ALWAYS;
       return ["Not reachable", always ? "It always has power, so look at its network." : "The controller is off, or not on the network."];
     }
@@ -3796,7 +3925,7 @@ class FppCard extends HTMLElement {
     setText(
       row.status,
       [
-        missing(status) ? (this._away(controller)?.word ?? "Not reachable") : this._hass.formatEntityState(status),
+        missing(status) ? (this._away(controller)?.word ?? (this._heard(controller)?.plays ? "Playing, out of reach" : "Not reachable")) : this._hass.formatEntityState(status),
         // The show lists the problems. Without it, there is more inside.
         problems.length && !missing(this._state(controller, "media_player.player"))
           ? `${problems.length} ${problems.length === 1 ? "problem" : "problems"}`
@@ -4062,7 +4191,7 @@ class FppCard extends HTMLElement {
   /** Whether lights are running, here or on the player that it follows. */
   _isRunning(controller) {
     return [controller, this._main].some((one) =>
-      ["playing", "paused"].includes(this._state(one, "media_player.player")?.state),
+      ["playing", "paused"].includes(this._state(one, "media_player.player")?.state) || this._heard(one)?.plays,
     );
   }
 
@@ -4538,6 +4667,13 @@ class FppCard extends HTMLElement {
     const player = this._state(controller, "media_player.player");
     if (missing(player)) {
       const away = this._away(controller);
+      const heard = away ? undefined : this._heard(controller);
+      if (heard) {
+        const { running, plays, warnings } = heard;
+        const what = plays ? "but it still plays" : running ? "but it is on" : "and FPP is not running";
+        const good = plays && !warnings.some((text) => STALLED.test(text));
+        return { level: good ? "warn" : "bad", problems: [`Out of reach, ${what}`, ...warnings] };
+      }
       if (!away) return { level: "bad", problems: ["Not reachable"] };
       // With the lights of the others on, someone would like to know.
       const alone = away.word === "Off" && this._isRunning(controller);
@@ -4569,6 +4705,7 @@ class FppCard extends HTMLElement {
     }
     const warnings = this._state(controller, "binary_sensor.warnings");
     if (warnings?.state === "on") problems.push(...(warnings.attributes.warnings ?? []));
+    if (problems.some((text) => STALLED.test(text))) level = "bad";
     let restart;
     const needed = this._state(controller, "binary_sensor.restart_needed");
     if (needed?.state === "on") {

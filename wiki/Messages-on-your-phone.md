@@ -1,7 +1,7 @@
 The integration can send them by itself. Open the options of your player's integration entry, select **Show check and messages**, and choose who gets them: phones with the Home Assistant app, or anything else that Home Assistant can send messages to. The phones and the messages about the check are also under [Preshow check](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#preshow-check) on the dashboard card. Then switch each kind on or off:
 
 - Everything is ready for the show, or something is wrong, from the check before it. **Check show now** sends one right away, which is a good way to try it. While the automatic check is busy, close to the show, only the card shows the result when you select it.
-- Problems during the show, and when they are solved: tripped fuses, controllers that drop out or do not play along, FPP that stopped, and a lost connection to Remote Falcon or PulseMesh. Only what lasts longer than a minute counts, and turning everything off after the show is no problem. What happens a second time during the same show is told once more, and from then on only when it lasts 10 minutes.
+- Problems during the show, and when they are solved: tripped fuses, controllers that drop out or do not play along, FPP that stopped, and a lost connection to Remote Falcon or PulseMesh. Also an outlet that is off although the show needs it, and an automation that failed after you changed the times of the show. Only what lasts longer than a minute counts, and turning everything off after the show is no problem. What happens a second time during the same show is told once more, and from then on only when it lasts 10 minutes.
 - Song requests, with a least time between messages. With a Remote Falcon API token, you hear about them when a visitor asks, and otherwise when the song is about to play.
 
 Messages about rain, snow and wind are apart from this. See [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts).
@@ -33,6 +33,6 @@ During a show, all problems are compared every 15 seconds.
 | The same problem comes back | A message, which says that it keeps coming back |
 | It comes back again | A message only when it lasts 10 minutes, and that it is solved only when it stays away for 10 minutes |
 
-Problems that come at the same time are in one message, with at most eight lines. While the player cannot be reached, nothing is called solved, because then nobody knows. The show counts as over when FPP has been idle for a minute, and then everything is forgotten.
+Problems that come at the same time are in one message, with at most eight lines. A controller that cannot be reached may still play. If another controller knows that, the message says so, and you get another one if it is gone for good. While the player cannot be reached, nothing is called solved, because then nobody knows. The show counts as over when FPP has been idle for a minute, and then everything is forgotten.
 
 Messages go through the action `notify.send_message`, so anything with a notify entity can get them.

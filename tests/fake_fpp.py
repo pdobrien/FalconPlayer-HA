@@ -245,6 +245,9 @@ class FakeFpp:
         self.contents: dict[str, list[str]] = {}
         self.scheduler_enabled = 1
         self.off = False  # no power
+        self.unreachable = False  # only for Home Assistant
+        # The other controllers on the network of the show, by address
+        self.wired: dict[str, FakeFpp] = {}
         self.obeys = False  # goes off when it is told to shut down
         self.plugins_away = False
         # What the plugins and Remote Falcon answer; None for nothing useful
@@ -276,9 +279,20 @@ class FakeFpp:
             await self._runner.cleanup()
             self._runner = None
 
+    def _ask(self, host: str) -> dict[str, Any]:
+        """Answer for another controller, like www/api/controllers/system.php."""
+        other = self.wired.get(host)
+        if other is None or other.off:
+            return {"status_name": "unreachable"}
+        if other.password is not None:
+            return {"status_name": "password"}
+        if not other.running:
+            return {"status_name": "not running"}
+        return other.status()
+
     async def _handle(self, request: web.Request) -> web.StreamResponse:
         path = request.path.removeprefix("/api/")
-        if self.off:
+        if self.off or self.unreachable:
             assert request.transport
             request.transport.close()
             return web.Response()
@@ -302,6 +316,12 @@ class FakeFpp:
             return web.json_response({"systems": self.peers, "Status": "OK"})
         if path == "system/info" and get:
             return web.json_response(self.info())
+        if (
+            path == "system/status"
+            and get
+            and (hosts := request.query.getall("ip[]", []))
+        ):
+            return web.json_response({host: self._ask(host) for host in hosts})
         if path == "system/status" and get:
             data = self.status() if self.running else {"fppd": "Not Running"}
             data |= {

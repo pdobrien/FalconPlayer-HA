@@ -30,12 +30,14 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
+from .alerts import async_send
 from .api import FppError, FppScheduled, FppShow, FppStatus, parse_schedule
 from .check import DATA_CHECKS, is_there
 from .const import (
     CMD_SHUTDOWN,
     CMD_STOP,
     CMD_VIEWER_CONTROL_OFF,
+    CONF_ALERT_PROBLEMS,
     CONF_LATER_AUTOMATIONS,
     DOMAIN,
     LOGGER,
@@ -552,7 +554,7 @@ class Skips:
                     and item.at <= now
                     and self._hass.states.is_state(item.entity_id, STATE_ON)
                 ):
-                    async_run(self._hass, item.entity_id, item.trigger)
+                    self.async_run(entry, item.entity_id, item.trigger)
         await self.async_work(key)
         self.async_refresh(entry)
 
@@ -598,6 +600,25 @@ class Skips:
     def async_note(self, entry: FppConfigEntry, problem: bool, text: str) -> None:
         """Add a line to the logs."""
         self._hass.data[DATA_JOURNALS].async_add(entry, FPP, problem, text)
+
+    @callback
+    def async_run(
+        self, entry: FppConfigEntry, entity_id: str, trigger: dict[str, Any] | None
+    ) -> None:
+        """Run an automation at another time than usual."""
+        async_run(
+            self._hass,
+            entity_id,
+            trigger,
+            lambda why: self.async_failed(entry, entity_id, why),
+        )
+
+    @callback
+    def async_failed(self, entry: FppConfigEntry, entity_id: str, why: str) -> None:
+        """Tell that an automation did not do what it should."""
+        text = f"{name_of(self._hass, entity_id)} failed: {why.rstrip('.')}"
+        self.async_note(entry, True, text)
+        async_send(self._hass, entry, CONF_ALERT_PROBLEMS, "Light show problem", [text])
 
     # Step by step
 
@@ -654,7 +675,7 @@ class Skips:
                     skip.looks += 1
                     known.changed, known.again = True, 0
             moves = len(known.moves)
-            coming += await self.times.async_work(known)
+            coming += await self.times.async_work(entry, known)
             if len(known.moves) != moves:
                 self.async_tell(entry_id)
             for move in known.moves:

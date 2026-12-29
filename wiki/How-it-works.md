@@ -21,6 +21,7 @@ Each controller is asked separately. Your lights never wait for Home Assistant: 
 | Which plugins are installed | Every 5 minutes | `plugin` |
 | Remote Falcon and PulseMesh | Every 10 seconds during a show, otherwise every 30 | Their own status pages on the player. That of PulseMesh is on port 8089 |
 | Tailscale | Every 5 minutes during a show, otherwise every minute | The same |
+| Another controller that is out of reach | Every 15 seconds, and every 5 minutes if nobody knows it | `fppd/multiSyncSystems`, `system/status?ip[]=…` on a controller that answers |
 | Logs | Every minute during a show, otherwise every 5. Every 15 seconds while you look at them. Only files that grew | `file/Logs/…` |
 
 This is about 20 small requests a minute for a controller without plugins, and about 30 when it measures current or has the brightness plugin. You can lower this with the [update interval](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#power-updates-mqtt-and-lights).
@@ -36,6 +37,8 @@ One lost request says little, above all on Wi-Fi. So the integration keeps the l
 If a controller is off when Home Assistant starts, Home Assistant itself tries again less and less often, in the end every ten minutes. So the integration looks every 10 seconds until the controller answers. When you chose its [outlet](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power), it waits for that to be on first.
 
 A name that ends in *.local* is looked up with multicast DNS and is only valid for two minutes. Weak Wi-Fi often loses multicast, while everything else still gets through. So the integration remembers the last address and uses it until the name is back, after checking that the same controller still answers there.
+
+**Out of reach, but still there.** While a controller does not answer, the integration asks the others about it every 15 seconds. FPP can ask one controller for the status of another, as its MultiSync page does (`system/status?ip[]=…`), and it knows all the addresses that a controller has announced, including those on a network of the show that Home Assistant cannot reach. From the answer, the integration only takes what plays and the warnings. Without an answer, it asks less and less often, in the end every five minutes. It asks nothing while the [outlet](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power) of the controller is off.
 
 Controllers are recognized by the ID that FPP gives them, not by their address. That is why a controller can move to another address without becoming a new device.
 

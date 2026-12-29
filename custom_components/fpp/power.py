@@ -4,7 +4,8 @@ Many people only power their controllers for the show. When Home Assistant
 knows the outlet of a controller, one that is turned off is no surprise.
 
 Receivers have a power supply of their own, and FPP cannot tell whether one is
-on: they only listen. So their outlet is all there is to go by.
+on: they only listen. So their outlet is all there is to go by. The same goes
+for things that FPP knows nothing about, such as an FM transmitter.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from .const import (
     CONF_ALWAYS_POWERED,
     CONF_POWER_SWITCH,
     CONF_RECEIVER_POWER,
+    CONF_THINGS,
     DOMAIN,
 )
 from .coordinator import FppConfigEntry
@@ -56,6 +58,23 @@ class Receiver:
     kind: str | None
     ports: tuple[str, ...]
     props: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Thing:
+    """Something that belongs to the show and only has an outlet."""
+
+    key: str
+    name: str
+    outlet: str | None
+    # Whether someone wants to know when it has no power
+    needed: bool = True
+
+
+@callback
+def async_things(entry: FppConfigEntry) -> list[Thing]:
+    """Return what someone added to the show of a player."""
+    return [Thing(**item) for item in entry.options.get(CONF_THINGS, [])]
 
 
 @callback
@@ -117,6 +136,17 @@ def async_receiver_problems(hass: HomeAssistant, entry: FppConfigEntry) -> list[
         f"{outlet} is off"
         for outlet, names in off.items()
     ]
+
+
+@callback
+def async_thing_problems(hass: HomeAssistant, entry: FppConfigEntry) -> list[str]:
+    """Return what else has no power for the show."""
+    problems = []
+    for thing in async_things(entry):
+        state = hass.states.get(thing.outlet) if thing.needed and thing.outlet else None
+        if state and state.state == STATE_OFF:
+            problems.append(f"{thing.name} has no power: {state.name} is off")
+    return problems
 
 
 class PowerUps:

@@ -20,6 +20,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.util.uuid import random_uuid_hex
 import voluptuous as vol
 
 from .api import FppClient, FppError, default_argument
@@ -40,6 +41,7 @@ from .const import (
     CONF_NOTIFY,
     CONF_POWER_SWITCH,
     CONF_RECEIVER_POWER,
+    CONF_THINGS,
     CONF_WEATHER,
     CONF_WEATHER_NOTIFY,
     CONF_WEATHER_QUIET,
@@ -78,8 +80,10 @@ from .power import (
     DATA_POWER_UPS,
     POWER_DOMAINS,
     async_receivers,
+    async_things,
     outlet_of,
 )
+from .relay import DATA_RELAY
 from .shutdown import DATA_SHUTDOWNS, controllers_on
 from .skip import DATA_SKIPS
 from .testing import PATTERNS
@@ -117,6 +121,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_check_options)
     websocket_api.async_register_command(hass, ws_power)
     websocket_api.async_register_command(hass, ws_choose_power)
+    websocket_api.async_register_command(hass, ws_change_thing)
     websocket_api.async_register_command(hass, ws_shut_down)
     websocket_api.async_register_command(hass, ws_daylight)
     websocket_api.async_register_command(hass, ws_choose_daylight)
@@ -655,12 +660,14 @@ def _controllers(hass: HomeAssistant) -> dict[str, FppConfigEntry]:
 def ws_power(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Send which outlets power the controllers and their receivers.
+    """Send what powers the controllers and what belongs to them.
 
-    And again after changes. This also works while the controllers are off.
+    Also what the others know about one that is out of reach. And again after
+    changes. This also works while the controllers are off.
     """
     shutdowns = hass.data[DATA_SHUTDOWNS]
     power_ups = hass.data[DATA_POWER_UPS]
+    relay = hass.data[DATA_RELAY]
     sent: dict[str, Any] | None = None
 
     @callback
@@ -682,6 +689,8 @@ def ws_power(
                     }
                     for receiver in async_receivers(hass, entry)
                 ],
+                "things": [asdict(thing) for thing in async_things(entry)],
+                "heard": (heard := relay.get(entry)) and heard.as_dict(),
             }
             for device, entry in _controllers(hass).items()
         }
@@ -699,6 +708,7 @@ def ws_power(
         hass.data[DATA_WIRING].async_listen(send),
         shutdowns.async_listen(send),
         power_ups.async_listen(send),
+        relay.async_listen(send),
     ]
 
     @callback
@@ -750,6 +760,53 @@ def ws_choose_power(
         }
     options = {key: item for key, item in entry.options.items() if key not in new}
     options |= {key: item for key, item in new.items() if item}
+    hass.config_entries.async_update_entry(entry, options=options)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/power/thing",
+        vol.Required("device_id"): str,
+        # Without it, this is a new one.
+        vol.Optional("key"): str,
+        # None takes it out.
+        vol.Required("thing"): vol.Any(
+            None,
+            {
+                vol.Required("name"): vol.All(str, vol.Strip, vol.Length(1, 60)),
+                vol.Required("outlet"): vol.Any(None, cv.entity_domain(POWER_DOMAINS)),
+                vol.Required("needed"): bool,
+            },
+        ),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_change_thing(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Add, change or remove something that only has an outlet."""
+    entry = _controllers(hass).get(msg["device_id"])
+    key, new = msg.get("key"), msg["thing"]
+    things = (
+        {thing.key: asdict(thing) for thing in async_things(entry)} if entry else {}
+    )
+    if entry is None or (key is not None and key not in things):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "This is not there any more"
+        )
+        return
+    if new is not None:
+        key = key or random_uuid_hex()
+        things[key] = {"key": key, **new}
+    elif key:
+        del things[key]
+    options = {
+        name: item for name, item in entry.options.items() if name != CONF_THINGS
+    }
+    if things:
+        options[CONF_THINGS] = list(things.values())
     hass.config_entries.async_update_entry(entry, options=options)
     connection.send_result(msg["id"])
 

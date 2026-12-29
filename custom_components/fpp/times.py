@@ -52,7 +52,6 @@ from .moves import (
     WAITING,
     Moved,
     async_hold,
-    async_run,
     async_turn,
     clock,
     describe,
@@ -793,7 +792,7 @@ class Times:
             self._skips.async_note(entry, False, self._text(move, old, lasting, same))
             for entity_id in catch_up if lasting else ():
                 if self._hass.states.is_state(entity_id, STATE_ON):
-                    async_run(self._hass, entity_id, None)
+                    self._skips.async_run(entry, entity_id, None)
         await self._skips.async_work(key)
         if plan.reopen:
             await self._async_reopen(entry)
@@ -875,14 +874,16 @@ class Times:
 
     # The automations, step by step
 
-    async def async_work(self, known: Known) -> list[float | None]:
+    async def async_work(
+        self, entry: FppConfigEntry, known: Known
+    ) -> list[float | None]:
         """Do what is due. Return when to go on."""
         coming: list[float | None] = []
         now = timestamp()
         for move in list(known.moves):
             for step in move.steps:
                 if step.entity_id and move.when(step) != step.at:
-                    coming += await self._async_step(known, move, step)
+                    coming += await self._async_step(entry, known, move, step)
             if now >= move.over:
                 known.moves.remove(move)
                 known.changed = known.changed or bool(known.patches)
@@ -891,7 +892,7 @@ class Times:
         return coming
 
     async def _async_step(
-        self, known: Known, move: Move, step: Step
+        self, entry: FppConfigEntry, known: Known, move: Move, step: Step
     ) -> list[float | None]:
         assert step.entity_id
         coming = [await async_hold(self._hass, step, self._skips.async_save)]
@@ -910,9 +911,11 @@ class Times:
         )
         if now > at + LATE:
             LOGGER.warning("It is too late to run %s", step.entity_id)
+            why = f"Home Assistant was off at {clock(at)}, and now it is too late"
+            self._skips.async_failed(entry, step.entity_id, why)
         elif on:
             LOGGER.debug("Running %s at its new time", step.entity_id)
-            async_run(self._hass, step.entity_id, step.trigger)
+            self._skips.async_run(entry, step.entity_id, step.trigger)
         return coming
 
     # The schedule of FPP

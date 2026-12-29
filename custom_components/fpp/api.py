@@ -960,6 +960,34 @@ class FppClient:
             raise FppResponseError("Unexpected status from FPP")
         return FppStatus.from_json(data)
 
+    async def get_status_of(self, uuid: str | None) -> FppStatus | None:
+        """Ask this controller what another one does, or None if it cannot tell.
+
+        They may share a network that Home Assistant cannot reach.
+        """
+        hosts = [
+            host
+            for peer in await self.get_peers()
+            if peer.uuid == uuid
+            for url in peer.urls
+            if (host := URL(url).host)
+        ]
+        if not hosts:
+            return None
+        query = "&".join(f"ip[]={host}" for host in hosts)
+        answers = _dict(await self._get(f"system/status?{query}"))
+        for host in hosts:
+            data = _dict(answers.get(host))
+            match str(data.get("status_name", "")).lower():
+                case "" | "unknown" | "unreachable":
+                    continue
+                case "not running" | "stopped" | "updating":
+                    return FppStatus()
+                case "password":  # It is there, but does not tell more.
+                    return FppStatus(running=True, state=None)
+            return FppStatus.from_json(data)
+        return None
+
     async def get_queue(self, status: FppStatus) -> FppQueue | None:
         """Get the running playlist, if it still is what the status says."""
         data = _dict(await self._get("fppd/playlist/config"))

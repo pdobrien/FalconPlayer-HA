@@ -7,6 +7,10 @@
 - Look at its *Wi-Fi signal*. -70 dBm or lower is weak. The signal does not show interference, so a good value does not rule out Wi-Fi.
 - Use an IP address instead of a name that ends in *.local*. Select **Reconfigure** in the menu of the controller's entry.
 
+**It is out of reach, but the show goes on.** Then its Wi-Fi or its cable is the problem, and not FPP. If its Wi-Fi signal was good before, look at the antenna, its connectors and the USB adapter.
+
+**The lights go dark between two songs, and FPP warns that its main loop is stalled.** We have seen this on a player whose Wi-Fi was connected, but let nothing through, with MQTT turned on in FPP. Without any Wi-Fi, the songs followed each other as usual. So get the connection right, or unplug the adapter for the evening.
+
 **It is off most of the day.** Turn your controllers off as you like. Home Assistant finds them again within a minute or two after they start. If a smart plug powers them, [choose it on the card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power). Then the card says *Off* in place of *Not reachable*.
 
 ## The cards

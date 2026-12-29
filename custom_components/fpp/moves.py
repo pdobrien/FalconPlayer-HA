@@ -19,6 +19,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.sun import get_astral_event_date
+from homeassistant.helpers.trace import script_execution_get, trace_get
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 import voluptuous as vol
@@ -34,6 +35,12 @@ HOLD = 30
 WAITING = "waiting"
 HELD = "held"
 FREE = "free"
+
+# Why an automation did not even begin
+WHY_NOT = {
+    "failed_single": "it was still running",
+    "failed_max_runs": "it was already running too many times",
+}
 
 
 class Moved(NamedTuple):
@@ -243,15 +250,19 @@ async def async_turn(hass: HomeAssistant, entity_id: str, on: bool) -> None:
 
 @callback
 def async_run(
-    hass: HomeAssistant, entity_id: str, trigger: dict[str, Any] | None
+    hass: HomeAssistant,
+    entity_id: str,
+    trigger: dict[str, Any] | None,
+    failed: Callable[[str], None],
 ) -> None:
-    """Run an automation as if it were its usual time.
+    """Run an automation as if it were its usual time, and tell if it fails.
 
     The action for this does not tell which trigger it is, and then an
     automation that looks at that does nothing.
     """
     component = hass.data.get(DATA_COMPONENT)
     if not (automation := component and component.get_entity(entity_id)):
+        failed("it is not there any more")
         return
     about = {
         **(trigger or {}),
@@ -260,9 +271,30 @@ def async_run(
         "description": "time",
         "entity_id": None,
     }
-    hass.async_create_task(
-        automation.async_trigger({"trigger": about}), f"fpp moved {entity_id}"
-    )
+
+    async def run() -> None:
+        await automation.async_trigger({"trigger": about})
+        # Home Assistant only writes an error to its log. What it remembers of
+        # this run, as for the traces of an automation, tells it here.
+        if (outcome := script_execution_get()) in WHY_NOT:
+            failed(WHY_NOT[outcome])
+        elif outcome == "error":
+            failed(_last_error() or "see the log of Home Assistant")
+
+    hass.async_create_task(run(), f"fpp moved {entity_id}")
+
+
+def _last_error() -> str | None:
+    """Return what stopped the automation that just ran."""
+    steps = [
+        step.as_dict()
+        for steps in (trace_get(clear=False) or {}).values()
+        for step in steps
+    ]
+    # Those inside of another one come after it. Python keeps that order.
+    steps.sort(key=lambda step: step["timestamp"])
+    errors = [str(step["error"]) for step in steps if step.get("error")]
+    return errors[-1] if errors else None
 
 
 async def async_hold(

@@ -30,6 +30,7 @@ from .const import (
 from .coordinator import FppConfigEntry
 from .entity import base_id, device_id
 from .power import outlet_that_is_off
+from .relay import DATA_RELAY, is_still_there
 
 INTERVAL = timedelta(seconds=15)
 # Short interruptions are not worth a message, and neither is their end.
@@ -99,6 +100,11 @@ class ShowWatch:
         elif outlet_that_is_off(self._hass, self._entry):
             # Someone wanted that, for example to end the show at once.
             self._running = False
+        elif heard := self._hass.data[DATA_RELAY].get(self._entry):
+            # Another controller knows that it goes on, or that it is over.
+            self._idle_since = None if heard.plays else self._idle_since or now
+            if self._idle_since and now - self._idle_since >= LASTING:
+                self._running = False
         if not self._running:
             # The show is over. Turning everything off now is no problem.
             self._seen, self._gone, self._told, self._times = {}, {}, {}, {}
@@ -132,8 +138,15 @@ class ShowWatch:
                 times = self._times[key] = self._times.get(key, 0) + 1
                 lines.append(problems[key] + (AGAIN if times == COMES_AND_GOES else ""))
             self._tell(False, lines)
+        # One that cannot be reached at all any more is not solved.
+        changed = [key for key in solved if is_still_there(key, problems)]
+        solved = [
+            text
+            for key in solved
+            if (text := self._told.pop(key)) and key not in changed
+        ]
         if solved:
-            self._tell(True, [self._told.pop(key) for key in solved])
+            self._tell(True, solved)
 
     def _lasting(self, key: str) -> timedelta:
         """Return how long a problem has to be there, or be gone, to tell."""

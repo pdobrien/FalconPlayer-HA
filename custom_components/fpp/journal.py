@@ -32,6 +32,7 @@ from .coordinator import FppConfigEntry
 from .daylight import STEP
 from .logs import FILES, FPP, REMOTE_FALCON, parse_log
 from .plugins import name_song
+from .relay import is_still_there
 from .watch import out_of_step
 
 _BRIGHTNESS = re.compile(r"Command: Brightness \((\d+)\)")
@@ -287,7 +288,7 @@ class Journals:
                 if key not in following.problems:
                     self.async_add(entry, _source(text), True, text)
             for key, text in following.problems.items():
-                if key not in problems:
+                if key not in problems and not is_still_there(key, problems):
                     self.async_add(entry, _source(text), False, f"No longer: {text}")
         following.problems = problems
 

@@ -37,7 +37,12 @@ from .coordinator import FppConfigEntry
 from .entity import device_id, is_remote
 from .moves import describe, is_skipped, moved_show, second_of_day
 from .pixels import DATA_PIXELS
-from .power import async_receiver_problems, outlet_that_is_off
+from .power import (
+    async_receiver_problems,
+    async_thing_problems,
+    outlet_that_is_off,
+)
+from .relay import is_there, out_of_reach, stalled
 from .wiring import DATA_WIRING
 
 if TYPE_CHECKING:
@@ -180,20 +185,15 @@ def _unpack(data: list[Any]) -> FppShow:
 
 
 def without_minutes(problem: str) -> str:
-    """Return a problem without a number that only counts the minutes."""
-    return re.sub(r"\d+ minutes", "", problem)
+    """Return a problem without what changes while it stays the same.
+
+    That is how many minutes it takes, or what one out of reach does.
+    """
+    return re.sub(r"\d+ minutes|(?<=, but it ).*", "", problem)
 
 
 def _keys(problems: Iterable[str]) -> set[str]:
     return {without_minutes(problem) for problem in problems}
-
-
-def is_there(entry: FppConfigEntry) -> bool:
-    """Return whether a controller can be reached."""
-    return (
-        entry.state is ConfigEntryState.LOADED
-        and entry.runtime_data.status.last_update_success
-    )
 
 
 def controller_problems(
@@ -207,12 +207,10 @@ def controller_problems(
     for entry in entries:
         name = entry.title
         if not is_there(entry):
-            outlet = outlet_that_is_off(hass, entry)
-            problems.append(
-                f"{name} has no power: {outlet} is off"
-                if outlet
-                else f"{name} cannot be reached"
-            )
+            if outlet := outlet_that_is_off(hass, entry):
+                problems.append(f"{name} has no power: {outlet} is off")
+            else:
+                problems += out_of_reach(hass, entry)
             continue
         data = entry.runtime_data
         status = data.status.data
@@ -220,7 +218,9 @@ def controller_problems(
             problems.append(f"FPP is not running on {name}")
             continue
         there.append(entry)
+        problems += stalled(entry, status)
         problems += async_receiver_problems(hass, entry)
+        problems += async_thing_problems(hass, entry)
         if status.testing:
             problems.append(f"A light test is still running on {name}")
         tripped = [
