@@ -512,11 +512,13 @@ const STYLE = `
   .level output { font-variant-numeric: tabular-nums; }
   .linked { display: grid; gap: 10px; }
   .linked p { margin: 0; font-size: 13px; line-height: 1.45; }
+  .linked p a { color: var(--primary-color); }
   button.expand { justify-content: flex-start; gap: 12px; width: 100%; min-height: 40px; padding: 0; background: none;
     border-radius: 6px; font-size: 14px; font-weight: 400; }
   button.expand:hover { background: none; }
   button.expand:active:not(:disabled) { transform: none; }
   button.expand span:last-child { margin-left: auto; color: var(--secondary-text-color); }
+  .more button.expand span:first-child { color: var(--primary-color); }
   button.expand::after { content: ""; flex: none; margin: -4px 4px 0 0; width: 7px; height: 7px;
     border: solid var(--secondary-text-color); border-width: 0 2px 2px 0; transform: rotate(45deg); }
   button.expand[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 4px; }
