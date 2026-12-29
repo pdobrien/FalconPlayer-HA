@@ -51,6 +51,21 @@ Titles and artists come from Remote Falcon, from the tags of your media files, o
 
 FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. To keep a port or prop dark, turn it off on the [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card).
 
+## Controllers without FPP
+
+Each [controller of another maker](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers) that you added to the show is a device of its own. It only has entities for what it tells:
+
+| Entity | What it is for |
+| --- | --- |
+| Connectivity | Whether FPP reaches it |
+| Temperature, Voltage, Total current, Port … current | Its measurements, with long-term statistics |
+| Temperature limit | On when it is so hot that it dims its lights |
+| Test mode | On when it ignores the show for a test |
+| Port fuses | On when a fuse has blown. The `blown_ports` attribute has which ones |
+| Receiver … | Whether a receiver answers |
+| Frame rate | How many frames a second it gets |
+| On since | When it was turned on |
+
 ## Requests
 
 | Entity | What it is for |

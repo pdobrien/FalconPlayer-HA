@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 
 from .check import DATA_CHECKS
 from .const import (
+    CONF_BOARDS,
     CONF_MQTT_TOPIC,
     CONF_NOTIFY,
     CONF_POWER_SWITCH,
@@ -29,6 +30,7 @@ from .journal import DATA_JOURNALS
 from .usual import DATA_USUAL
 
 TO_REDACT = {
+    CONF_BOARDS,
     CONF_MQTT_TOPIC,
     CONF_NOTIFY,
     CONF_PASSWORD,
@@ -64,6 +66,7 @@ async def async_get_config_entry_diagnostics(
         "status_updates_ok": data.status.last_update_success,
         "system": async_redact_data(system, TO_REDACT),
         "hardware": asdict(data.hardware.data),
+        "boards": data.boards.describe(),
         "plugins": async_redact_data(asdict(data.plugins.data), TO_REDACT)
         | {"installed": sorted(data.plugins.data.installed)},
         "remote_falcon_api": data.show and data.show.last_update_success,

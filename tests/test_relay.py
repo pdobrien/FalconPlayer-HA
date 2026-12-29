@@ -195,6 +195,9 @@ async def test_does_not_ask_all_the_time(
     """A controller may be off for days, or on purpose."""
     second.off = True
     await show(600)
+    # This one also reads that list now and then.
+    player = hass.config_entries.async_entries(DOMAIN)[0]
+    await player.runtime_data.boards.async_shutdown()
     fpp.requests.clear()
     await show(1800)
     asked = fpp.requests.count(("GET", "fppd/multiSyncSystems"))

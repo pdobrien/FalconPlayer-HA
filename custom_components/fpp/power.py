@@ -32,12 +32,14 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util.hass_dict import HassKey
 
+from .boards import async_boards as async_others
 from .const import (
     CONF_ALWAYS_POWERED,
     CONF_POWER_SWITCH,
     CONF_RECEIVER_POWER,
     CONF_THINGS,
     DOMAIN,
+    STATE_PLAYING,
 )
 from .coordinator import FppConfigEntry
 from .wiring import DATA_WIRING
@@ -140,6 +142,31 @@ def async_receiver_problems(hass: HomeAssistant, entry: FppConfigEntry) -> list[
 
 
 @callback
+def async_silent_receivers(entry: FppConfigEntry) -> list[str]:
+    """Return which Falcon V5 receivers never answered FPP.
+
+    FPP asks them while it sends to the lights, and only on some boards. It
+    remembers the last answer for good, so one that stops later goes unnoticed.
+    """
+    data = entry.runtime_data
+    if data.status.data.state != STATE_PLAYING:
+        return []
+    ports, listening = data.hardware.data.ports, data.hardware.data.listening
+    silent = []
+    for receiver in async_receivers(data.status.hass, entry):
+        if outlet_that_is_off(data.status.hass, entry, receiver.key):
+            continue  # That is told already.
+        names = [
+            f"{name}{'' if name[-1:].isalpha() else 'A'}" for name in receiver.ports
+        ]
+        if all(name[:-1] in listening for name in names) and not any(
+            f"Port {name}" in ports for name in names
+        ):
+            silent.append(receiver.name)
+    return [f"Receiver {name} of {entry.title} does not answer" for name in silent]
+
+
+@callback
 def async_thing_problems(hass: HomeAssistant, entry: FppConfigEntry) -> list[str]:
     """Return what else has no power for the show."""
     problems = []
@@ -194,6 +221,7 @@ class PowerUps:
             for outlet in (
                 outlet_of(entry),
                 *(board.outlet for board in async_boards(self._hass, entry)),
+                *(board.outlet for board in async_others(entry)),
             )
             if outlet not in (None, ALWAYS)
         }

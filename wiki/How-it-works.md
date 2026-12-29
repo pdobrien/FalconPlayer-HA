@@ -22,6 +22,7 @@ Each controller is asked separately. Your lights never wait for Home Assistant: 
 | Remote Falcon and PulseMesh | Every 10 seconds during a show, otherwise every 30 | Their own status pages on the player. That of PulseMesh is on port 8089 |
 | Tailscale | Every 5 minutes during a show, otherwise every minute | The same |
 | Another controller that is out of reach | Every 15 seconds, and every 5 minutes if nobody knows it | `fppd/multiSyncSystems`, `system/status?ip[]=…` on a controller that answers |
+| Controllers without FPP | Every 30 seconds once you added one. Otherwise only which ones there are, every 5 minutes | `fppd/multiSyncSystems`, `system/status?type=…&ip[]=…`, and `/proxy/…/api` for the ports of a Falcon V5 |
 | Logs | Every minute during a show, otherwise every 5. Every 15 seconds while you look at them. Only files that grew | `file/Logs/…` |
 
 This is about 20 small requests a minute for a controller without plugins, and about 30 when it measures current or has the brightness plugin. You can lower this with the [update interval](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#power-updates-mqtt-and-lights).
@@ -111,6 +112,7 @@ All of it is in [custom_components/fpp](https://github.com/pdobrien/FalconPlayer
 | `api.py` | Every request to FPP |
 | `coordinator.py`, `push.py`, `names.py` | Asking regularly, MQTT, and *.local* names |
 | `check.py`, `watch.py`, `power.py`, `shutdown.py`, `waiting.py`, `alerts.py` | The check before a show, problems during it, the outlets of the controllers, and messages |
+| `boards.py` | Controllers without FPP, such as Falcon and Genius |
 | `wled.py` | WLED boards in the show, from the entities of Home Assistant's own integration |
 | `times.py`, `skip.py`, `moves.py`, `schedule.py` | Changing the times of a show and skipping one, and what has to change for that |
 | `levels.py`, `daylight.py` | Brightness and volume |

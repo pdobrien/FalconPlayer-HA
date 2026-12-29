@@ -252,6 +252,7 @@ class FakeFpp:
         self.wired: dict[str, FakeFpp] = {}
         # Controllers of other makers there, by address
         self.boards: dict[str, Board] = {}
+        self.forwards = True  # since FPP 9.5
         self.obeys = False  # goes off when it is told to shut down
         self.plugins_away = False
         # What the plugins and Remote Falcon answer; None for nothing useful
@@ -305,6 +306,14 @@ class FakeFpp:
             assert request.transport
             request.transport.close()
             return web.Response()
+        if path.startswith("/proxy/") and self.forwards:
+            _, _, address, rest = path.split("/", 3)
+            board, body = self.boards.get(address), await request.text()
+            answer = board and board.answer(request.method, f"/{rest}/", body)
+            if not answer:
+                return web.Response(status=503, text="<h1>Service Unavailable</h1>")
+            assert "Authorization" not in request.headers
+            return web.Response(status=answer[0], text=answer[2])
         if self.password is not None:
             token = base64.b64encode(f"admin:{self.password}".encode()).decode()
             if request.headers.get("Authorization") != f"Basic {token}":

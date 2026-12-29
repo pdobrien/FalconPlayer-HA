@@ -21,6 +21,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import slugify
 
 from .api import FppAuthError, FppClient, FppError
+from .boards import FppBoards
 from .card import async_load_card, async_register_card, async_unload_card
 from .check import DATA_CHECKS, async_setup_checks
 from .const import (
@@ -128,6 +129,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     entry.async_on_unload(tester.async_cancel_timer)
     plugins = FppPluginCoordinator(hass, entry, client, status)
     await plugins.async_refresh()  # not every controller has any
+    boards = FppBoards(hass, entry, client, system)
+    await boards.async_refresh()  # most shows have none
     show = None
     if token := entry.options.get(CONF_REMOTE_FALCON_TOKEN):
         show = RemoteFalconCoordinator(
@@ -147,7 +150,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
         hass, entry, one_at_a_time, client.get_sequence_length, None
     )
     entry.runtime_data = FppRuntimeData(
-        client, status, system, hardware, push, tester, songs, lengths, plugins, show
+        client,
+        status,
+        system,
+        hardware,
+        push,
+        tester,
+        songs,
+        lengths,
+        plugins,
+        boards,
+        show,
     )
 
     @callback

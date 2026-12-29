@@ -559,6 +559,15 @@ const STYLE = `
   .level output { font-variant-numeric: tabular-nums; }
   .linked { display: grid; gap: 10px; }
   .wled { margin-top: 8px; }
+  .outputs { display: grid; gap: 12px; }
+  .outputs h4 { display: flex; justify-content: space-between; margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+  .outputs h4 small { font-size: 13px; font-weight: 400; color: var(--secondary-text-color); }
+  .outputs ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 0 20px; margin: 0;
+    padding: 0; list-style: none; font-size: 14px; }
+  .outputs li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
+  .outputs li span { color: var(--secondary-text-color); }
+  .outputs li b { font-weight: 500; font-variant-numeric: tabular-nums; }
+  .outputs li.bad b { color: var(--error-color, #e5383b); }
   .own { display: flex; align-items: center; gap: 12px; font-size: 14px; }
   .own > span { flex: 1; }
   .own small { display: block; font-size: 13px; color: var(--secondary-text-color); }
@@ -568,9 +577,9 @@ const STYLE = `
     border-radius: 6px; font-size: 14px; font-weight: 400; }
   button.expand:hover { background: none; }
   button.expand:active:not(:disabled) { transform: none; }
-  button.expand span:last-child { margin-left: auto; color: var(--secondary-text-color); }
-  .more button.expand span:first-child { color: var(--primary-color); }
-  button.expand::after { content: ""; flex: none; margin: -4px 4px 0 0; width: 7px; height: 7px;
+  button.expand span:last-child:not(:first-child) { margin-left: auto; color: var(--secondary-text-color); }
+  .more button.expand span:first-child, .wled button.expand span { color: var(--primary-color); }
+  button.expand::after { content: ""; flex: none; margin: -4px 4px 0 auto; width: 7px; height: 7px;
     border: solid var(--secondary-text-color); border-width: 0 2px 2px 0; transform: rotate(45deg); }
   button.expand[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 4px; }
   .level input { grid-column: 1 / -1; width: 100%; height: 32px; margin: 0; padding: 0;
@@ -847,9 +856,10 @@ class FppCard extends HTMLElement {
   /** Also follow what is not part of a controller. */
   _watchExtras() {
     const outlets = Object.values(this._power ?? {}).flatMap((one) => 
-      [one, ...one.receivers, ...(one.things ?? []), ...(one.boards ?? [])].map(({ outlet }) => outlet),
+      [one, ...one.receivers, ...(one.things ?? []), ...(one.boards ?? []), ...(one.others ?? [])].map(({ outlet }) => outlet),
     );
     this._boards = this._findBoards();
+    this._others = this._findOthers();
     this._extras = [
       ...this._picked,
       ...outlets.filter((id) => id && id !== ALWAYS),
@@ -1486,10 +1496,41 @@ class FppCard extends HTMLElement {
           ref("wledError", el("p", { className: "failed", role: "alert", hidden: true })),
         ),
       ),
+      ref(
+        "otherBox",
+        el(
+          "div",
+          { className: "linked wled", hidden: true },
+          ref(
+            "otherButton",
+            el(
+              "button",
+              { type: "button", className: "expand", "aria-expanded": "false", onclick: () => this._toggleOther() },
+              el("span", {}, "Add another kind of controller"),
+            ),
+          ),
+          ref(
+            "otherForm",
+            el(
+              "div",
+              { className: "fields", hidden: true },
+              ref("otherFound", el("div", { className: "fields" })),
+              el(
+                "p",
+                { className: "muted" },
+                "These are the controllers without FPP that your player found, such as Falcon, Genius or Baldrick. Add the ones " +
+                  "that it sends your show to. The card and the check before the show then tell whether they are there and fine.",
+              ),
+            ),
+          ),
+          ref("otherError", el("p", { className: "failed", role: "alert", hidden: true })),
+        ),
+      ),
     );
     block("plugins", ref("services", el("ul", { className: "controllers services" })));
     this._rows = new Map();
     this._boardRows = new Map();
+    this._otherRows = new Map();
     this._services = new Map();
     this._tailscale = undefined;
     this._forms = {};
@@ -1653,6 +1694,11 @@ class FppCard extends HTMLElement {
       // While the player is off, the boards usually are too.
       if (missing(main) && this._isGone(board)) continue;
       const { level, problems } = this._boardProblems(board);
+      errors.push(...problems.map((text) => ({ level, text: `${board.name}: ${text}`, block: "controllers", item })));
+    }
+    for (const { board, item } of this._otherRows.values()) {
+      if (!this._others.includes(board) || !board.now) continue;
+      const { level, problems } = this._otherProblems(board);
       errors.push(...problems.map((text) => ({ level, text: `${board.name}: ${text}`, block: "controllers", item })));
     }
     for (const { kind, controller, item, lamp, name } of this._services.values()) {
@@ -2324,6 +2370,18 @@ class FppCard extends HTMLElement {
     );
   }
 
+  /** The controllers of other makers that someone added to the show. */
+  _findOthers() {
+    return (this._controllers ?? []).flatMap(({ id: player }) =>
+      (this._power?.[player]?.others ?? []).map(({ key, outlet, on_since, ...board }) => ({
+        ...board,
+        id: key,
+        player,
+        power: { outlet, on_since },
+      })),
+    );
+  }
+
   /** The receivers of a controller whose outlet is off, by outlet. */
   _darkReceivers(controller) {
     const off = new Map();
@@ -2358,7 +2416,7 @@ class FppCard extends HTMLElement {
         of(other).names.push(`${controller.name} receiver${names.length > 1 ? "s" : ""} ${names.join(", ")}`);
       }
     }
-    for (const { name, power: { outlet } } of this._boards) if (outlet && outlet !== ALWAYS) of(outlet).names.push(name);
+    for (const { name, power: { outlet } } of [...this._boards, ...this._others]) if (outlet && outlet !== ALWAYS) of(outlet).names.push(name);
     const things = this._things();
     for (const { name, outlet } of things) if (outlet) of(outlet).names.push(name);
     const outlets = [...powered.keys()];
@@ -2371,7 +2429,7 @@ class FppCard extends HTMLElement {
       const { outlet, receivers = [] } = power?.[id] ?? {};
       return [outlet, ...receivers.map((receiver) => receiver.outlet)];
     });
-    all.push(...this._boards.map(({ power: { outlet } }) => outlet), ...things.map(({ outlet }) => outlet));
+    all.push(...[...this._boards, ...this._others].map(({ power: { outlet } }) => outlet), ...things.map(({ outlet }) => outlet));
     const known = all.filter(Boolean).length;
     setText(refs.outletKnown, known === all.length ? `All ${known} assigned` : `${known} of ${all.length} assigned`);
     setHidden(refs.switchesSection, !others.length);
@@ -2394,7 +2452,7 @@ class FppCard extends HTMLElement {
         : running.includes(this._main) ? " This ends the show."
           : ` The show goes on without ${several ? "them" : "it"}.`;
       const { error } = shutdownOf(this._cutting) ?? {};
-      const too = [...this._boards.map(({ name, power }) => ({ name, ...power })), ...things]
+      const too = [...[...this._boards, ...this._others].map(({ name, power }) => ({ name, ...power })), ...things]
         .filter(({ outlet: id }) => id === this._cutting)
         .map(({ name }) => name);
       const also = too.length ? ` It also turns off ${new Intl.ListFormat("en").format(too)}.` : "";
@@ -2578,6 +2636,7 @@ class FppCard extends HTMLElement {
         ...(this._power[id]?.receivers ?? []).map(({ key, name: ports, props }) => ({ id, name, key, ports, props })),
       ]),
       ...this._boards.map(({ id: board, name, player }) => ({ id: player, name, board, props: ["WLED"] })),
+      ...this._others.map(({ id: board, name, player, model }) => ({ id: player, name, board, props: model ? [model] : [] })),
     ];
     const things = this._things();
     const key = JSON.stringify([lines, things]);
@@ -2613,8 +2672,8 @@ class FppCard extends HTMLElement {
     }
     const selects = refs.outletFields.querySelectorAll("select");
     lines.forEach(({ id, key: receiver, board }, index) => {
-      const { outlet, receivers = [], boards = [] } = this._power[id] ?? {};
-      const part = board ? boards.find(({ device }) => device === board) : receivers.find((one) => one.key === receiver);
+      const { outlet, receivers = [], boards = [], others = [] } = this._power[id] ?? {};
+      const part = board ? boards.find(({ device }) => device === board) ?? others.find((one) => one.key === board) : receivers.find((one) => one.key === receiver);
       const chosen = (board || receiver !== undefined ? part?.outlet : outlet) ?? "";
       setOptions(selects[index], this._outletChoices(chosen), chosen);
     });
@@ -4029,7 +4088,14 @@ class FppCard extends HTMLElement {
       this._updateBoard(row, board);
       items.push(row.item);
     }
+    for (const board of this._others) {
+      let row = this._otherRows.get(board.id);
+      if (!row) this._otherRows.set(board.id, (row = this._buildOther()));
+      this._updateOther(row, board);
+      items.push(row.item);
+    }
     this._updateWled();
+    this._updateFound();
     // Moving an element closes menus and drops the focus, so only when needed.
     if (items.some((item, index) => refs.controllers.children[index] !== item) ||
         refs.controllers.children.length !== items.length) {
@@ -4038,6 +4104,7 @@ class FppCard extends HTMLElement {
     const levels = [
       ...this._controllers.map((controller) => this._problems(controller).level),
       ...this._boards.map((board) => this._boardProblems(board).level),
+      ...this._others.map((board) => this._otherProblems(board).level),
     ];
     const off = levels.filter((level) => level === "none").length;
     const bad = levels.filter(Boolean).length - off;
@@ -4246,6 +4313,197 @@ class FppCard extends HTMLElement {
     } catch (error) {
       setText(wledError, error.code === "unknown_command" ? "Restart Home Assistant to use this." : `Could not save this: ${error.message}`);
       setHidden(wledError, false);
+    }
+  }
+
+  // Controllers of other makers, such as Falcon and Genius. The player asks them.
+
+  _otherProblems({ now, power }) {
+    const running = this._isRunning(this._main);
+    const away = this._awayBy(power, "The board needs");
+    if (away?.word === "Off") {
+      return running
+        ? { level: "bad", problems: [`No power: ${away.text.slice(0, -1)}`], word: "Off" }
+        : { level: "none", problems: [], word: "Off" };
+    }
+    if (!now || now.there === null) return { level: "none", problems: [], word: away?.word ?? "Not known" };
+    if (!now.there) {
+      return away ? { level: "none", problems: [], word: away.word } : { level: "bad", problems: ["Not reachable"], word: "Not reachable" };
+    }
+    const blown = now.ports.filter(({ fuse }) => fuse === "blown").map(({ name }) => name);
+    const many = blown.length > 1;
+    const problems = [
+      ...(now.testing ? ["In its test mode, so it ignores the show"] : []),
+      ...(now.too_hot ? ["Too hot, so it dims its lights"] : []),
+      ...(blown.length ? [`${many ? "Fuses" : "Fuse"} blown on port${many ? "s" : ""} ${blown.join(", ")}`] : []),
+      ...now.lost.map((name) => `Receiver ${name} does not answer any more`),
+    ];
+    return { level: problems.length ? (running ? "bad" : "warn") : "", problems, word: now.testing ? "Test mode" : "Ready" };
+  }
+
+  _buildOther() {
+    const row = {};
+    const part = (name, node) => (row[name] = node);
+    const fact = (name, label) => part(name, el("div", {}, el("dt", {}, label), el("dd")));
+    row.item = el(
+      "li",
+      {},
+      el(
+        "details",
+        {},
+        el(
+          "summary",
+          {},
+          part("lamp", el("span", { className: "lamp" })),
+          el(
+            "span",
+            { className: "what" },
+            part("name", el("b")),
+            part("status", el("span")),
+            part(
+              "page",
+              el("a", { target: "_blank", rel: "noreferrer", onclick: (event) => event.stopPropagation() }, "Open its page"),
+            ),
+          ),
+          part("health", el("span", { className: "health muted" })),
+        ),
+        el(
+          "div",
+          { className: "more" },
+          part("problemList", el("ul", { className: "problems" })),
+          el(
+            "dl",
+            { className: "facts wide-facts" },
+            fact("kind", "Kind"),
+            fact("temperature", "Temperature"),
+            fact("voltage", "Voltage"),
+            fact("current", "Current"),
+            fact("rate", "Frames per second"),
+            fact("since", "On since"),
+            fact("firmware", "Firmware"),
+          ),
+          part("locked", el("p", { className: "note", hidden: true }, "Its web page has a password, so FPP can only tell that it is there.")),
+          part("outputs", el("div", { className: "outputs" })),
+          part(
+            "remove",
+            el("button", { type: "button", onclick: () => this._changeOther(row.board.player, { board: row.board.id }) }, "Take it out of the show"),
+          ),
+        ),
+      ),
+    );
+    return row;
+  }
+
+  _updateOther(row, board) {
+    row.board = board;
+    const { now } = board;
+    const { level, problems, word } = this._otherProblems(board);
+    const language = this._hass.locale?.language;
+    row.lamp.className = `lamp ${level}`;
+    setText(row.name, board.name);
+    const count = now?.there ? problems.length : 0;
+    setText(row.status, count ? `${word}, ${count} ${count > 1 ? "problems" : "problem"}` : word);
+    row.page.href = `http://${board.address}`;
+    const said = now?.there ? now : { temperatures: [], voltages: [], ports: [] };
+    const amps = (value, digits = 2) =>
+      `${(value / 1000).toLocaleString(language, { minimumFractionDigits: digits, maximumFractionDigits: digits })} A`;
+    const fahrenheit = this._hass.config?.unit_system?.temperature === "°F";
+    const degrees = (value) => `${Math.round(fahrenheit ? value * 1.8 + 32 : value)} ${fahrenheit ? "°F" : "°C"}`;
+    const since = said.started && new Date(said.started);
+    const facts = {
+      kind: board.model,
+      temperature: said.temperatures.map(degrees).join(", "),
+      voltage: said.voltages.map((value) => `${value.toLocaleString(language, { minimumFractionDigits: 1 })} V`).join(", "),
+      current: said.milliamps == null ? "" : amps(said.milliamps, 1),
+      rate: said.frame_rate == null ? "" : String(Math.round(said.frame_rate)),
+      since: since ? since.toLocaleString(language, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "",
+      firmware: said.firmware ? `${said.firmware}${said.update ? ` (${said.update} is available)` : ""}` : "",
+    };
+    for (const [name, text] of Object.entries(facts)) {
+      setHidden(row[name], !text);
+      setText(row[name].lastChild, text ?? "");
+    }
+    setText(row.health, facts.current || (said.temperatures.length ? degrees(Math.max(...said.temperatures)) : ""));
+    setHidden(row.locked, !said.locked);
+    const key = JSON.stringify(problems);
+    if (key !== row.problems) {
+      row.problems = key;
+      row.problemList.replaceChildren(...problems.map((text) => el("li", {}, el("span", {}, text))));
+    }
+    const outputs = JSON.stringify(said.ports);
+    if (outputs !== row.shown) {
+      row.shown = outputs;
+      const groups = new Map();
+      for (const port of said.ports) groups.set(port.group, [...(groups.get(port.group) ?? []), port]);
+      const words = { blown: "Fuse blown", off: "Off" };
+      row.outputs.replaceChildren(
+        ...[...groups].map(([group, ports]) => {
+          const there = ports.some((port) => port.there);
+          return el(
+            "section",
+            {},
+            el("h4", {}, group ? `Receiver ${group}` : "On the board", ...(there ? [] : [el("small", {}, "No answer")])),
+            ...(there
+              ? [
+                  el(
+                    "ul",
+                    {},
+                    ...ports.map(({ name, milliamps, fuse }) =>
+                      el(
+                        "li",
+                        { className: fuse === "blown" ? "bad" : "" },
+                        el("span", {}, `Port ${name}`),
+                        el("b", {}, words[fuse] ?? (milliamps === null ? "Not known" : amps(milliamps))),
+                      ),
+                    ),
+                  ),
+                ]
+              : []),
+          );
+        }),
+      );
+    }
+    setHidden(row.outputs, !said.ports.length);
+    setHidden(row.remove, this._hass.user?.is_admin === false);
+  }
+
+  /** Offer the controllers that a player found and that are not part of the show yet. */
+  _updateFound() {
+    const { _refs: refs } = this;
+    const found = this._controllers.flatMap(({ id }) => (this._power?.[id]?.found ?? []).map((one) => ({ ...one, player: id })));
+    setHidden(refs.otherBox, !found.length || this._hass.user?.is_admin === false);
+    const key = JSON.stringify(found);
+    if (key === refs.otherFound.dataset.key) return;
+    refs.otherFound.dataset.key = key;
+    refs.otherFound.replaceChildren(
+      ...found.map(({ address, name, model, player }) =>
+        el(
+          "div",
+          { className: "field outlet" },
+          el("span", {}, el("span", {}, name), el("small", {}, [model, address].filter(Boolean).join(", "))),
+          el("button", { type: "button", "aria-label": `Add ${name}`, onclick: () => this._changeOther(player, { address }) }, "Add"),
+        ),
+      ),
+    );
+  }
+
+  _toggleOther() {
+    const { otherForm, otherButton, otherError } = this._refs;
+    const open = otherForm.hidden;
+    setHidden(otherForm, !open);
+    setHidden(otherError, true);
+    otherButton.setAttribute("aria-expanded", String(open));
+  }
+
+  /** Add a controller by its address, or take one out. */
+  async _changeOther(player, which) {
+    const { otherError } = this._refs;
+    setHidden(otherError, true);
+    try {
+      await this._hass.callWS({ type: `${PLATFORM}/board`, device_id: player, ...which });
+    } catch (error) {
+      setText(otherError, `Could not save this: ${error.message}`);
+      setHidden(otherError, false);
     }
   }
 

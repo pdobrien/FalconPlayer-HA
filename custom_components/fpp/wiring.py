@@ -339,17 +339,16 @@ class WiringStore:
     @callback
     def async_describe(self, entry: FppConfigEntry) -> dict[str, Any]:
         """Return a controller with its ports."""
-        devices = dr.async_entries_for_config_entry(
-            dr.async_get(self._hass), entry.entry_id
+        device = dr.async_get(self._hass).async_get_device(
+            identifiers={(DOMAIN, entry.unique_id or entry.entry_id)}
         )
         wiring = self._known.get(entry.entry_id) or {}
         loaded = entry.state is ConfigEntryState.LOADED
         testing = loaded and entry.runtime_data.status.data.testing
         return {
             "entry_id": entry.entry_id,
-            "device_id": devices[0].id if devices else None,
-            "name": (devices and (devices[0].name_by_user or devices[0].name))
-            or entry.title,
+            "device_id": device.id if device else None,
+            "name": (device and (device.name_by_user or device.name)) or entry.title,
             "online": entry.entry_id in self._online,
             # Without groups, nobody has seen this controller on yet.
             "board": wiring.get("board"),

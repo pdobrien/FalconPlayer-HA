@@ -828,6 +828,19 @@ class FppPeer:
     urls: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class FppOther:
+    """A controller without FPP that this one knows."""
+
+    address: str
+    type_id: int
+    name: str
+    model: str | None = None
+    # FPP 10 makes one from the hardware address. Before, there is none.
+    uuid: str | None = None
+    last_seen: int | None = None
+
+
 class KnownAddress(Protocol):
     """Where a controller is while its name cannot be looked up."""
 
@@ -904,6 +917,7 @@ class FppClient:
         body: Any = None,
         limits: aiohttp.ClientTimeout = TIMEOUT,
         root: str = "api/",
+        login: bool = True,
     ) -> tuple[int, str]:
         base = await self._get_url()
         try:
@@ -911,7 +925,7 @@ class FppClient:
                 method,
                 f"{base}/{root}{path}",
                 json=body,
-                headers=self._headers,
+                headers=self._headers if login else None,
                 timeout=limits,
             ) as response:
                 text = await response.text(errors="replace")
@@ -1293,6 +1307,46 @@ class FppClient:
             if uuid not in local  # it can hear itself on another interface
         ]
 
+    async def get_others(self) -> list[FppOther]:
+        """List the controllers of other makers that FPP found."""
+        data = _dict(await self._get("fppd/multiSyncSystems"))
+        found: dict[str, FppOther] = {}
+        for item in map(_dict, data.get("systems") or []):
+            address, type_id = _str(item.get("address")), _int(item.get("typeId"))
+            if not address or not type_id or type_id in FPP_TYPE_IDS:
+                continue
+            if item.get("local") or "%" in address:
+                continue
+            model = _str(item.get("type")) or _str(item.get("model"))
+            uuid = _str(item.get("uuid"))
+            found[address] = FppOther(
+                address=address,
+                type_id=type_id,
+                name=_str(item.get("hostname")) or model or address,
+                model=model,
+                uuid=None if uuid and uuid.lower() == "unknown" else uuid,
+                last_seen=_int(item.get("lastSeen")),
+            )
+        return list(found.values())
+
+    async def get_answers(self, kind: str, addresses: list[str]) -> dict[str, Any]:
+        """Have FPP ask controllers of other makers for their status."""
+        query = "&".join(f"ip[]={quote(address)}" for address in addresses)
+        return _dict(await self._get(f"system/status?type={kind}&{query}"))
+
+    async def ask_through(self, address: str, question: dict[str, Any]) -> str | None:
+        """Send a question to a board through FPP, which 9.5 and later forward.
+
+        FPP does not ask for its password there, and the board has no use for it.
+        """
+        try:
+            status, text = await self._request(
+                "POST", f"{address}/api", question, root="proxy/", login=False
+            )
+        except FppError:
+            return None
+        return text if status == HTTPStatus.OK else None
+
     async def get_test_ports(self) -> tuple[list[FppLights], FppWiring]:
         """List the pixel ports that have strings, and what is plugged in where."""
         ports: list[FppLights] = []
@@ -1382,12 +1436,20 @@ class FppClient:
                 if status != HTTPStatus.OK:
                     raise FppCommandError(f"HTTP {status}")
 
-    async def get_ports(self) -> list[FppPort]:
-        """List what the ports measure. Empty on boards that cannot."""
+    async def get_ports(self) -> tuple[list[FppPort], frozenset[str]]:
+        """List what the ports measure, and which ones hear from receivers.
+
+        Both are empty on boards that cannot.
+        """
         try:
-            return parse_ports(await self._get("fppd/ports"))
+            data = await self._get("fppd/ports")
         except FppResponseError:
-            return []
+            return [], frozenset()
+        return parse_ports(data), frozenset(
+            str(item.get("name")).removeprefix("Port ")
+            for item in map(_dict, data if isinstance(data, list) else [])
+            if item.get("smartReceivers")
+        )
 
     async def get_brightness(self) -> int | None:
         """Read the level of the fpp-brightness plugin."""

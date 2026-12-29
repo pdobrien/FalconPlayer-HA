@@ -67,7 +67,7 @@ Then a controller without power is no longer a surprise:
 - During a show, you still hear about a remote whose outlet is off, because its lights stay dark. When the outlet of the player goes off, the show is over, and you hear nothing.
 - When you turn an outlet off while a controller on it still runs, the card asks first. FPP writes to its SD card, and cutting the power can damage that. See [below](#shut-down-first).
 
-**Receivers,** also called remotes, are the boards at the other end of a cable from a controller, often with a power supply of their own. The integration finds them in FPP's string setup, and lists them below their controller with the props that are on them. Most receivers only listen, so FPP cannot tell whether they have power. Their outlet can:
+**Receivers,** also called remotes, are the boards at the other end of a cable from a controller, often with a power supply of their own. The integration finds them in FPP's string setup, and lists them below their controller with the props that are on them. Most receivers only listen, so FPP cannot tell whether they have power ([some answer](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers#receivers)). Their outlet can:
 
 - The preshow check tells when the outlet of a receiver is off, and during a show you get a message.
 - Each receiver is a binary sensor, such as *Receiver 33-36*, that is on when its outlet is on. Its attributes have the ports and props. Without an outlet, it is unknown.

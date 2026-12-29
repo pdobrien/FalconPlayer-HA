@@ -36,6 +36,10 @@ from xml.sax.saxutils import escape
 UNCONFIRMED = {
     "falcon_v3": "How v1 and v2 are written (a plain number, or with a unit).",
     "falcon_v4": "Since which firmware one page holds the temperatures too.",
+    "falcon_v5": (
+        "Whether it answers at /api/ too, and the BR of an F32v5.  The current is"
+        ' "a", in mA.  A receiver that does not answer has X 0.'
+    ),
     "genius": (
         "Whether /api/state has temperatures, voltages, currents or fuses, and"
         " what those are called.  Only the names below are known."
@@ -59,7 +63,8 @@ class Board:
     def __init__(self, name: str, address: str = "127.0.0.1") -> None:
         self.name = name
         self.address = address
-        self.mac = "02:00:00:00:00:01"
+        numbers = socket.inet_aton(address)
+        self.mac = "02:00:" + ":".join(f"{number:02x}" for number in numbers)
         self.version = "1.0"
         self.on = True
         self.password = False  # its web page has one
@@ -162,7 +167,10 @@ class Falcon(Board):
 
     ask = "FV4"
     page = FalconV3.page
-    knobs = ("t1", "t2", "v1", "v2", "too_hot_at", "testing", "paged")
+    knobs = (
+        *("t1", "t2", "v1", "v2", "too_hot_at", "testing", "paged"),
+        *("receivers_answer", "blown_port"),
+    )
     MODELS = {  # type, product in status.xml, ports, BR
         "F16v4": (0x88, 128, 16, 16),
         "F48v4": (0x89, 129, 48, 48),
@@ -192,9 +200,11 @@ class Falcon(Board):
         self.page_size = 16
         self.commands: list[tuple[str, dict[str, Any]]] = []
         self.ports = [
-            {"p": p, "r": 0, "i": 0, "pc": -1, "a": 1, "f": FUSE_GOOD, "X": 1}
+            {"p": p, "r": 0, "i": -1, "pc": -1, "a": 150, "f": FUSE_GOOD, "X": 1}
             for p in range(count)
         ]
+        # It gets its questions at /api. FPP forwards them to /api/.
+        self.any_path = True
 
     def api(self, method: str, path: str, body: str) -> Answer | None:
         if (method, path) == ("GET", "/status.xml"):
@@ -203,7 +213,9 @@ class Falcon(Board):
                 f"<n>{escape(self.name)}</n><fv>{escape(self.version)}</fv>"
             )
             return 200, "text/xml", f"<response>{text}</response>"
-        if (method, path) != ("POST", "/api"):
+        if method != "POST" or path not in (
+            ("/api", "/api/") if self.any_path else ("/api",)
+        ):
             return None
         question = json.loads(body)
         kind, name, page = question["T"], question["M"], question["B"]
@@ -232,6 +244,57 @@ class Falcon(Board):
             "L": "",
         }
         return 200, "application/json", json.dumps(text)
+
+    @property
+    def receivers_answer(self) -> bool:
+        """Whether all of its receivers answer. Can be changed."""
+        return all(port["X"] for port in self.ports if port["r"])
+
+    @receivers_answer.setter
+    def receivers_answer(self, there: bool) -> None:
+        if there is self.receivers_answer:
+            return
+        found = {(i["p"] // 4 * 4 + 1, chr(64 + i["r"])) for i in self.ports if i["r"]}
+        for first, receiver in found:
+            self.plug_in(first, receiver, there)
+
+    @property
+    def blown_port(self) -> int:
+        """The first port with a blown fuse, or 0. Can be changed."""
+        blown = (i["p"] + 1 for i in self.ports if i["f"] == FUSE_BLOWN)
+        return next(blown, 0)
+
+    @blown_port.setter
+    def blown_port(self, number: float) -> None:
+        for port in self.ports:
+            if port["f"] == FUSE_BLOWN:
+                port["f"] = FUSE_GOOD
+            if port["p"] + 1 == number:
+                port["f"] = FUSE_BLOWN
+
+    def plug_in(self, port: int, receiver: str, there: bool = True) -> None:
+        """Set up a receiver on the four ports from this one on."""
+        letter = ord(receiver) - 64
+        self.unplug(port, receiver)
+        self.ports = [
+            item
+            for item in self.ports
+            if item["r"] or not port <= item["p"] + 1 < port + 4
+        ] + [
+            {"p": p, "r": letter, "i": 0, "pc": -1, "a": 80, "f": FUSE_GOOD, "X": 1}
+            if there
+            else {"p": p, "r": letter, "i": -1, "pc": -1, "a": 0, "f": -1, "X": 0}
+            for p in range(port - 1, port + 3)
+        ]
+        self.ports.sort(key=lambda item: (item["p"], item["r"]))
+
+    def unplug(self, port: int, receiver: str) -> None:
+        """Do without a receiver, also in the setup."""
+        gone = range(port - 1, port + 3)
+        letter = ord(receiver) - 64
+        self.ports = [
+            i for i in self.ports if not (i["r"] == letter and i["p"] in gone)
+        ]
 
     def _status(self) -> list[dict[str, Any]]:
         """Give the pages of its status."""
@@ -270,6 +333,40 @@ class Falcon(Board):
                 port["f"] = FUSE_GOOD
             elif name == "FT" and fuse != FUSE_UNKNOWN:
                 port["f"] = FUSE_GOOD if values["T"] else FUSE_OFF
+
+
+class Baldrick(Board):
+    """A Baldrick, with the fields that FPP reads."""
+
+    type_id = 0xC4
+    model = "Baldrick"
+    ask = "Baldrick"
+    page = "<html>Baldrick Board</html>"
+    knobs = ("testing", "frame_rate")
+
+    def __init__(self, name: str = "Baldrick", address: str = "127.0.0.1") -> None:
+        super().__init__(name, address)
+        self.version = "1.4.0"
+        self.newest = "1.4.0"
+        self.testing = False
+        self.frame_rate = 40
+
+    def api(self, method: str, path: str, body: str) -> Answer | None:
+        if (method, path) != ("GET", "/system_state"):
+            return None
+        state = {
+            "board_model": "Baldrick 8",
+            "board_id": self.mac.replace(":", ""),
+            "hostname": self.name,
+            "uptime": self.uptime,
+            "test_mode_active": self.testing,
+            "frame_rate": self.frame_rate,
+            "ota": {
+                "current_firmware_version": self.version,
+                "available_firmware_version": self.newest,
+            },
+        }
+        return 200, "application/json", json.dumps(state)
 
 
 class Genius(Board):
@@ -334,6 +431,8 @@ def _clock(seconds: int) -> str:
 def make(kind: str, name: str = "", address: str = "127.0.0.1") -> Board:
     """Make a board from a name such as "f16v4", "f16v3" or "genius pro 16"."""
     wanted = kind.lower().replace(" ", "").removeprefix("falcon").removeprefix("genius")
+    if wanted.startswith("baldrick"):
+        return Baldrick(name or "Baldrick", address)
     if wanted == "f16v3":
         return FalconV3(name or "Falcon F16V3", address)
     for model in Falcon.MODELS:
@@ -498,7 +597,9 @@ def main() -> None:
     args = parser.parse_args()
     address = _own_address()
     board = make(args.board.replace("-", " "), args.name, address)
-    board.mac = "02:00:" + ":".join(f"{int(n):02x}" for n in address.split("."))
+    if isinstance(board, Falcon) and board.kind.endswith("v5"):
+        board.plug_in(13, "A")
+        board.plug_in(13, "B")
     serve(board, port=args.port)
     print(f"{board.name} ({board.model}) on http://{address}:{args.port}", flush=True)
     announce(board)

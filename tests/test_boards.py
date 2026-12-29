@@ -1,0 +1,391 @@
+"""Controllers of other makers, read through the player."""
+
+from datetime import timedelta
+from functools import partial
+import json
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+import pytest
+
+from custom_components.fpp import boards as module
+from custom_components.fpp.boards import (
+    FALCON_V3,
+    FALCON_V4,
+    Reading,
+    parse_answer,
+    parse_falcon_ports,
+    shape_of,
+)
+from custom_components.fpp.check import controller_problems
+from custom_components.fpp.diagnostics import async_get_config_entry_diagnostics
+
+from .conftest import add
+from .fake_boards import FUSE_BLOWN, Baldrick, Board, Falcon, FalconV3, Genius
+from .fake_fpp import FakeFpp
+from .harness import MockConfigEntry
+
+
+class Card:
+    """What a dashboard card does."""
+
+    def __init__(self, client: Any) -> None:
+        self.client = client
+        self.device = ""
+        self.last: dict[str, Any] = {}
+
+    async def ask(self, kind: str, **data: Any) -> dict[str, Any]:
+        await self.client.send_json_auto_id({"type": f"fpp/{kind}", **data})
+        while (answer := await self.client.receive_json(timeout=5))["type"] == "event":
+            self.last = answer["event"][self.device]
+        return answer
+
+    async def add(self, address: str) -> dict[str, Any]:
+        return await self.ask("board", device_id=self.device, address=address)
+
+    async def take_out(self, key: str) -> dict[str, Any]:
+        return await self.ask("board", device_id=self.device, board=key)
+
+
+@pytest.fixture
+async def card(hass: HomeAssistant, hass_ws_client) -> Card:
+    return Card(partial(hass_ws_client, hass))
+
+
+async def open_card(card: Card) -> None:
+    # Older versions of Home Assistant only take a client after the setup.
+    card.client = await card.client()
+    await card.client.send_json_auto_id({"type": "fpp/power"})
+    assert (await card.client.receive_json())["success"]
+    ((card.device, card.last),) = (await card.client.receive_json())["event"].items()
+
+
+async def look(entry: MockConfigEntry, times: int = 1) -> None:
+    for _ in range(times):
+        await entry.runtime_data.boards.async_refresh()
+    await entry.runtime_data.boards.hass.async_block_till_done()
+
+
+def devices(hass: HomeAssistant, name: str) -> list[str]:
+    """Return the devices with a name."""
+    return [
+        device.id
+        for entry in hass.config_entries.async_entries()
+        for device in dr.async_entries_for_config_entry(
+            dr.async_get(hass), entry.entry_id
+        )
+        if device.name == name
+    ]
+
+
+def states(hass: HomeAssistant, name: str) -> dict[str, str]:
+    """Return what the entities of a board say, without its name."""
+    (device,) = devices(hass, name)
+    return {
+        entity.unique_id.split("_board_")[1].split("_", 1)[1]: hass.states.get(
+            entity.entity_id
+        ).state
+        for entity in er.async_entries_for_device(er.async_get(hass), device)
+    }
+
+
+async def test_falcon_v5(
+    hass: HomeAssistant, fpp: FakeFpp, card: Card, freezer
+) -> None:
+    board = Falcon("Garage", "10.0.0.7", kind="F16v5")
+    fpp.boards = {
+        "10.0.0.7": board,
+        "10.0.0.9": Falcon("Old", "10.0.0.9", kind="F16v4"),
+    }
+    entry = await add(hass, fpp)
+    await open_card(card)
+    assert [item["name"] for item in card.last["found"]] == ["Garage", "Old"]
+    assert card.last["others"] == []
+    before = controller_problems(hass, [entry])[:2]
+
+    assert (await card.add("10.0.0.7"))["success"]
+    await hass.async_block_till_done()
+    assert not (await card.add("10.0.0.7"))["success"]
+    assert not (await card.add("10.0.0.8"))["success"]
+    (about,) = card.last["others"]
+    assert [item["name"] for item in card.last["found"]] == ["Old"]
+    assert (about["maker"], about["model"]) == ("Falcon", "Falcon F16v5")
+    now = about["now"]
+    assert (now["temperatures"], now["voltages"]) == ([31.2, 29.8], [12.1, 12.0])
+    assert (now["there"], now["testing"], now["too_hot"]) == (True, False, False)
+    assert now["milliamps"] == 16 * 150
+    assert "nobody-should-see" not in json.dumps(card.last)
+
+    values = states(hass, "Garage")
+    assert values["connection"] == "on"
+    assert values["temperature_1"] == "31.2"
+    assert values["voltage_2"] == "12.0"
+    assert values["total_current"] == "2.4"
+    assert values["port_16_current"] == "0.15"
+    assert values["blown"] == values["hot"] == values["testing"] == "off"
+    assert controller_problems(hass, [entry])[:2] == before
+
+    # A second look does not move when it was turned on.
+    freezer.tick(20)
+    board.uptime += 21
+    await look(entry)
+    assert states(hass, "Garage")["started"] == values["started"]
+    # But starting anew does.
+    board.uptime = 5
+    await look(entry)
+    assert states(hass, "Garage")["started"] != values["started"]
+
+    # A receiver, which then stops, and a second one that never answered
+    board.plug_in(9, "A")
+    board.plug_in(9, "B", there=False)
+    await look(entry)
+    values = states(hass, "Garage")
+    assert (values["receiver_9_12_a"], values["receiver_9_12_b"]) == ("on", "off")
+    assert values["port_12a_current"] == "0.08"
+    assert values["port_12b_current"] == "unknown"
+    problems, notes, _ = controller_problems(hass, [entry])
+    assert problems == before[0]
+    assert notes == [*before[1], "Receiver 9-12 B of Garage does not answer"]
+    board.plug_in(9, "A", there=False)
+    await look(entry)
+    assert controller_problems(hass, [entry])[0] == [
+        *before[0],
+        "Receiver 9-12 A of Garage does not answer any more",
+    ]
+    # Also after someone changes an option
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(controller_problems(hass, [entry])[0]) == len(before[0]) + 1
+    # Not a problem any more once it is not set up
+    board.unplug(9, "A")
+    board.unplug(9, "B")
+    await look(entry)
+    assert controller_problems(hass, [entry])[:2] == before
+
+    board.ports[2]["f"] = FUSE_BLOWN
+    board.t1, board.testing = 51, True
+    await look(entry)
+    assert controller_problems(hass, [entry])[0] == [
+        *before[0],
+        "Garage is in its test mode",
+        "Garage is too hot, so it dims its lights",
+        "Fuse blown on Garage: Port 3",
+    ]
+    for port in board.ports:
+        port["f"] = FUSE_BLOWN
+    await look(entry)
+    assert "12 fuses blown on Garage" in controller_problems(hass, [entry])[0]
+    values = states(hass, "Garage")
+    assert values["blown"] == values["hot"] == values["testing"] == "on"
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    (told,) = diagnostics["boards"]
+    assert told["way"] == "fpp" and told["answer"]["P"]["T1"] == "int"
+    text = json.dumps(diagnostics["boards"]) + json.dumps(diagnostics["entry"])
+    for secret in ("10.0.0.7", "Garage", "nobody-should-see"):
+        assert secret not in text
+
+    # Only questions, never anything that changes something
+    assert not board.commands
+
+
+async def test_gone(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
+    board = Genius("Roof", "10.0.0.8")
+    fpp.boards = {"10.0.0.8": board}
+    entry = await add(hass, fpp)
+    await open_card(card)
+    assert (await card.add("10.0.0.8"))["success"]
+    await hass.async_block_till_done()
+    assert states(hass, "Roof").keys() == {"connection", "started"}
+    assert card.last["others"][0]["now"]["firmware"] == "2.2.0-0"
+    before = controller_problems(hass, [entry])[0]
+    coordinator = entry.runtime_data.boards
+    assert coordinator.update_interval == module.INTERVAL
+
+    # Not for a moment
+    board.on = False
+    await look(entry, 2)
+    assert coordinator.update_interval == module.SOON
+    assert controller_problems(hass, [entry])[0] == before
+    await look(entry)
+    assert coordinator.update_interval == module.INTERVAL
+    assert states(hass, "Roof") == {"connection": "off", "started": "unavailable"}
+    assert controller_problems(hass, [entry])[0] == [*before, "Roof cannot be reached"]
+
+    # With an outlet, it is clear why.
+    key = card.last["others"][0]["key"]
+    hass.states.async_set("switch.roof", "off", {"friendly_name": "Roof outlet"})
+    where = {"device_id": card.device, "board": key}
+    assert (await card.ask("power/choose", **where, outlet="switch.roof"))["success"]
+    assert card.last["others"][0]["outlet"] == "switch.roof"
+    assert controller_problems(hass, [entry])[0] == [
+        *before,
+        "Roof has no power: Roof outlet is off",
+    ]
+    hass.states.async_set("switch.roof", "on")
+    board.on = True
+    await look(entry)
+    assert controller_problems(hass, [entry])[0] == before
+
+    # A password on its page says that it is there.
+    board.password = True
+    await look(entry)
+    assert controller_problems(hass, [entry])[0] == before
+    assert states(hass, "Roof")["connection"] == "on"
+
+    # Out of the show, and back again
+    board.password = False
+    assert (await card.take_out(key))["success"]
+    await hass.async_block_till_done()
+    assert "boards" not in entry.options
+    assert not devices(hass, "Roof")
+    assert not (await card.take_out(key))["success"]
+    assert (await card.add("10.0.0.8"))["success"]
+    await hass.async_block_till_done()
+    assert states(hass, "Roof")["connection"] == "on"
+
+
+async def test_without_fpp_in_between(
+    hass: HomeAssistant, fpp: FakeFpp, card: Card, monkeypatch, freezer
+) -> None:
+    """FPP before 9.5 does not forward questions, so ask the board itself."""
+    board = Falcon("Garage", "10.0.0.7", kind="F48v5")
+    fpp.boards = {"10.0.0.7": board}
+    fpp.forwards = False
+    asked: list[str] = []
+    elsewhere: list[Board] = [Falcon("Neighbor", "10.0.0.7")]
+
+    async def post(self, address: str, question: dict[str, Any]) -> str:
+        asked.append(question["M"])
+        return elsewhere[0].answer("POST", "/api", json.dumps(question))[2]
+
+    monkeypatch.setattr(module.FppBoards, "_async_post", post)
+    entry = await add(hass, fpp)
+    await open_card(card)
+    await card.add("10.0.0.7")
+    # On our own network, another board has this address.
+    assert asked == ["ST"]
+    assert card.last["others"][0]["now"]["ports"] == []
+    elsewhere[0] = board
+    await look(entry)
+    assert asked == ["ST"]  # It does not try all the time.
+    freezer.tick(timedelta(minutes=11))
+    await look(entry)
+    assert asked[1:] == ["ST", "CQ", "CQ", "CQ"]
+    reading = next(iter(entry.runtime_data.boards.data.values()))
+    assert len(reading.ports) == 48 and len(reading.temperatures) == 1
+
+
+async def test_old_firmware(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
+    """A V4 with firmware 1.00 has its temperatures on the second page."""
+    fpp.boards = {"10.0.0.7": Falcon("Old", "10.0.0.7", kind="F16v4", paged=True)}
+    entry = await add(hass, fpp)
+    await open_card(card)
+    await card.add("10.0.0.7")
+    now = card.last["others"][0]["now"]
+    assert now["temperatures"] == [31.2, 29.8] and now["testing"] is False
+    assert now["firmware"] == "F16V4 v1.00"
+    # Without a way to ask for it, the rest is still there.
+    fpp.forwards = False
+    await look(entry)
+    reading = next(iter(entry.runtime_data.boards.data.values()))
+    assert reading.there and reading.started and not reading.temperatures
+
+
+async def test_others(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
+    other = Genius("Mystery", "10.0.0.3")
+    other.type_id, other.model = 0xFD, "HinksPix"
+    program = Genius("xSchedule", "10.0.0.4")
+    program.type_id = 0xC1
+    fpp.boards = {
+        "10.0.0.1": FalconV3("Shed", "10.0.0.1"),
+        "10.0.0.2": (baldrick := Baldrick("Gate", "10.0.0.2")),
+        "10.0.0.3": other,
+        "10.0.0.4": program,
+    }
+    entry = await add(hass, fpp)
+    await open_card(card)
+    assert len(card.last["found"]) == 3
+    baldrick.newest = "1.5.0"
+    for address in ("10.0.0.1", "10.0.0.2", "10.0.0.3"):
+        assert (await card.add(address))["success"]
+    await hass.async_block_till_done()
+    shed, gate, mystery = (item["now"] for item in card.last["others"])
+    assert shed["voltages"] == [12.1, 5.0] and shed["firmware"] == "2.61"
+    assert (gate["update"], gate["frame_rate"]) == ("1.5.0", 40)
+    assert mystery["there"]
+    assert states(hass, "Mystery") == {"connection": "on"}
+    assert states(hass, "Gate")["frame_rate"] == "40.0"
+
+    # A new address, by what FPP 10 knows a board by
+    fpp.boards["10.0.0.20"] = fpp.boards.pop("10.0.0.2")
+    await look(entry)
+    assert states(hass, "Gate")["connection"] == "on"
+
+    # Without FPP, nobody knows.
+    fpp.off = True
+    await look(entry)
+    assert states(hass, "Gate")["connection"] == "unavailable"
+    assert not entry.runtime_data.boards.last_update_success
+
+
+async def test_old_fpp(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
+    """FPP 8 and 9 know no ID of such a board, so its address has to do."""
+    board = Genius("Roof", "10.0.0.8")
+    board.peer = lambda **more: Genius.peer(board, **more) | {"uuid": ""}
+    fpp.boards = {"10.0.0.8": board}
+    await add(hass, fpp)
+    await open_card(card)
+    await card.add("10.0.0.8")
+    assert card.last["others"][0]["key"] == "10.0.0.8"
+    assert card.last["found"] == []
+
+
+async def test_receiver_that_never_answered(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    """On boards with FPP that can hear from Falcon V5 receivers."""
+    entry = await add(hass, fpp)
+    data = entry.runtime_data
+    before = controller_problems(hass, [entry])[0]
+    from custom_components.fpp import power
+
+    (receiver, *_) = power.async_receivers(hass, entry)
+    numbers = [name.rstrip("ABCDEF") for name in receiver.ports]
+    letter = receiver.ports[0][len(numbers[0]) :] or "A"
+    answer = {"ma": 10, "enabled": True, "status": True}
+    ports = [
+        {"name": f"Port {number}", "smartReceivers": True, letter: answer}
+        for number in numbers
+    ]
+    silent = [{"name": f"Port {n}", "smartReceivers": True} for n in numbers]
+    fpp.ports = silent
+    await data.hardware.async_refresh()
+    assert controller_problems(hass, [entry])[0] == before
+    fpp.play("Show")
+    await data.status.async_refresh()
+    expected = f"Receiver {receiver.name} of {entry.title} does not answer"
+    assert expected in controller_problems(hass, [entry])[0]
+    fpp.ports = ports
+    await data.hardware.async_refresh()
+    assert expected not in controller_problems(hass, [entry])[0]
+
+
+def test_strange_answers() -> None:
+    """Whatever is in an answer, it is not a reason to fail."""
+    for ask in (FALCON_V3, FALCON_V4, "Genius", "Baldrick", "FPP"):
+        for data in (
+            {},
+            {"P": None, "system": [], "ota": "x", "v1": {}, "uptime": "soon"},
+            {"P": {"T1": "hot", "U": None, "TS": "0", "BS": {}}, "v1": "12.1V"},
+        ):
+            reading = parse_answer(ask, data, None)
+            assert reading.there and not reading.temperatures and not reading.too_hot
+    assert parse_answer(FALCON_V3, {"v1": "12.1V"}, None).voltages == (12.1,)
+    assert parse_answer(FALCON_V4, {"P": {"TS": "0"}}, None).testing is False
+    assert parse_falcon_ports([None, {}, {"p": 1, "r": 9}, {"p": "x", "r": 0}]) == ()
+    assert shape_of({"a": [{"b": 1}], "c": [], "d": None}) == {
+        "a": [{"b": "int"}],
+        "c": [],
+        "d": "NoneType",
+    }
+    assert Reading().blown == [] and Reading().milliamps is None

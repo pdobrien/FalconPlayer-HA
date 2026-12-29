@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -28,14 +29,21 @@ from homeassistant.core import (
 )
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
 )
-from homeassistant.util import dt as dt_util
+from homeassistant.util import dt as dt_util, slugify
 
 from .api import FppStatus
+from .boards import (
+    Board,
+    FppBoardEntity,
+    Reading,
+    async_follow_boards,
+)
 from .const import (
     ACTIVE_STATES,
     DOMAIN,
@@ -132,6 +140,45 @@ BINARY_SENSORS = (
 )
 
 
+@dataclass(frozen=True, kw_only=True)
+class FppBoardSensorDescription(BinarySensorEntityDescription):
+    """Describes a binary sensor of a controller of another maker."""
+
+    is_on_fn: Callable[[Reading], bool | None]
+    attributes_fn: Callable[[Reading], dict[str, Any]] | None = None
+
+
+BOARD_SENSORS = (
+    FppBoardSensorDescription(
+        key="connection",
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda reading: reading.there,
+    ),
+    FppBoardSensorDescription(
+        key="testing",
+        translation_key="board_testing",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda reading: reading.testing,
+    ),
+    FppBoardSensorDescription(
+        key="hot",
+        translation_key="board_hot",
+        device_class=BinarySensorDeviceClass.HEAT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda reading: reading.too_hot,
+    ),
+    FppBoardSensorDescription(
+        key="blown",
+        translation_key="board_blown",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda reading: bool(reading.blown) if reading.ports else None,
+        attributes_fn=lambda reading: {"blown_ports": reading.blown},
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: FppConfigEntry,
@@ -181,6 +228,23 @@ async def async_setup_entry(
         lambda _: [FppPortFuses(entry)],
     )
     _async_follow_receivers(hass, entry, async_add_entities)
+    base = base_id(entry)
+
+    def find(board: Board, reading: Reading) -> dict[str, Callable[[], Entity]]:
+        found: dict[str, Callable[[], Entity]] = {
+            description.key: partial(
+                FppBoardBinarySensor, entry, base, board, description
+            )
+            for description in BOARD_SENSORS
+            if description.is_on_fn(reading) is not None
+        }
+        for receiver in reading.receivers:
+            found[f"receiver_{slugify(receiver)}"] = partial(
+                FppBoardReceiver, entry, base, board, receiver
+            )
+        return found
+
+    async_follow_boards(entry, async_add_entities, find)
     pixels = hass.data[DATA_PIXELS]
     async_add_as_found(
         entry,
@@ -377,6 +441,62 @@ class FppUpdateAvailable(FppEntity[FppSystemCoordinator], BinarySensorEntity):
     def is_on(self) -> bool | None:
         """Return the state."""
         return self.coordinator.data.info.update_available
+
+
+class FppBoardBinarySensor(FppBoardEntity, BinarySensorEntity):
+    """Something that a controller of another maker tells."""
+
+    entity_description: FppBoardSensorDescription
+
+    def __init__(
+        self,
+        entry: FppConfigEntry,
+        base: str,
+        board: Board,
+        description: FppBoardSensorDescription,
+    ) -> None:
+        """Initialize."""
+        super().__init__(entry, base, board, description.key)
+        self.entity_description = description
+
+    @property
+    def available(self) -> bool:
+        """Return whether there is something to tell, also that it is gone."""
+        if self.entity_description.key == "connection":
+            return self.coordinator.last_update_success
+        return super().available
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the state."""
+        return self.entity_description.is_on_fn(self.reading)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the details."""
+        more = self.entity_description.attributes_fn
+        return more(self.reading) if more else None
+
+
+class FppBoardReceiver(FppBoardEntity, BinarySensorEntity):
+    """Whether a receiver answers the controller that it is on."""
+
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "board_receiver"
+
+    def __init__(
+        self, entry: FppConfigEntry, base: str, board: Board, receiver: str
+    ) -> None:
+        """Initialize."""
+        super().__init__(entry, base, board, f"receiver_{slugify(receiver)}")
+        self._receiver = receiver
+        self._attr_translation_placeholders = {"receiver": receiver}
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return whether it answers."""
+        return self.reading.receivers.get(self._receiver)
 
 
 class FppPortFuses(FppEntity[FppHardwareCoordinator], BinarySensorEntity):

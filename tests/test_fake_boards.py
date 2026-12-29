@@ -76,6 +76,21 @@ def test_falcon_ports_and_fuses() -> None:
     assert {port["f"] for port in board.ports} == {FUSE_OFF}
 
 
+def test_receivers() -> None:
+    board = Falcon(kind="F16v5")
+    board.plug_in(13, "A")
+    board.plug_in(13, "B")
+    assert len(board.ports) == 12 + 8 and board.receivers_answer
+    board.receivers_answer = False
+    assert [port["X"] for port in board.ports] == [1] * 12 + [0] * 8
+    board.receivers_answer = True
+    assert board.receivers_answer
+    board.blown_port = 3
+    assert board.blown_port == 3 and board.ports[2]["f"] == FUSE_BLOWN
+    board.blown_port = 0
+    assert board.blown_port == 0
+
+
 def test_v3_and_genius() -> None:
     status = ask_board(FalconV3("Shed"), "FV3")
     assert status == {

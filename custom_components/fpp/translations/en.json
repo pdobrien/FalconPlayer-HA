@@ -72,6 +72,18 @@
   },
   "entity": {
     "binary_sensor": {
+      "board_blown": {
+        "name": "Port fuses"
+      },
+      "board_hot": {
+        "name": "Temperature limit"
+      },
+      "board_receiver": {
+        "name": "Receiver {receiver}"
+      },
+      "board_testing": {
+        "name": "Test mode"
+      },
       "fppd": {
         "name": "FPP service"
       },
@@ -256,6 +268,24 @@
       }
     },
     "sensor": {
+      "board_current": {
+        "name": "Total current"
+      },
+      "board_frame_rate": {
+        "name": "Frame rate"
+      },
+      "board_port_current": {
+        "name": "Port {port} current"
+      },
+      "board_started": {
+        "name": "On since"
+      },
+      "board_temperature": {
+        "name": "Temperature {number}"
+      },
+      "board_voltage": {
+        "name": "Voltage {number}"
+      },
       "cpu": {
         "name": "CPU usage"
       },

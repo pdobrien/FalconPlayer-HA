@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -24,14 +25,17 @@ from homeassistant.const import (
     Platform,
     UnitOfElectricCurrent,
     UnitOfElectricPotential,
+    UnitOfFrequency,
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util, slugify
 
 from .api import FppInfo, FppSensor, FppStatus
+from .boards import Board, FppBoardEntity, Reading, async_follow_boards
 from .check import DATA_CHECKS, RESULTS, ShowChecks
 from .const import MODES, PLUGIN_REMOTE_FALCON, STATE_TESTING, STATES
 from .coordinator import (
@@ -44,6 +48,7 @@ from .entity import (
     FppEntity,
     async_add_as_found,
     async_remove_entities,
+    base_id,
     is_port_used,
     is_remote,
 )
@@ -251,6 +256,12 @@ async def async_setup_entry(
         lambda port: [FppCurrentSensor(entry, port)],
     )
 
+    async_follow_boards(
+        entry,
+        async_add_entities,
+        partial(_board_sensors, entry, base_id(entry)),
+    )
+
     known: set[str] = set()
 
     @callback
@@ -301,6 +312,118 @@ class FppCurrentSensor(FppEntity[FppHardwareCoordinator], SensorEntity):
             return port.milliamps if port else None
         values = [p.milliamps for p in ports.values() if p.milliamps is not None]
         return sum(values) if values else None
+
+
+class FppBoardSensor(FppBoardEntity, SensorEntity):
+    """A value of a controller of another maker."""
+
+    def __init__(
+        self,
+        entry: FppConfigEntry,
+        base: str,
+        board: Board,
+        description: SensorEntityDescription,
+        value: Callable[[Reading], float | datetime | None],
+        placeholders: dict[str, str] | None = None,
+    ) -> None:
+        """Initialize."""
+        super().__init__(entry, base, board, description.key)
+        self.entity_description = description
+        self._value = value
+        if placeholders:
+            self._attr_translation_placeholders = placeholders
+
+    @property
+    def native_value(self) -> float | datetime | None:
+        """Return the value."""
+        return self._value(self.reading)
+
+
+def _nth(values: tuple[float, ...], index: int) -> float | None:
+    return values[index] if index < len(values) else None
+
+
+def _port_current(reading: Reading, name: str) -> int | None:
+    return next((port.milliamps for port in reading.ports if port.name == name), None)
+
+
+def _board_sensors(
+    entry: FppConfigEntry, base: str, board: Board, reading: Reading
+) -> dict[str, Callable[[], Entity]]:
+    """Return a way to make each sensor that a board has something for."""
+    found: dict[str, Callable[[], Entity]] = {}
+
+    def add(
+        key: str,
+        value: Callable[[Reading], float | datetime | None],
+        placeholders: dict[str, str] | None = None,
+        **description: Any,
+    ) -> None:
+        about = SensorEntityDescription(
+            key=key, entity_category=EntityCategory.DIAGNOSTIC, **description
+        )
+        found[key] = partial(
+            FppBoardSensor, entry, base, board, about, value, placeholders
+        )
+
+    for index in range(len(reading.temperatures)):
+        add(
+            f"temperature_{index + 1}",
+            lambda now, index=index: _nth(now.temperatures, index),
+            {"number": str(index + 1)},
+            translation_key="board_temperature",
+            device_class=SensorDeviceClass.TEMPERATURE,
+            native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+            state_class=SensorStateClass.MEASUREMENT,
+        )
+    for index in range(len(reading.voltages)):
+        add(
+            f"voltage_{index + 1}",
+            lambda now, index=index: _nth(now.voltages, index),
+            {"number": str(index + 1)},
+            translation_key="board_voltage",
+            device_class=SensorDeviceClass.VOLTAGE,
+            native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+            state_class=SensorStateClass.MEASUREMENT,
+        )
+    if reading.started:
+        add(
+            "started",
+            lambda now: now.started,
+            translation_key="board_started",
+            device_class=SensorDeviceClass.TIMESTAMP,
+        )
+    if reading.frame_rate is not None:
+        add(
+            "frame_rate",
+            lambda now: now.frame_rate,
+            translation_key="board_frame_rate",
+            native_unit_of_measurement=UnitOfFrequency.HERTZ,
+            state_class=SensorStateClass.MEASUREMENT,
+        )
+    current = {
+        "device_class": SensorDeviceClass.CURRENT,
+        "native_unit_of_measurement": UnitOfElectricCurrent.MILLIAMPERE,
+        "suggested_unit_of_measurement": UnitOfElectricCurrent.AMPERE,
+        "suggested_display_precision": 2,
+        "state_class": SensorStateClass.MEASUREMENT,
+    }
+    if reading.ports:
+        add(
+            "total_current",
+            lambda now: now.milliamps,
+            translation_key="board_current",
+            **current,
+        )
+    for port in reading.ports:
+        add(
+            f"port_{port.name.lower()}_current",
+            lambda now, name=port.name: _port_current(now, name),
+            {"port": port.name},
+            translation_key="board_port_current",
+            **current,
+        )
+    return found
 
 
 class FppStatusSensor(FppEntity[FppStatusCoordinator], SensorEntity):

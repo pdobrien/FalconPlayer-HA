@@ -1,6 +1,21 @@
 {
   "entity": {
     "binary_sensor": {
+      "board_blown": {
+        "default": "mdi:fuse",
+        "state": {
+          "on": "mdi:fuse-alert"
+        }
+      },
+      "board_receiver": {
+        "default": "mdi:developer-board"
+      },
+      "board_testing": {
+        "default": "mdi:test-tube-off",
+        "state": {
+          "on": "mdi:test-tube"
+        }
+      },
       "out_of_step": {
         "default": "mdi:sync",
         "state": {
@@ -122,6 +137,9 @@
       }
     },
     "sensor": {
+      "board_frame_rate": {
+        "default": "mdi:filmstrip"
+      },
       "cpu": {
         "default": "mdi:chip"
       },

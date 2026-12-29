@@ -25,7 +25,7 @@ This is an unofficial community project. It is not made or endorsed by the teams
 - Home Assistant 2026.5.2 or later
 - FPP 8.5 or later. Used with FPP 10.5.1 on PocketBeagle 2 and BeagleBone Black, and checked against the source of 8.5 and 9.5.3.
 
-Falcon, Kulp and other pixel controllers work when they run FPP themselves. Controllers with their own firmware, such as a Falcon F16V4, are not supported. WLED boards are the exception: [add them to the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED) through Home Assistant's own integration.
+Falcon, Kulp and other pixel controllers work when they run FPP themselves. You can also [add those without FPP](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers), such as a Falcon F16V4 or a Genius, to see whether they are there and fine. [WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED) work through Home Assistant's own integration.
 
 ## Installation
 
@@ -66,6 +66,7 @@ The second card, **Falcon Player ports**, shows what is plugged in where. Test o
 | <a name="a-longer-show"></a>[Start and end of a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show) | Another start or end, for one evening or for good, with everything around the show |
 | [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show) | One evening without a show, and without what comes before and after it |
 | <a name="brightness-of-all-controllers"></a>[Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness) | Link the brightness and volume of your controllers, and dim the lights when it gets dark |
+| [Other controllers](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers) | Falcon, Genius, Baldrick and others without FPP: whether they are there and fine |
 | [WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED) | Boards that FPP sends the show to: whether they are there, their Wi-Fi and their power |
 | [Show history](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history) | Every show of the season: what played, how often, and what went wrong |
 | [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs) | What happened during the show |

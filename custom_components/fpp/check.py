@@ -25,6 +25,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from .alerts import async_send_check
 from .api import FppError, FppScheduled, FppShow
+from .boards import async_other_notes, async_other_problems
 from .const import (
     CONF_CHECK_MINUTES,
     DEFAULT_CHECK_MINUTES,
@@ -39,6 +40,7 @@ from .moves import describe, is_skipped, moved_show, second_of_day
 from .pixels import DATA_PIXELS
 from .power import (
     async_receiver_problems,
+    async_silent_receivers,
     async_thing_problems,
     outlet_that_is_off,
 )
@@ -222,7 +224,9 @@ def controller_problems(
         problems += stalled(entry, status)
         problems += async_receiver_problems(hass, entry)
         problems += async_thing_problems(hass, entry)
+        problems += async_silent_receivers(entry)
         problems += async_board_problems(hass, entry)
+        problems += async_other_problems(hass, entry)
         if status.testing:
             problems.append(f"A light test is still running on {name}")
         tripped = [
@@ -247,6 +251,7 @@ def controller_problems(
         if info.restart_needed or info.reboot_needed:
             notes.append(f"{name} wants a restart to apply changed settings")
         notes += async_board_notes(hass, entry)
+        notes += async_other_notes(hass, entry)
     return problems, notes, there
 
 

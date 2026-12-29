@@ -12,6 +12,7 @@
 - [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show)
 - [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness)
 - [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts)
+- [Other controllers](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers)
 - [WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED)
 - [Show history](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history)
 - [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs)

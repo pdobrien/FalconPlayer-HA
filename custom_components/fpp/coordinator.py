@@ -49,6 +49,7 @@ from .const import (
 from .moves import is_skipped, moved_start, without_repeating
 
 if TYPE_CHECKING:
+    from .boards import FppBoards
     from .plugins import FppPluginCoordinator, RemoteFalconCoordinator
     from .push import FppPush
     from .songs import FppFiles, FppSongs
@@ -82,6 +83,7 @@ class FppRuntimeData:
     songs: FppSongs
     lengths: FppFiles[float | None]
     plugins: FppPluginCoordinator
+    boards: FppBoards
     show: RemoteFalconCoordinator | None = None
 
 
@@ -114,6 +116,8 @@ class FppHardwareData:
     """Things that only some controllers have."""
 
     ports: dict[str, FppPort] = field(default_factory=dict)
+    # The numbers of the ports where the board can hear from receivers
+    listening: frozenset[str] = frozenset()
     brightness: int | None = None
     models: dict[str, FppModelState] = field(default_factory=dict)
 
@@ -416,9 +420,8 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
 
     def _update_device_version(self, version: str | None) -> None:
         registry = dr.async_get(self.hass)
-        for device in dr.async_entries_for_config_entry(
-            registry, self.config_entry.entry_id
-        ):
+        base = self.config_entry.unique_id or self.config_entry.entry_id
+        if device := registry.async_get_device(identifiers={(DOMAIN, base)}):
             registry.async_update_device(device.id, sw_version=version)
 
 
@@ -459,8 +462,10 @@ class FppHardwareCoordinator(FppCoordinator[FppHardwareData]):
                 )
 
     async def _async_read(self) -> FppHardwareData:
+        ports, listening = await self.client.get_ports()
         data = FppHardwareData(
-            ports={port.name: port for port in await self.client.get_ports()},
+            ports={port.name: port for port in ports},
+            listening=listening,
             brightness=await self.client.get_brightness(),
             models=(await self.client.get_models())[1] if self._model_lights else {},
         )
