@@ -1,10 +1,10 @@
 <!-- ha-marketplace:exclude-start -->
-# Falcon Player (FPP) for Home Assistant
+# Falcon Player (FPP) Show Control for Home Assistant
 <!-- ha-marketplace:exclude-end -->
 
 Run your Christmas or Halloween light show from Home Assistant. See what is playing, let it run half an hour longer from the couch, and get a message on your phone when something needs you outside.
 
-It works with every controller that runs [Falcon Player](https://github.com/FalconChristmas/fpp), players and remotes, and finds them on your network by itself.
+It works with every controller that runs [Falcon Player](https://github.com/FalconChristmas/fpp), players and remotes, and finds them on your network by itself. It talks to them directly, and needs no other integration.
 
 ![The dashboard card during a show, on a computer and on a phone](docs/card.png)
 
@@ -34,7 +34,7 @@ Your show also has controllers without FPP? Some of them [can be added](https://
 
 [![Open this repository in your Home Assistant Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=pdobrien&repository=FalconPlayer-HA&category=integration)
 
-Go to **Settings > Marketplace**, search for **Falcon Player (FPP)**, and install it. You can also select the button above. Before Home Assistant 2026.11, search for it in HACS. To install without either, copy `custom_components/fpp` to the `custom_components` folder of your configuration.
+Go to **Settings > Marketplace**, search for **Falcon Player**, and install **Falcon Player (FPP) Show Control**. You can also select the button above. Before Home Assistant 2026.11, search for it in HACS. To install without either, copy `custom_components/fpp` to the `custom_components` folder of your configuration.
 <!-- ha-marketplace:exclude-end -->
 
 ## After installing

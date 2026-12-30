@@ -265,7 +265,7 @@ async def test_providers(hass: HomeAssistant, fpp: FakeFpp, sky: Sky) -> None:
     sources = hass.data[DATA_OUTLOOKS].describe(entry)["sources"]
     assert {item["entity_id"]: item["provider"] for item in sources} == {
         NWS: "gone",
-        METEO: "Falcon Player (FPP)",
+        METEO: "Falcon Player (FPP) Show Control",
         "weather.yaml": None,
     }
 
