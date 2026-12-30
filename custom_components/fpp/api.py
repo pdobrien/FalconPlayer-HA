@@ -6,6 +6,7 @@ Only endpoints that exist in FPP 9.5 and later are used. This module has no Home
 from __future__ import annotations
 
 from base64 import b64encode
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
@@ -78,6 +79,10 @@ class FppError(Exception):
 
 class FppConnectionError(FppError):
     """The controller could not be reached."""
+
+
+class FppCutOffError(FppConnectionError):
+    """The controller was there, but closed the connection before it answered."""
 
 
 class FppAuthError(FppError):
@@ -912,7 +917,11 @@ class FppClient:
     def _connection_error(self, err: Exception) -> FppConnectionError:
         if self._address:
             self._address.async_failed()
-        return FppConnectionError(str(err) or type(err).__name__)
+        cut_off = isinstance(
+            err, aiohttp.ServerDisconnectedError | aiohttp.ClientOSError
+        ) and not isinstance(err, aiohttp.ClientConnectorError)
+        kind = FppCutOffError if cut_off else FppConnectionError
+        return kind(str(err) or type(err).__name__)
 
     async def _request(
         self,
@@ -1503,6 +1512,15 @@ class FppClient:
 
     async def system_action(self, path: str) -> None:
         """Call system/fppd/restart, system/reboot or system/shutdown."""
+        try:
+            await self._system_action(path)
+        except FppCutOffError:
+            # It may go down before it answers. But an old connection that it had
+            # closed looks the same, so ask again. No answer now means it is gone.
+            with suppress(FppConnectionError):
+                await self._system_action(path)
+
+    async def _system_action(self, path: str) -> None:
         # Current FPP wants POST and is retiring GET; 9.x only routes GET.
         status, _ = await self._request("POST", path, limits=SYSTEM_TIMEOUT)
         if status in (HTTPStatus.NOT_FOUND, HTTPStatus.METHOD_NOT_ALLOWED):

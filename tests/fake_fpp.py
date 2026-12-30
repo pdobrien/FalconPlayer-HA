@@ -254,6 +254,7 @@ class FakeFpp:
         self.boards: dict[str, Board] = {}
         self.forwards = True  # since FPP 9.5
         self.obeys = False  # goes off when it is told to shut down
+        self.cuts_off = 0  # closes the connection instead of answering that
         self.plugins_away = False
         # What the plugins and Remote Falcon answer; None for nothing useful
         self.listener: dict[str, Any] | None = None
@@ -565,6 +566,9 @@ class FakeFpp:
             self.calls.append((path, []))
             if path == "system/shutdown" and self.obeys:
                 self.off = True
+            if self.cuts_off:
+                self.cuts_off -= 1
+                request.transport.close()
             return web.json_response({"status": "OK"})
         return web.Response(status=404, text="Page not found")
 

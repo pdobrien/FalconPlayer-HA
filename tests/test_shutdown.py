@@ -69,6 +69,27 @@ async def test_player_and_remote(
     assert hass.data[DATA_SHUTDOWNS].get(OUTLET) is None
 
 
+async def test_gone_before_it_answers(hass: HomeAssistant, fpp: FakeFpp, ask) -> None:
+    """FPP may be so quick that it closes the connection. It did shut down."""
+    await add(hass, fpp, options={"power_switch": OUTLET})
+    fpp.obeys = True
+    fpp.cuts_off = 1
+    assert (await ask())["success"]
+    assert hass.states.get(OUTLET).state == "off"
+    assert hass.data[DATA_SHUTDOWNS].get(OUTLET) is None
+
+
+async def test_closed_connection(hass: HomeAssistant, fpp: FakeFpp, ask) -> None:
+    """An old connection was closed, so it never heard the first request."""
+    await add(hass, fpp, options={"power_switch": OUTLET})
+    fpp.cuts_off = 1
+    assert (await ask())["success"]
+    assert fpp.calls.count(("system/shutdown", [])) == 2
+    # It still answers, so it keeps its power.
+    assert ask.turned_off == []
+    assert "still answers" in hass.data[DATA_SHUTDOWNS].get(OUTLET).error
+
+
 async def test_still_there(hass: HomeAssistant, fpp: FakeFpp, ask) -> None:
     """The power stays on when a controller does not shut down."""
     await add(hass, fpp, options={"power_switch": OUTLET})
