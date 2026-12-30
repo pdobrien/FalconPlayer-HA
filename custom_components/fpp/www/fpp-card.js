@@ -579,9 +579,10 @@ const STYLE = `
     border-radius: 6px; font-size: 14px; font-weight: 400; }
   button.expand:hover { background: none; }
   button.expand:active:not(:disabled) { transform: none; }
-  button.expand span:last-child:not(:first-child) { margin-left: auto; color: var(--secondary-text-color); }
+  button.expand span:first-child { margin-right: auto; }
+  button.expand span:last-child:not(:first-child) { text-align: right; color: var(--secondary-text-color); }
   .more button.expand span:first-child, .wled button.expand span { color: var(--primary-color); }
-  button.expand::after { content: ""; flex: none; margin: -4px 4px 0 auto; width: 7px; height: 7px;
+  button.expand::after { content: ""; flex: none; margin: -4px 4px 0 0; width: 7px; height: 7px;
     border: solid var(--secondary-text-color); border-width: 0 2px 2px 0; transform: rotate(45deg); }
   button.expand[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 4px; }
   .level input { grid-column: 1 / -1; width: 100%; height: 32px; margin: 0; padding: 0;

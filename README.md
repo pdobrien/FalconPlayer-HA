@@ -1,47 +1,53 @@
-# FalconPlayer-HA: Falcon Player (FPP) for Home Assistant
+<!-- ha-marketplace:exclude-start -->
+# Falcon Player (FPP) for Home Assistant
+<!-- ha-marketplace:exclude-end -->
 
-Run your [Falcon Player](https://github.com/FalconChristmas/fpp) light show from Home Assistant. Start playlists, see what plays next, test your lights, and see at a glance when a controller has a problem. Add as many controllers as you have, whether they are players or remotes.
+Run your Christmas or Halloween light show from Home Assistant. See what is playing, let it run half an hour longer from the couch, and get a message on your phone when something needs you outside.
+
+It works with every controller that runs [Falcon Player](https://github.com/FalconChristmas/fpp), players and remotes, and finds them on your network by itself.
 
 ![The dashboard card during a show, on a computer and on a phone](docs/card.png)
 
-- **A dashboard card that comes with it.** The song and its progress, what is up next, volume and brightness, your power switches, automations and cameras, and the health of every controller. It fits a phone and fills a wide screen, and you choose what is on it. There is nothing else to install.
-- **A map of your wiring.** A second card shows every controller, port and receiver with the props that are plugged in there, their pixels and their current. Test or turn off any of them right there.
-- **Full control.** Start playlists or single sequences, repeat, pause, skip, or stop after the current song. Press your command presets, or run any FPP command with a form that lists the choices.
-- **Brightness that follows the daylight.** Bright while it is still light outside, then gradually dimmer. By the sun, or by your own light sensor.
-- **Weather alerts.** A message on your phone when rain, snow, or wind and gusts above your limit are in the forecast for the next 24 hours.
-- **Light testing.** Test all lights, one port or one model, and step through them with your phone outside.
-- **Problems you would miss from inside.** Tripped fuses, remotes that do not play along, FPP's own warnings, and pending restarts and updates, next to the temperature and voltage of each controller.
-- **Ready before the show starts.** Half an hour before, or whenever you like, it checks that every controller is up and has the files it needs, and tells your phone.
-- **Remote Falcon, PulseMesh and Tailscale.** See whether they are connected, what visitors request and like most, with the song names and artwork of your viewer page, and get a message on your phone when visitors would notice a problem.
-- **Made for automations.** The same values are entities, the schedule is a calendar, and there are actions for playlists, tests and commands.
-- **Easy to set up.** Controllers are discovered on your network, and each one also finds the others it knows through MultiSync. Everything stays local, unless you add a Remote Falcon API token. If FPP and Home Assistant share an MQTT broker, changes show up almost at once.
+## What it does
 
-This is an unofficial community project. It is not made or endorsed by the teams of Falcon Player, Remote Falcon, PulseMesh or Tailscale.
+- **A dashboard card, ready to use.** The song and what is up next, volume and brightness, your power switches, automations and cameras, and the health of every controller. It fits a phone and fills a wide screen, and you choose what is on it.
+- **For the evenings that are different.** [Start early, end early, or play 15 minutes longer](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show) with two taps, or [skip a night](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show). What belongs to the show moves with it: the commands in FPP's schedule, and your automations in Home Assistant.
+- **Ready before the show starts.** [Half an hour before](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show), it checks that every controller is up, has its files and has power, and tells your phone while there is still time to fix it.
+- **Problems you would miss from inside.** Tripped fuses, remotes that do not play along, weak Wi-Fi, a string that draws less than usual, and FPP's own warnings.
+- **A map of your wiring.** A second card shows every controller, port and receiver with the props that are plugged in there. Test or turn off any of them right there, or walk around with your phone and [find where a string breaks](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-pixels).
+- **Looks after the weather and the light.** [Alerts for rain, snow and wind](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts) a day ahead, and [brightness that follows the daylight](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness).
+- **What your visitors do.** Requests, the most popular songs and artwork from [Remote Falcon](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins), and whether PulseMesh and Tailscale are connected.
+- **A history of the season.** [Every show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history): what played, how often, and what went wrong.
+- **Made for automations.** Everything is an entity too, the schedule is a calendar, and there are actions for playlists, tests and every FPP command.
 
-**[Read the documentation in the wiki](https://github.com/pdobrien/FalconPlayer-HA/wiki)**
+Everything stays on your own network, unless you add a Remote Falcon API token.
 
 ## Requirements
 
 - Home Assistant 2026.5.2 or later
-- FPP 9.5 or later. Used with FPP 10.5.1 on PocketBeagle 2 and BeagleBone Black, and tested with 9.5.3 and 10.5.1. If a controller runs an older version, update it first.
+- FPP 9.5 or later, on a Raspberry Pi, BeagleBone or PocketBeagle, also inside pixel controllers such as those from Kulp
 
-Falcon, Kulp and other pixel controllers work when they run FPP themselves. You can also [add those without FPP](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers), such as a Falcon F16V4 or a Genius, to see whether they are there and fine. [WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED) work through Home Assistant's own integration. Both are experimental, and have not been tested on real hardware yet. See [Tested versions](https://github.com/pdobrien/FalconPlayer-HA/wiki/Tested-versions).
+Your show also has controllers without FPP? Some of them [can be added](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers): Falcon, Genius, Baldrick, and [WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED). This is experimental, and has not been tested on real hardware yet. See [Tested versions](https://github.com/pdobrien/FalconPlayer-HA/wiki/Tested-versions).
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 [![Open this repository in your Home Assistant Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=pdobrien&repository=FalconPlayer-HA&category=integration)
 
-1. Go to **Settings > Marketplace** and search for **Falcon Player (FPP)**, or select the button above. Before Home Assistant 2026.11, search for it in HACS.
-2. Download the integration and restart Home Assistant.
-3. Go to **Settings > Devices & services**. Your controllers appear as discovered. If one does not, select **Add integration**, search for **Falcon Player**, and enter its address.
+Go to **Settings > Marketplace**, search for **Falcon Player (FPP)**, and install it. You can also select the button above. Before Home Assistant 2026.11, search for it in HACS. To install without either, copy `custom_components/fpp` to the `custom_components` folder of your configuration.
+<!-- ha-marketplace:exclude-end -->
 
-To install without either store, copy `custom_components/fpp` to the `custom_components` folder of your configuration and restart.
+## After installing
 
-If the controller's web page has a password, you are asked for it. More about installing, updating and MQTT is under [Installation](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation).
+1. Restart Home Assistant.
+2. Go to **Settings > Devices & services**. Your controllers appear as discovered: add all of them. If one is missing, select **Add integration**, search for **Falcon Player**, and enter its address.
+3. Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is not in the list, reload the page in your browser.
+
+If FPP and Home Assistant share an MQTT broker, changes show up almost at once. More about that is under [Installation](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation).
 
 ## Dashboard card
 
-Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is not in the list after installing or updating, reload the page in your browser. In the card's settings, you choose the blocks and their order, and your switches, automations and cameras.
+Open a controller to see its ports, test its lights, or run a command. In the card's settings, you choose the blocks and their order, and your switches, automations and cameras.
 
 ![An opened controller with its ports, a light test, and the form of a command](docs/sections.png)
 
@@ -83,6 +89,9 @@ The second card, **Falcon Player ports**, shows what is plugged in where. Test o
 
 Look at [Troubleshooting](https://github.com/pdobrien/FalconPlayer-HA/wiki/Troubleshooting) first. If that does not help, download the diagnostics from the device page and attach them to an [issue](https://github.com/pdobrien/FalconPlayer-HA/issues). The controller's address, password and ID are removed, and so are its address and name in Tailscale, and Remote Falcon's token and secret. Playlist names and warnings are not, so look them over first.
 
+This is an unofficial community project. It is not made or endorsed by the teams of Falcon Player, Remote Falcon, PulseMesh or Tailscale.
+
+<!-- ha-marketplace:exclude-start -->
 ## Development
 
 ```sh
@@ -98,3 +107,4 @@ The pages of the wiki are in the folder `wiki`, and go to the wiki by themselves
 ## License
 
 [MIT](LICENSE)
+<!-- ha-marketplace:exclude-end -->
