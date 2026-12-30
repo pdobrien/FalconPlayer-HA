@@ -1,3 +1,5 @@
+> **Experimental:** support for WLED boards has not been tested on real hardware yet, only with simulated boards. If you have one, please [tell how it works for you](https://github.com/pdobrien/FalconPlayer-HA/issues).
+
 If FPP sends your show to WLED boards, you can add them to the show. Then you see on the card whether they are there, and you hear about it when one is not.
 
 <img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/wled.png" alt="Two WLED boards below the FPP controllers, one of them open" width="374">

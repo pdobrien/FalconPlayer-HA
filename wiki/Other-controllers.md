@@ -1,8 +1,8 @@
+> **Experimental:** support for Falcon, Genius, Baldrick and the other controllers and receivers on this page has not been tested on real hardware yet, only with simulated controllers. If you have one, please [tell how it works for you](https://github.com/pdobrien/FalconPlayer-HA/issues).
+
 Your player may send the show to controllers that do not run FPP, such as a Falcon F16V4, a Genius or a Baldrick. Add them, and you see on the card whether they are there and fine, and hear about it when one is not.
 
 <img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/other.png" alt="Four controllers without FPP on the card. One is open, with its temperature, voltage and the current of each port" width="374">
-
-This is new, and was only tested with simulated controllers. If you have one of these, please [tell how it works for you](https://github.com/pdobrien/FalconPlayer-HA/issues).
 
 ## Add a controller
 
