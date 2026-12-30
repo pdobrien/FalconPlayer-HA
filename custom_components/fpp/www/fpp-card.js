@@ -4380,6 +4380,7 @@ class FppCard extends HTMLElement {
             { className: "facts wide-facts" },
             fact("kind", "Kind"),
             fact("temperature", "Temperature"),
+            fact("processor", "Processor"),
             fact("voltage", "Voltage"),
             fact("current", "Current"),
             fact("rate", "Frames per second"),
@@ -4387,6 +4388,7 @@ class FppCard extends HTMLElement {
             fact("firmware", "Firmware"),
           ),
           part("locked", el("p", { className: "note", hidden: true }, "Its web page has a password, so FPP can only tell that it is there.")),
+          part("reset", el("button", { type: "button", hidden: true, onclick: () => this._resetOther(row) })),
           part("outputs", el("div", { className: "outputs" })),
           part(
             "remove",
@@ -4417,6 +4419,7 @@ class FppCard extends HTMLElement {
     const facts = {
       kind: board.model,
       temperature: said.temperatures.map(degrees).join(", "),
+      processor: said.processor == null ? "" : degrees(said.processor),
       voltage: said.voltages.map((value) => `${value.toLocaleString(language, { minimumFractionDigits: 1 })} V`).join(", "),
       current: said.milliamps == null ? "" : amps(said.milliamps, 1),
       rate: said.frame_rate == null ? "" : String(Math.round(said.frame_rate)),
@@ -4475,8 +4478,31 @@ class FppCard extends HTMLElement {
         ...(empty ? [el("p", { className: "note" }, `Nothing is set up on ${used.length ? `${empty} other` : empty} port${empty > 1 ? "s" : ""}.`)] : []),
       );
     }
+    const blown = said.ports.filter(({ fuse }) => fuse === "blown").length;
+    const reset = board.reset && this._hass.states[board.reset];
+    if (!blown) row.asked = false;
+    setHidden(row.reset, !blown || !reset || reset.state === "unavailable");
+    setText(row.reset, row.asked ? "Tap again to reset the fuses" : blown > 1 ? `Reset ${blown} fuses` : "Reset the fuse");
     setHidden(row.outputs, !said.ports.length);
     setHidden(row.remove, this._hass.user?.is_admin === false);
+  }
+
+  /** Nothing else changes anything on these controllers, so ask first. */
+  async _resetOther(row) {
+    row.asked = !row.asked;
+    this._updateOther(row, row.board);
+    if (row.asked) {
+      clearTimeout(row.wait);
+      row.wait = setTimeout(() => {
+        row.asked = false;
+        this._updateOther(row, row.board);
+      }, 6000);
+      return;
+    }
+    clearTimeout(row.wait);
+    row.reset.disabled = true;
+    await this._call("button", "press", row.board.reset);
+    row.reset.disabled = false;
   }
 
   /** Offer the controllers that a player found and that are not part of the show yet. */

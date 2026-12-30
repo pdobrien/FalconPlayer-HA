@@ -5,7 +5,8 @@ Home Assistant like the controllers with FPP.  But FPP finds them, and passes on
 what they say about themselves.  So they are read through the player, which also
 works on a network that only the controllers are on.
 
-Nothing here changes anything on such a board.
+Nothing here changes anything on such a board, except when someone resets the
+fuses of a Falcon.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import aiohttp
 from homeassistant.const import STATE_OFF
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -172,6 +174,7 @@ class Reading:
     update: str | None = None
     started: datetime | None = None
     temperatures: tuple[float, ...] = ()
+    processor: float | None = None
     hot_at: float | None = None
     voltages: tuple[float, ...] = ()
     testing: bool | None = None
@@ -232,6 +235,12 @@ def _tenths(data: dict[str, Any], *names: str) -> tuple[float, ...]:
     return tuple(value / 10 for value in values if value)
 
 
+def _degrees(value: Any) -> float | None:
+    """Read the temperature of a processor. Boards without that say nonsense."""
+    degrees = _number(value)
+    return degrees / 10 if degrees and -400 <= degrees <= 1500 else None
+
+
 def _dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
@@ -271,6 +280,7 @@ def parse_answer(ask: str, data: dict[str, Any], before: Reading | None) -> Read
             firmware=_text(page.get("V")) or _text(page.get("FW")),
             started=_started(page.get("U"), before),
             temperatures=_tenths(page, "T1", "T2"),
+            processor=_degrees(page.get("PT")),
             hot_at=_number(page.get("BS")),
             voltages=_tenths(page, "V1", "V2"),
             testing=None if testing is None else bool(_number(testing)),
@@ -311,6 +321,9 @@ def parse_falcon_ports(entries: list[Any]) -> tuple[Port, ...]:
     for entry in map(_dict, entries):
         number, receiver = _number(entry.get("p")), _number(entry.get("r"))
         if number is None or receiver is None or not 0 <= receiver <= 6:
+            continue
+        # 2 is a receiver that is there, but that nobody set up. It sends nothing.
+        if entry.get("X") == 2:
             continue
         there = entry.get("X") == 1
         if not receiver and not there:
@@ -462,6 +475,18 @@ def shape_of(value: Any) -> Any:
 def _question(name: str, page: int = 0) -> dict[str, Any]:
     # "Q" only asks. Changing something needs "S".
     return {"T": "Q", "M": name, "B": page, "E": 0, "I": 0, "P": {}}
+
+
+# The only thing that this ever changes on a board: power for ports whose fuse has
+# blown. The page of the board has a button for the same.
+RESET_FUSES = {"T": "S", "M": "FR", "B": 0, "E": 0, "I": 0, "P": {}}
+# It takes a moment until the ports tell.
+RESET_TIME = 1
+
+
+def can_reset(board: Board, reading: Reading) -> bool:
+    """Return whether the fuses of a board can be reset from here."""
+    return board.type_id in FALCON_V5 and reading.fused
 
 
 @dataclass(slots=True)
@@ -679,6 +704,7 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
                 reading = replace(
                     reading,
                     temperatures=more.temperatures,
+                    processor=more.processor,
                     hot_at=more.hot_at,
                     voltages=more.voltages,
                     testing=more.testing,
@@ -698,6 +724,31 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
         answered.update(name for name, there in receivers.items() if there)
         lost = tuple(sorted(name for name in answered if not receivers[name]))
         return replace(reading, lost=lost)
+
+    async def async_reset_fuses(self, key: str) -> None:
+        """Give power to the ports of a Falcon V5 whose fuses have blown."""
+        board = next(item for item in async_boards(self._entry) if item.key == key)
+        address, way = self.address_of(board), self.memory(key).way
+        # Its ports were read this way, so it leads to the right board.
+        text = None
+        if way == "fpp":
+            text = await self.client.ask_through(address, RESET_FUSES)
+        elif way == "direct":
+            text = await self._async_post(address, RESET_FUSES)
+        try:
+            done = _dict(json.loads(text or "")).get("R") == 200
+        except ValueError:
+            done = False
+        if not done:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="board_failed",
+                translation_placeholders={
+                    "name": async_name(self.hass, self._entry, board)
+                },
+            )
+        await asyncio.sleep(RESET_TIME)
+        await self.async_refresh()
 
     async def _async_ask(
         self, board: Board, address: str, name: Any, what: str, first: int = 0

@@ -58,12 +58,13 @@ Each [controller of another maker](https://github.com/pdobrien/FalconPlayer-HA/w
 | Entity | What it is for |
 | --- | --- |
 | Connectivity | Whether FPP reaches it |
-| Temperature, Voltage, Total current, Port … current | Its measurements, with long-term statistics |
+| Temperature, Processor temperature, Voltage, Total current, Port … current | Its measurements, with long-term statistics |
 | Temperature limit | On when it is so hot that it dims its lights |
 | Test mode | On when it ignores the show for a test |
 | Port fuses | On when a fuse has blown. The `blown_ports` attribute has which ones |
 | Receiver … | Whether a receiver answers |
 | Frame rate | How many frames a second it gets |
+| Reset tripped fuses | A button that gives power to ports with a blown fuse again. Only on a Falcon V5 |
 | On since | When it was turned on |
 
 ## Requests

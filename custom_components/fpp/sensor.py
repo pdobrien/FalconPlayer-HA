@@ -376,6 +376,15 @@ def _board_sensors(
             native_unit_of_measurement=UnitOfTemperature.CELSIUS,
             state_class=SensorStateClass.MEASUREMENT,
         )
+    if reading.processor is not None:
+        add(
+            "processor_temperature",
+            lambda now: now.processor,
+            translation_key="board_processor",
+            device_class=SensorDeviceClass.TEMPERATURE,
+            native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+            state_class=SensorStateClass.MEASUREMENT,
+        )
     for index in range(len(reading.voltages)):
         add(
             f"voltage_{index + 1}",

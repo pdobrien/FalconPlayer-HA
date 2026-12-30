@@ -771,10 +771,15 @@ def _describe_others(
     loaded = entry.state is ConfigEntryState.LOADED
     boards = entry.runtime_data.boards if loaded else None
     known = boards.data if boards and boards.last_update_success else {}
+    base = entry.unique_id or entry.entry_id
+    registry = er.async_get(hass)
     found = []
     for board in async_others(entry):
         about: dict[str, Any] = {
             **asdict(board),
+            "reset": registry.async_get_entity_id(
+                Platform.BUTTON, DOMAIN, f"{base}_board_{board.key}_reset_fuses"
+            ),
             "name": async_name(hass, entry, board),
             "on_since": (since := power_ups.since(board.outlet)) and since.isoformat(),
             "maker": (maker := maker_of(board.type_id)) and maker.name,

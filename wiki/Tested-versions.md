@@ -1,6 +1,6 @@
 These are the versions that the integration was built against. Others may work as well. If something changed in a newer one, please [tell](https://github.com/pdobrien/FalconPlayer-HA/issues).
 
-Last looked at on December 29, 2026, for version 0.25.0.
+Last looked at on December 30, 2026, for version 0.26.0.
 
 ## What the columns mean
 
@@ -12,8 +12,8 @@ Last looked at on December 29, 2026, for version 0.25.0.
 
 | What | Version | How |
 | --- | --- | --- |
-| Home Assistant | 2026.12.3 | Real |
-| Home Assistant | 2026.5.2 (the oldest supported) and 2026.10.4 | Real software, with the automatic tests |
+| Home Assistant | 2026.12.4 | Real |
+| Home Assistant | 2026.5.2 (the oldest supported), 2026.10.4 and 2026.12.3 | Real software, with the automatic tests |
 | FPP | 10.5.1, on PocketBeagle 2 and BeagleBone Black | Real |
 | FPP | 9.5.3 (the oldest supported) and 10.5.1 | Real software, in Docker with virtual capes |
 | Remote Falcon plugin | 2026.10.17.01 | Real |

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from functools import partial
 
 from homeassistant.components.button import (
     ButtonDeviceClass,
@@ -12,8 +13,16 @@ from homeassistant.components.button import (
 )
 from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .boards import (
+    Board,
+    FppBoardEntity,
+    Reading,
+    async_follow_boards,
+    can_reset,
+)
 from .check import DATA_CHECKS, ShowChecks
 from .const import (
     CMD_ALL_OFF,
@@ -35,7 +44,13 @@ from .coordinator import (
     FppStatusCoordinator,
     FppSystemCoordinator,
 )
-from .entity import FppEntity, async_add_as_found, async_remove_entities, is_remote
+from .entity import (
+    FppEntity,
+    async_add_as_found,
+    async_remove_entities,
+    base_id,
+    is_remote,
+)
 from .pixels import DATA_PIXELS, PixelCounts
 
 PARALLEL_UPDATES = 0
@@ -184,6 +199,14 @@ async def async_setup_entry(
         ],
         lambda name: [FppCommandButton(entry, name)],
     )
+    base = base_id(entry)
+
+    def find(board: Board, reading: Reading) -> dict[str, Callable[[], Entity]]:
+        if not can_reset(board, reading):
+            return {}
+        return {"reset_fuses": partial(FppBoardResetFuses, entry, base, board)}
+
+    async_follow_boards(entry, async_add_entities, find)
 
 
 class FppButton(FppEntity[FppStatusCoordinator], ButtonEntity):
@@ -256,6 +279,21 @@ class FppCommandButton(FppEntity[FppSystemCoordinator], ButtonEntity):
     async def async_press(self) -> None:
         """Run the command."""
         await self._status.async_command(self._command)
+
+
+class FppBoardResetFuses(FppBoardEntity, ButtonEntity):
+    """Gives power to the ports of a Falcon V5 whose fuses have blown."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = "reset_fuses"
+
+    def __init__(self, entry: FppConfigEntry, base: str, board: Board) -> None:
+        """Initialize."""
+        super().__init__(entry, base, board, "reset_fuses")
+
+    async def async_press(self) -> None:
+        """Reset the fuses."""
+        await self.coordinator.async_reset_fuses(self._board)
 
 
 class FppResetFuses(FppEntity[FppHardwareCoordinator], ButtonEntity):

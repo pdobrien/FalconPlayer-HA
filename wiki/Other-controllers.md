@@ -18,7 +18,7 @@ WLED boards are not in this list. They have [a page of their own](https://github
 
 | Controller | What you see |
 | --- | --- |
-| Falcon V5 (F16V5, F48V5, F32V5) | Temperatures, voltages, test mode, and the current and fuse of each port, also on its receivers |
+| Falcon V5 (F16V5, F48V5, F32V5) | Temperatures, voltages, test mode, and the current and fuse of each port, also on its receivers. Blown fuses can be [reset](#reset-blown-fuses-falcon-v5) |
 | Falcon V4 (F16V4, F48V4) | Temperatures, voltages and test mode |
 | Falcon V3 and older | Voltages |
 | Genius | Its ports with their props and pixels, also those on receivers. With firmware 2, also the current of each port, and the test mode. With eFuses, also the fuses |
@@ -26,6 +26,12 @@ WLED boards are not in this list. They have [a page of their own](https://github
 | HinksPix, SanDevices, AlphaPix, ESPixelStick, Twinkly | Only whether it is there |
 
 Each one also becomes a device in Home Assistant, with [entities](https://github.com/pdobrien/FalconPlayer-HA/wiki/Entities#controllers-without-fpp) for all of this.
+
+### Reset blown fuses (Falcon V5)
+
+When a fuse has blown, the opened controller on the card has a button for it. Tap it twice, so that nobody does it by accident. It is also the button **Reset tripped fuses** of the controller in Home Assistant, for your automations.
+
+Find out first why the fuse has blown: a short circuit in a wire or a prop is still there after a reset. If you want a switch for each port of a Falcon V5 as well, look at [Falcon Controller](https://github.com/ShowPilotFPP/ha-falcon-controller) in the Marketplace. You can use both.
 
 ### Genius, and its other names
 
@@ -42,7 +48,7 @@ If something looks different on the page of your Genius, you can help: download 
 
 Most receivers only listen, so nothing can tell whether they work. Falcon V5 receivers answer:
 
-- **On a Falcon V5 controller,** each receiver is listed with the current and fuse of its ports. When one answered before and stops, that is a problem. One that never answered since Home Assistant started is only mentioned in the check before the show.
+- **On a Falcon V5 controller,** each receiver is listed with the current and fuse of its ports. When one answered before and stops, that is a problem. One that never answered since Home Assistant started is only mentioned in the check before the show. One that is plugged in but not set up on the controller is left out.
 - **On a controller with FPP** and the hardware to hear them, their ports are on the [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card) with their current. During a show, you hear about a Falcon V5 receiver that has not answered since FPP started. FPP keeps the last answer forever, so it cannot tell when one stops later.
 
 What arrives from a receiver is the current, fuse and number of pixels of each port. A voltage or temperature does not.
@@ -64,4 +70,4 @@ FPP only passes on the first page of what a Falcon says. For the rest, which is 
 
 A Genius is asked for its setup every five minutes, and for its test mode and currents every 30 seconds, in the same way. On a Genius, some addresses change things when they are only opened, such as the power of a port. So the integration has a fixed list of four that only read, and never asks for anything else.
 
-Everything here only reads. Nothing is ever changed on these controllers. The answers of a Falcon and the setup of a Genius also have the password of the Wi-Fi in them. That is never saved or shown.
+Everything here only reads, with one exception: the button that resets the fuses of a Falcon V5 sends the same command as the button on the page of the controller (`FR`). Nothing else is ever changed on these controllers. The answers of a Falcon and the setup of a Genius also have the password of the Wi-Fi in them. That is never saved or shown.

@@ -277,6 +277,9 @@
       "board_port_current": {
         "name": "Port {port} current"
       },
+      "board_processor": {
+        "name": "Processor temperature"
+      },
       "board_started": {
         "name": "On since"
       },
@@ -431,6 +434,9 @@
     }
   },
   "exceptions": {
+    "board_failed": {
+      "message": "{name} did not reset its fuses. Try it on its own page"
+    },
     "cannot_count": {
       "message": "This board does not measure the current of ports with pixels, so FPP cannot count them"
     },

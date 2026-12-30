@@ -8,6 +8,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
 
@@ -140,6 +141,7 @@ async def test_falcon_v5(
     values = states(hass, "Garage")
     assert values["connection"] == "on"
     assert values["temperature_1"] == "31.2"
+    assert values["processor_temperature"] == "45.5"
     assert values["voltage_2"] == "12.0"
     assert values["total_current"] == "2.4"
     assert values["port_16_current"] == "0.15"
@@ -208,6 +210,44 @@ async def test_falcon_v5(
 
     # Only questions, never anything that changes something
     assert not board.commands
+
+
+async def test_reset_fuses(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
+    """The one thing that it changes on a board."""
+    board = Falcon("Garage", "10.0.0.7")
+    fpp.boards = {
+        "10.0.0.7": board,
+        "10.0.0.8": Genius("Roof", "10.0.0.8"),
+        "10.0.0.9": Falcon("Old", "10.0.0.9", kind="F16v4"),
+    }
+    entry = await add(hass, fpp)
+    await open_card(card)
+    for address in fpp.boards:
+        assert (await card.add(address))["success"]
+        await hass.async_block_till_done()
+    assert "reset_fuses" not in states(hass, "Roof") | states(hass, "Old")
+    board.ports[2]["f"] = board.ports[7]["f"] = FUSE_BLOWN
+    await look(entry)
+    assert states(hass, "Garage")["blown"] == "on"
+    while not (button := card.last["others"][0]["reset"]):
+        await card.see()
+    assert [item["reset"] for item in card.last["others"][1:]] == [None, None]
+
+    async def press() -> None:
+        await hass.services.async_call(
+            "button", "press", {"entity_id": button}, blocking=True
+        )
+
+    assert not board.commands
+    await press()
+    assert board.commands == [("FR", {})]
+    assert states(hass, "Garage")["blown"] == "off"
+
+    # Not when there is no way to it, and it says so.
+    fpp.forwards = False
+    with pytest.raises(HomeAssistantError, match="Garage did not reset its fuses"):
+        await press()
+    assert len(board.commands) == 1
 
 
 async def test_gone(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
@@ -562,6 +602,9 @@ def test_strange_answers() -> None:
             assert reading.there and not reading.temperatures and not reading.too_hot
     assert parse_answer(FALCON_V3, {"v1": "12.1V"}, None).voltages == (12.1,)
     assert parse_answer(FALCON_V4, {"P": {"TS": "0"}}, None).testing is False
+    # A receiver that nobody set up is not one that fails.
+    assert parse_falcon_ports([{"p": 16, "r": 1, "X": 2, "f": 0}]) == ()
+    assert parse_answer(FALCON_V4, {"P": {"PT": 9999}}, None).processor is None
     assert parse_falcon_ports([None, {}, {"p": 1, "r": 9}, {"p": "x", "r": 0}]) == ()
     strange = {"outputs": [None, {"virtual_strings": ["x", {"ec": "9", "ri": 8}]}, 3]}
     state = {"number_of_local_outputs": "2"}
