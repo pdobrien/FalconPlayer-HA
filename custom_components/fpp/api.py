@@ -1363,6 +1363,16 @@ class FppClient:
             return None
         return text if status == HTTPStatus.OK else None
 
+    async def read_through(self, address: str, path: str) -> str | None:
+        """Read an address of a board through FPP, like ask_through."""
+        try:
+            status, text = await self._request(
+                "GET", f"{address}/{path}", root="proxy/", login=False
+            )
+        except FppError:
+            return None
+        return text if status == HTTPStatus.OK else None
+
     async def get_test_ports(self) -> tuple[list[FppLights], FppWiring]:
         """List the pixel ports that have strings, and what is plugged in where."""
         ports: list[FppLights] = []

@@ -28,7 +28,7 @@ import socket
 import struct
 import threading
 import time
-from typing import Any
+from typing import Any, ClassVar
 from urllib.parse import parse_qsl, urlsplit
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape
@@ -41,8 +41,8 @@ UNCONFIRMED = {
         ' "a", in mA.  A receiver that does not answer has X 0.'
     ),
     "genius": (
-        "Whether /api/state has temperatures, voltages, currents or fuses, and"
-        " what those are called.  Only the names below are known."
+        "Whether a real one answers like this.  What firmware 1.x tells about"
+        " currents and the test mode.  Temperatures and voltages, if it has any."
     ),
 }
 
@@ -344,16 +344,22 @@ class Baldrick(Board):
     page = "<html>Baldrick Board</html>"
     knobs = ("testing", "frame_rate")
 
-    def __init__(self, name: str = "Baldrick", address: str = "127.0.0.1") -> None:
+    def __init__(
+        self, name: str = "Baldrick", address: str = "127.0.0.1", *, old: bool = False
+    ) -> None:
         super().__init__(name, address)
-        self.version = "1.4.0"
-        self.newest = "1.4.0"
+        self.old = old  # FPP knows two ways to tell the version.
+        self.version = self.newest = "2.4.3" if old else "3.8.17"
         self.testing = False
         self.frame_rate = 40
 
     def api(self, method: str, path: str, body: str) -> Answer | None:
         if (method, path) != ("GET", "/system_state"):
             return None
+        ota = {
+            "current_firmware_version": self.version,
+            "available_firmware_version": self.newest,
+        }
         state = {
             "board_model": "Baldrick 8",
             "board_id": self.mac.replace(":", ""),
@@ -361,26 +367,29 @@ class Baldrick(Board):
             "uptime": self.uptime,
             "test_mode_active": self.testing,
             "frame_rate": self.frame_rate,
-            "ota": {
-                "current_firmware_version": self.version,
-                "available_firmware_version": self.newest,
-            },
+            "ota": ota if self.old else {"updatable": [{"name": "Board"}, ota]},
         }
         return 200, "application/json", json.dumps(state)
 
 
 class Genius(Board):
-    """An Experience Lights Genius, as far as its answers are known."""
+    """An Experience Lights Genius, also under other names.
+
+    What it answers comes from what xLights and FPP read, and from the names in the
+    web page of its firmware 2.3.12.  No real one was asked yet.
+    """
 
     ask = "Genius"
     page = "<html><title>Genius</title></html>"
-    knobs = ("without_system",)
-    MODELS = {
-        "Pixel 16": (0xA0, 16, 2),
-        "Pixel 8": (0xA1, 8, 2),
-        "Long Range": (0xA2, 0, 10),
-        "PRO 16": (0xA3, 16, 2),
-        "PRO 32": (0xA4, 32, 2),
+    knobs = ("without_system", "testing", "milliamps", "tripped", "dark_bank")
+    # Type, ports, ports for receivers, code, eFuses, power banks
+    MODELS: ClassVar[dict[str, tuple[int, int, int, str, bool, int]]] = {
+        "Pixel 16": (0xA0, 16, 2, "GPX16", False, 0),
+        "Pixel 8": (0xA1, 8, 2, "GPX8", False, 0),
+        "Long Range": (0xA2, 0, 10, "GLR", False, 0),
+        "PRO 16": (0xA3, 16, 2, "GPX16PRO_EFUSES", True, 0),
+        "PRO 32": (0xA4, 32, 2, "GPX32PRO_EFUSES", True, 0),
+        "PRO 16 banks": (0xA3, 16, 2, "GPX16PRO_BANKS", False, 2),
     }
 
     def __init__(
@@ -389,21 +398,124 @@ class Genius(Board):
         address: str = "127.0.0.1",
         *,
         kind: str = "PRO 16",
+        old: bool = False,
     ) -> None:
         super().__init__(name, address)
-        self.type_id, self.outputs, self.long_range = self.MODELS[kind]
-        self.model = f"Genius {kind}"
-        self.version = "2.2.0-0"
+        (
+            self.type_id,
+            self.outputs,
+            self.long_range,
+            self.code,
+            self.efuses,
+            self.banks,
+        ) = self.MODELS[kind]
+        self.model = f"Genius {kind.removesuffix(' banks')}"
+        self.old = old  # firmware 1.x, which is not known to tell the rest
+        self.version = "Genius_Controller v1.3.1-2" if old else "2.3.12-0"
         self.without_system = False  # FPP has seen answers without it
+        self.testing = False
+        self.milliamps = 500  # of each port with something on it
+        self.tripped = 0  # the number of a port
+        self.dark_bank = 0  # which eight ports have no power
+        self.off: set[int] = set()  # ports that someone turned off
+        self.calibration = [0] * self.outputs
+        # By the output from 1: the strings with their short names
+        self.strings: dict[int, list[dict[str, Any]]] = {}
+        # Whatever would change something. Nobody should.
+        self.commands: list[str] = []
+
+    def plug_in(self, output: int, name: str, pixels: int, receiver: int = 0) -> None:
+        """Set up a string as xLights does."""
+        string = {"n": name, "sc": 1, "ec": pixels, "b": 30}
+        if receiver:
+            string["ri"] = receiver
+        self.strings.setdefault(output, []).append(string)
+
+    @property
+    def _gain(self) -> int:
+        return 125 if "PRO" in self.code else 50
+
+    def currents(self) -> dict[str, Any]:
+        """Tell what each port draws, as the converter measures it."""
+        ports = range(1, self.outputs + 1)
+        dark = range(self.dark_bank * 8 - 7, self.dark_bank * 8 + 1)
+        dead = {self.tripped, *dark, *self.off}
+        raw = [
+            self.calibration[port - 1]
+            + round(self.milliamps * 0.004 * self._gain * 32768 / 4096)
+            * (port in self.strings and port not in dead)
+            for port in ports
+        ]
+        return {
+            "ms_since_last_update": 40,
+            "output_current_readings": raw,
+            "output_power_enabled": [port not in self.off for port in ports],
+            "output_power_good_states": [port not in dead for port in ports],
+            "power_banks_enabled": [True] * self.banks,
+        }
+
+    def config(self) -> dict[str, Any]:
+        """Tell the setup. It has the password of the Wi-Fi in it."""
+        total = self.outputs + self.long_range * 4 + 2
+        return {
+            "system": {
+                "friendly_name": self.name,
+                "operating_mode": "ddp",
+                "calibration_values": self.calibration,
+            },
+            "network": {"wifi": {"ssid": "Home", "passphrase": "nobody-should-see"}},
+            "inputs": [],
+            "long_range_ports": [
+                *(
+                    {"disabled": False, "type": "pixel", "number_of_receivers": 1}
+                    for _ in range(self.long_range)
+                ),
+                *(
+                    {"disabled": False, "type": "dmx", "number_of_receivers": 1}
+                    for _ in range(2)
+                ),
+            ],
+            "outputs": [
+                {
+                    "disabled": False,
+                    "long_range_port_index": self._cable(output),
+                    "virtual_strings": self.strings.get(output, [{}]),
+                }
+                for output in range(1, total + 1)
+            ],
+        }
+
+    def _cable(self, output: int) -> int | None:
+        if output <= self.outputs:
+            return None
+        over = output - self.outputs - 1
+        if over < self.long_range * 4:
+            return over // 4
+        return self.long_range + over - self.long_range * 4
+
+    def device(self) -> dict[str, Any]:
+        """Tell what kind it is."""
+        return {
+            "system": {
+                "vendor": "GENIUS",
+                "model_code": self.code,
+                "model_name": self.model,
+                "number_of_local_outputs": self.outputs,
+                "outputs_per_bank": 8,
+                "has_current_monitoring": self.outputs > 0,
+                "has_efuses": self.efuses,
+                "has_power_banks": bool(self.banks),
+                "has_per_port_power_good_reading": self.efuses,
+                "default_access_point_ssid_passphrase": "nobody-should-see",
+            }
+        }
 
     def api(self, method: str, path: str, body: str) -> Answer | None:
-        if method != "GET":
-            return None
+        def tell(what: Any) -> Answer:
+            return 200, "application/json", json.dumps(what)
+
+        path = path.rstrip("/")
         network = {"wired": {"mac_address": self.mac, "ip_address": self.address}}
-        if path == "/api/current_state":  # firmware 2.x
-            return 200, "application/json", json.dumps({"network": network})
-        if path != "/api/state":
-            return None
         system = {
             "controller_model_name": self.model,
             "controller_model": self.model.upper().replace(" ", "_") + "_2024",
@@ -413,8 +525,30 @@ class Genius(Board):
             "uptime_seconds": self.uptime,
             "friendly_name": self.name,
         }
-        state = {} if self.without_system else {"system": system}
-        return 200, "application/json", json.dumps(state)
+        if method == "GET" and path == "/api/state":
+            return tell({} if self.without_system else {"system": system})
+        if method == "GET" and path == "/api/config":
+            return tell(self.config())
+        known = path.removeprefix("/api/") in (
+            *("current_state", "device", "test_mode", "last_current_readings"),
+        )
+        if method != "GET" or not known:
+            self.commands.append(f"{method} {path}")
+            return None
+        if self.old:
+            return None
+        match path:
+            case "/api/current_state":
+                return tell({"network": network})
+            case "/api/device":
+                return tell(self.device())
+            case "/api/test_mode":
+                return tell({"test_mode_enabled": self.testing, "remember": True})
+            case "/api/last_current_readings" if self.outputs:
+                return tell(self.currents())
+            case "/api/last_current_readings":
+                return 400, "text/plain", "Device does not have current monitoring."
+        return None
 
 
 def _numbers(version: str) -> tuple[int, int]:
@@ -602,6 +736,11 @@ def main() -> None:
     args = parser.parse_args()
     address = _own_address()
     board = make(args.board.replace("-", " "), args.name, address)
+    if isinstance(board, Genius):
+        for number, prop in enumerate(("Mega tree", "Star", "Arch 1", "Arch 2"), 1):
+            board.plug_in(number, prop, 200)
+        board.plug_in(board.outputs + 1, "Candy canes", 150)
+        board.plug_in(board.outputs + 1, "Snowflakes", 100, receiver=1)
     if isinstance(board, Falcon) and board.kind.endswith("v5"):
         board.plug_in(13, "A")
         board.plug_in(13, "B")

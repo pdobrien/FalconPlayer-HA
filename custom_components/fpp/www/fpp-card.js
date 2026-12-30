@@ -564,6 +564,8 @@ const STYLE = `
   .outputs h4 small { font-size: 13px; font-weight: 400; color: var(--secondary-text-color); }
   .outputs ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 0 20px; margin: 0;
     padding: 0; list-style: none; font-size: 14px; }
+  .outputs ul.named { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .outputs li small { display: block; font-size: 13px; }
   .outputs li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
   .outputs li span { color: var(--secondary-text-color); }
   .outputs li b { font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -4332,10 +4334,12 @@ class FppCard extends HTMLElement {
     }
     const blown = now.ports.filter(({ fuse }) => fuse === "blown").map(({ name }) => name);
     const many = blown.length > 1;
+    const dark = now.ports.filter(({ fuse }) => fuse === "unpowered").map(({ name }) => name);
     const problems = [
       ...(now.testing ? ["In its test mode, so it ignores the show"] : []),
       ...(now.too_hot ? ["Too hot, so it dims its lights"] : []),
       ...(blown.length ? [`${many ? "Fuses" : "Fuse"} blown on port${many ? "s" : ""} ${blown.join(", ")}`] : []),
+      ...(dark.length ? [dark.length > 3 ? `No power on ${dark.length} ports` : `No power on port${dark.length > 1 ? "s" : ""} ${dark.join(", ")}`] : []),
       ...now.lost.map((name) => `Receiver ${name} does not answer any more`),
     ];
     return { level: problems.length ? (running ? "bad" : "warn") : "", problems, word: now.testing ? "Test mode" : "Ready" };
@@ -4434,11 +4438,16 @@ class FppCard extends HTMLElement {
     if (outputs !== row.shown) {
       row.shown = outputs;
       const groups = new Map();
-      for (const port of said.ports) groups.set(port.group, [...(groups.get(port.group) ?? []), port]);
-      const words = { blown: "Fuse blown", off: "Off" };
+      // Empty ports are only worth a line when something is wrong or draws power.
+      const used = said.ports.filter(({ pixels, milliamps, fuse }) => pixels !== 0 || milliamps > 50 || fuse === "blown");
+      const empty = said.ports.length - used.length;
+      for (const port of used) groups.set(port.group, [...(groups.get(port.group) ?? []), port]);
+      const words = { blown: "Fuse blown", off: "Off", unpowered: "No power" };
+      const about = ({ props, pixels }) => [props.join(", "), pixels ? `${pixels.toLocaleString(language)} pixels` : ""].filter(Boolean).join(", ");
       row.outputs.replaceChildren(
         ...[...groups].map(([group, ports]) => {
-          const there = ports.some((port) => port.there);
+          // Some receivers never answer, so there is only what the setup says.
+          const there = ports.some((port) => port.there !== false);
           return el(
             "section",
             {},
@@ -4447,20 +4456,23 @@ class FppCard extends HTMLElement {
               ? [
                   el(
                     "ul",
-                    {},
-                    ...ports.map(({ name, milliamps, fuse }) =>
-                      el(
+                    { className: ports.some(about) ? "named" : "" },
+                    ...ports.map((port) => {
+                      const { name, milliamps, fuse } = port;
+                      const value = words[fuse] ?? (milliamps === null ? (port.pixels === null ? "Not known" : "") : amps(milliamps));
+                      return el(
                         "li",
-                        { className: fuse === "blown" ? "bad" : "" },
-                        el("span", {}, `Port ${name}`),
-                        el("b", {}, words[fuse] ?? (milliamps === null ? "Not known" : amps(milliamps))),
-                      ),
-                    ),
+                        { className: fuse === "blown" || fuse === "unpowered" ? "bad" : "" },
+                        el("span", {}, `Port ${name}`, ...(about(port) ? [el("small", {}, about(port))] : [])),
+                        el("b", {}, value),
+                      );
+                    }),
                   ),
                 ]
               : []),
           );
         }),
+        ...(empty ? [el("p", { className: "note" }, `Nothing is set up on ${used.length ? `${empty} other` : empty} port${empty > 1 ? "s" : ""}.`)] : []),
       );
     }
     setHidden(row.outputs, !said.ports.length);

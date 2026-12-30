@@ -67,7 +67,22 @@ RETRY = timedelta(minutes=10)
 NAMED = 3
 
 GOOD, OFF, BLOWN = "good", "off", "blown"
+# None of the ports that share an input has power, so it is not the fuse.
+UNPOWERED = "unpowered"
 FUSES = {0: GOOD, 1: OFF, 2: BLOWN}
+
+
+# What a Genius is asked for. On these boards, a plain GET of some other address
+# changes things, such as the power of a port. So only ever use these.
+GENIUS_SETUP = "api/config"
+GENIUS_ABOUT = "api/device"
+GENIUS_TEST = "api/test_mode"
+GENIUS_CURRENTS = "api/last_current_readings"
+GENIUS_READS = (GENIUS_SETUP, GENIUS_ABOUT, GENIUS_TEST, GENIUS_CURRENTS)
+# Ask for what hardly changes only this often. If an answer is lost, the last one
+# is good for a while.
+KEEP = {GENIUS_SETUP: timedelta(minutes=5), GENIUS_ABOUT: timedelta(hours=1)}
+STALE = timedelta(minutes=2)
 
 
 class Maker(NamedTuple):
@@ -126,8 +141,11 @@ class Port:
     receiver: str = ""
     milliamps: int | None = None
     fuse: str | None = None
-    # Whether the receiver answers
-    there: bool = True
+    # Whether the receiver answers. None if this kind never does.
+    there: bool | None = True
+    # What the setup of the board says about it
+    props: tuple[str, ...] = ()
+    pixels: int | None = None
 
     @property
     def name(self) -> str:
@@ -175,11 +193,21 @@ class Reading:
         return [port.name for port in self.ports if port.fuse == BLOWN]
 
     @property
+    def unpowered(self) -> list[str]:
+        """Return the ports with lights whose part of the board has no power."""
+        return [port.name for port in self.ports if port.fuse == UNPOWERED]
+
+    @property
+    def fused(self) -> bool:
+        """Return whether it tells about its fuses."""
+        return any(port.fuse in (GOOD, BLOWN, UNPOWERED) for port in self.ports)
+
+    @property
     def receivers(self) -> dict[str, bool]:
-        """Return the receivers, and whether they answer."""
+        """Return the receivers that can tell, and whether they answer."""
         found: dict[str, bool] = {}
         for port in self.ports:
-            if port.receiver:
+            if port.receiver and port.there is not None:
                 found[port.group] = found.get(port.group, False) or port.there
         return found
 
@@ -255,7 +283,10 @@ def parse_answer(ask: str, data: dict[str, Any], before: Reading | None) -> Read
             started=_started(system.get("uptime_seconds"), before),
         )
     if ask == BALDRICK:
-        new = _dict(data.get("ota"))
+        # Newer firmware has a list of what can be updated. The board comes first.
+        ota = _dict(data.get("ota"))
+        parts = [ota, *map(_dict, _list(ota.get("updatable")))]
+        new = next((part for part in parts if part.get("current_firmware_version")), {})
         current = _text(new.get("current_firmware_version"))
         available = _text(new.get("available_firmware_version"))
         testing = data.get("test_mode_active")
@@ -297,6 +328,125 @@ def parse_falcon_ports(entries: list[Any]) -> tuple[Port, ...]:
     return tuple(ports)
 
 
+def _list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _at(values: list[Any], index: int) -> Any:
+    return values[index] if index < len(values) else None
+
+
+def parse_genius_ports(
+    state: dict[str, Any],
+    setup: dict[str, Any],
+    about: dict[str, Any],
+    currents: dict[str, Any],
+) -> tuple[Port, ...]:
+    """Read the ports of a Genius, and those on its receivers.
+
+    Its setup also has the password of the Wi-Fi. Take the ports, and no more.
+    """
+    outputs = [_dict(output) for output in _list(setup.get("outputs"))]
+    device = _dict(about.get("system"))
+    count = _number(state.get("number_of_local_outputs"))
+    if count is None:
+        count = _number(device.get("number_of_local_outputs"))
+    # At most 32 so far. More than 64 is a mistake.
+    local = min(int(count or 0), 64)
+    raw = _list(currents.get("output_current_readings"))
+    enabled = _list(currents.get("output_power_enabled"))
+    good = _list(currents.get("output_power_good_states"))
+    tells = device.get("has_per_port_power_good_reading") is True
+    measures = device.get("has_current_monitoring") is not False
+    model = str(device.get("model_code") or "").upper()
+    calibration = _list(_dict(setup.get("system")).get("calibration_values"))
+    bank = int(_number(device.get("outputs_per_bank")) or 0)
+
+    def milliamps(index: int) -> int | None:
+        value = _at(raw, index)
+        # Without the model, nobody knows what the number means.
+        if not model or not measures or type(value) not in (int, float):
+            return None
+        # An amplifier in front of a converter with 16 bits for 4.096 V, and a
+        # resistor of 4 milliohms. The PRO boards have another amplifier.
+        volts = max(value - (_number(_at(calibration, index)) or 0), 0) * 4.096 / 32768
+        return round(volts / (125 if "PRO" in model else 50) / 0.004 * 1000)
+
+    def fuse(index: int) -> str | None:
+        output = _dict(_at(outputs, index))
+        power = _at(enabled, index) if enabled else output.get("power_enabled")
+        if power is False or output.get("disabled") is True:
+            return OFF
+        if not tells or type(_at(good, index)) is not bool:
+            return None
+        if good[index]:
+            return GOOD
+        if bank > 1:
+            first = index // bank * bank
+            others = range(first, min(first + bank, local, len(good)))
+            if not any(good[i] for i in others if _at(enabled, i) is not False):
+                return UNPOWERED
+        return BLOWN
+
+    ports = []
+    for index in range(local):
+        props, pixels = _strings(_dict(_at(outputs, index)))
+        state_of = fuse(index)
+        if state_of == UNPOWERED and not pixels:
+            state_of = None  # An input that nobody needs
+        ports.append(
+            Port(
+                index + 1,
+                milliamps=milliamps(index),
+                fuse=state_of,
+                props=props.get(0, ()),
+                pixels=pixels.get(0, 0) if outputs else None,
+            )
+        )
+    kinds = [_dict(port).get("type") for port in _list(setup.get("long_range_ports"))]
+    for index, output in enumerate(outputs[local:], local):
+        cable = _number(output.get("long_range_port_index"))
+        if cable is not None and _at(kinds, int(cable)) == "dmx":
+            continue
+        if output.get("disabled") is True:
+            continue
+        props, pixels = _strings(output)
+        ports += [
+            Port(
+                index + 1,
+                chr(65 + receiver),
+                there=None,
+                props=props.get(receiver, ()),
+                pixels=number,
+            )
+            for receiver, number in sorted(pixels.items())
+        ]
+    return tuple(ports)
+
+
+def _strings(
+    output: dict[str, Any],
+) -> tuple[dict[int, tuple[str, ...]], dict[int, int]]:
+    """Return the props and pixels of an output, by the receiver from 0."""
+    props: dict[int, tuple[str, ...]] = {}
+    pixels: dict[int, int] = {}
+    for string in map(_dict, _list(output.get("virtual_strings"))):
+
+        def read(short: str, long: str, string: dict[str, Any] = string) -> int:
+            return int(_number(string.get(short, string.get(long))) or 0)
+
+        # "ec" sounds like the end channel, but it is a number of pixels.
+        count = read("ec", "element_count") * max(read("gc", "group_count"), 1)
+        receiver = read("ri", "receiver_index")
+        if count <= 0 or not 0 <= receiver <= 5 or string.get("d") is True:
+            continue
+        pixels[receiver] = pixels.get(receiver, 0) + count
+        if name := _text(string.get("n", string.get("name"))):
+            known = props.get(receiver, ())
+            props[receiver] = known if name in known else (*known, name)
+    return props, pixels
+
+
 def shape_of(value: Any) -> Any:
     """Return the names in an answer, with the kinds of values and not the values.
 
@@ -325,6 +475,10 @@ class _Memory:
     way: str | None = None
     try_again: datetime | None = None
     shape: Any = None
+    # The last answers of a Genius, and what it did not answer
+    kept: dict[str, tuple[datetime, dict[str, Any]]] = field(default_factory=dict)
+    refused: dict[str, datetime] = field(default_factory=dict)
+    shapes: dict[str, Any] = field(default_factory=dict)
 
 
 # By the entry of the player and the board: they stay when the entry reloads.
@@ -435,8 +589,83 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
                     reading = await self._async_read_falcon(
                         board, where[board.key], answer, reading
                     )
+                elif ask == GENIUS and not reading.locked:
+                    reading = await self._async_read_genius(
+                        board, where[board.key], answer, reading
+                    )
                 data[board.key] = reading
         return data
+
+    async def _async_read_genius(
+        self, board: Board, address: str, answer: dict[str, Any], reading: Reading
+    ) -> Reading:
+        """Get what FPP does not ask for: the ports, and the test mode."""
+        state = _dict(answer.get("system"))
+        answers = {
+            path: await self._async_get(
+                board, address, state.get("friendly_name"), path
+            )
+            for path in GENIUS_READS
+        }
+        testing = _dict(answers[GENIUS_TEST]).get("test_mode_enabled")
+        return replace(
+            reading,
+            testing=testing if isinstance(testing, bool) else None,
+            ports=parse_genius_ports(
+                state,
+                *(
+                    _dict(answers[path])
+                    for path in (GENIUS_SETUP, GENIUS_ABOUT, GENIUS_CURRENTS)
+                ),
+            ),
+        )
+
+    async def _async_get(
+        self, board: Board, address: str, name: Any, path: str
+    ) -> dict[str, Any] | None:
+        """Read one of the addresses of a Genius."""
+        assert path in GENIUS_READS
+        memory, now = self.memory(board.key), dt_util.utcnow()
+        since, last = memory.kept.get(path, (None, None))
+        if since and now - since < KEEP.get(path, timedelta(0)):
+            return last
+        if path in memory.refused and now < memory.refused[path]:
+            return None
+        for way in (memory.way,) if memory.way else ("fpp", "direct"):
+            if way == "fpp":
+                text = await self.client.read_through(address, path)
+            elif not await self._async_is_genius(address, name):
+                continue
+            else:
+                text = await self._async_direct("GET", address, path)
+            try:
+                answer = json.loads(text or "")
+            except ValueError:
+                continue
+            if isinstance(answer, dict):
+                memory.way = way
+                memory.kept[path] = now, answer
+                memory.shapes[path] = shape_of(answer)
+                memory.refused.pop(path, None)
+                return answer
+        if since:  # This way worked before, so look for another one.
+            memory.way = None
+        if since and now - since < KEEP.get(path, timedelta(0)) + STALE:
+            return last
+        # Older firmware does not know all of them.
+        memory.refused[path] = now + RETRY
+        return None
+
+    async def _async_is_genius(self, address: str, name: Any) -> bool:
+        """Return whether the board at an address is the one that FPP means."""
+        try:
+            data = json.loads(
+                await self._async_direct("GET", address, "api/state") or ""
+            )
+        except ValueError:
+            return False
+        system = _dict(_dict(data).get("system"))
+        return bool(name) and system.get("friendly_name") == name
 
     async def _async_read_falcon(
         self, board: Board, address: str, answer: dict[str, Any], reading: Reading
@@ -518,15 +747,22 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
 
     async def _async_post(self, address: str, question: dict[str, Any]) -> str | None:
         """Ask without FPP in between."""
+        return await self._async_direct("POST", address, "api", question)
+
+    async def _async_direct(
+        self, method: str, address: str, path: str, question: Any = None
+    ) -> str | None:
         try:
-            async with async_get_clientsession(self.hass).post(
-                URL.build(scheme="http", host=address, path="/api"),
+            async with async_get_clientsession(self.hass).request(
+                method,
+                URL.build(scheme="http", host=address, path=f"/{path}"),
                 json=question,
                 headers={"Connection": "close"},
                 timeout=TIMEOUT,
                 allow_redirects=False,
             ) as response:
-                return await response.text(errors="replace")
+                text = await response.text(errors="replace")
+                return text if response.ok else None
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
             LOGGER.debug("No answer from %s: %s", address, err)
             return None
@@ -541,9 +777,17 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
                 "way": self.memory(board.key).way,
                 "misses": self.memory(board.key).misses,
                 "answer": self.memory(board.key).shape,
+                "more": self.memory(board.key).shapes,
             }
             for board in async_boards(self._entry)
         ]
+
+
+def _ports(names: list[str]) -> str:
+    """Name some ports, or say how many."""
+    if len(names) > NAMED:
+        return f"{len(names)} ports"
+    return f"Port{'s' if len(names) > 1 else ''} {', '.join(names)}"
 
 
 def _names(board: Board) -> set[str]:
@@ -577,6 +821,8 @@ def async_other_problems(hass: HomeAssistant, entry: FppConfigEntry) -> list[str
             problems.append(f"{len(blown)} fuses blown on {name}")
         else:
             problems += [f"Fuse blown on {name}: Port {port}" for port in blown]
+        if dark := reading.unpowered:
+            problems.append(f"No power on {name}: {_ports(dark)}")
         problems += [
             f"Receiver {receiver} of {name} does not answer any more"
             for receiver in reading.lost

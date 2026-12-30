@@ -173,7 +173,7 @@ BOARD_SENSORS = (
         translation_key="board_blown",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        is_on_fn=lambda reading: bool(reading.blown) if reading.ports else None,
+        is_on_fn=lambda reading: bool(reading.blown) if reading.fused else None,
         attributes_fn=lambda reading: {"blown_ports": reading.blown},
     ),
 )

@@ -25,7 +25,7 @@ This is an unofficial community project. It is not made or endorsed by the teams
 - Home Assistant 2026.5.2 or later
 - FPP 9.5 or later. Used with FPP 10.5.1 on PocketBeagle 2 and BeagleBone Black, and tested with 9.5.3 and 10.5.1. If a controller runs an older version, update it first.
 
-Falcon, Kulp and other pixel controllers work when they run FPP themselves. You can also [add those without FPP](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers), such as a Falcon F16V4 or a Genius, to see whether they are there and fine. [WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED) work through Home Assistant's own integration. Both are experimental, and have not been tested on real hardware yet.
+Falcon, Kulp and other pixel controllers work when they run FPP themselves. You can also [add those without FPP](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers), such as a Falcon F16V4 or a Genius, to see whether they are there and fine. [WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED) work through Home Assistant's own integration. Both are experimental, and have not been tested on real hardware yet. See [Tested versions](https://github.com/pdobrien/FalconPlayer-HA/wiki/Tested-versions).
 
 ## Installation
 
@@ -76,6 +76,7 @@ The second card, **Falcon Player ports**, shows what is plugged in where. Test o
 | [Models as lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Models-as-lights) | Control one model with a color or an effect |
 | [Entities](https://github.com/pdobrien/FalconPlayer-HA/wiki/Entities) | Everything you get for each controller |
 | [Actions and events](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events) | For your automations, with examples |
+| [Tested versions](https://github.com/pdobrien/FalconPlayer-HA/wiki/Tested-versions) | Which versions of FPP and of other controllers this was built against |
 | [Troubleshooting](https://github.com/pdobrien/FalconPlayer-HA/wiki/Troubleshooting) | When something does not work as you expect |
 
 ## Problems?

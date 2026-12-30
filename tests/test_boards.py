@@ -5,6 +5,7 @@ from datetime import timedelta
 from functools import partial
 import json
 from typing import Any
+from unittest.mock import AsyncMock
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -17,13 +18,22 @@ from custom_components.fpp.boards import (
     Reading,
     parse_answer,
     parse_falcon_ports,
+    parse_genius_ports,
     shape_of,
 )
 from custom_components.fpp.check import controller_problems
 from custom_components.fpp.diagnostics import async_get_config_entry_diagnostics
 
 from .conftest import add
-from .fake_boards import FUSE_BLOWN, Baldrick, Board, Falcon, FalconV3, Genius
+from .fake_boards import (
+    FUSE_BLOWN,
+    Baldrick,
+    Board,
+    Falcon,
+    FalconV3,
+    Genius,
+    ask_board,
+)
 from .fake_fpp import FakeFpp
 from .harness import MockConfigEntry
 
@@ -41,6 +51,11 @@ class Card:
         while (answer := await self.client.receive_json(timeout=5))["type"] == "event":
             self.last = answer["event"][self.device]
         return answer
+
+    async def see(self) -> None:
+        """Take what came in by itself."""
+        event = await self.client.receive_json(timeout=5)
+        self.last = event["event"][self.device]
 
     async def add(self, address: str) -> dict[str, Any]:
         return await self.ask("board", device_id=self.device, address=address)
@@ -62,10 +77,14 @@ async def open_card(card: Card) -> None:
     ((card.device, card.last),) = (await card.client.receive_json())["event"].items()
 
 
-async def look(entry: MockConfigEntry, times: int = 1) -> None:
+async def look(
+    entry: MockConfigEntry, times: int = 1, card: Card | None = None
+) -> None:
     for _ in range(times):
         await entry.runtime_data.boards.async_refresh()
     await entry.runtime_data.boards.hass.async_block_till_done()
+    if card:
+        await card.see()
 
 
 def devices(hass: HomeAssistant, name: str) -> list[str]:
@@ -192,14 +211,14 @@ async def test_falcon_v5(
 
 
 async def test_gone(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
-    board = Genius("Roof", "10.0.0.8")
+    board = Genius("Roof", "10.0.0.8", old=True)
     fpp.boards = {"10.0.0.8": board}
     entry = await add(hass, fpp)
     await open_card(card)
     assert (await card.add("10.0.0.8"))["success"]
     await hass.async_block_till_done()
     assert states(hass, "Roof").keys() == {"connection", "started"}
-    assert card.last["others"][0]["now"]["firmware"] == "2.2.0-0"
+    assert card.last["others"][0]["now"]["firmware"].endswith("1.3.1-2")
     before = controller_problems(hass, [entry])[0]
     coordinator = entry.runtime_data.boards
     assert coordinator.update_interval == module.INTERVAL
@@ -294,6 +313,154 @@ async def test_old_firmware(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> No
     assert reading.there and reading.started and not reading.temperatures
 
 
+async def test_genius(hass: HomeAssistant, fpp: FakeFpp, card: Card, freezer) -> None:
+    board = Genius("Roof", "10.0.0.8")
+    board.calibration[0] = 900
+    board.plug_in(1, "Mega tree", 200)
+    board.plug_in(1, "Star", 50)
+    board.plug_in(1, "Star", 25)
+    board.plug_in(3, "Arch", 100)
+    board.plug_in(17, "Candy canes", 150)
+    board.plug_in(18, "Snowflakes", 80, receiver=1)
+    fpp.boards = {"10.0.0.8": board}
+    entry = await add(hass, fpp)
+    await open_card(card)
+    before = controller_problems(hass, [entry])[:2]
+    assert (await card.add("10.0.0.8"))["success"]
+    await hass.async_block_till_done()
+    now = card.last["others"][0]["now"]
+    ports = {port["name"]: port for port in now["ports"]}
+    assert list(ports) == [*(str(number) for number in range(1, 17)), "17A", "18B"]
+    assert ports["1"]["props"] == ["Mega tree", "Star"]
+    assert (ports["1"]["pixels"], ports["1"]["milliamps"]) == (275, 500)
+    assert (ports["2"]["pixels"], ports["2"]["milliamps"]) == (0, 0)
+    assert (ports["18B"]["props"], ports["18B"]["group"]) == (["Snowflakes"], "17-20 B")
+    assert ports["18B"]["there"] is None and ports["18B"]["milliamps"] is None
+    assert (now["milliamps"], now["testing"], now["lost"]) == (1000, False, [])
+    assert controller_problems(hass, [entry])[:2] == before
+    values = states(hass, "Roof")
+    assert values["port_1_current"] == "0.5" and values["total_current"] == "1.0"
+    assert values["blown"] == values["testing"] == "off"
+    # Its receivers never answer, which says nothing about them.
+    assert not [name for name in values if name.startswith("receiver")]
+    assert "port_17a_current" not in values
+
+    board.tripped, board.testing = 3, True
+    board.off = {2}
+    await look(entry, card=card)
+    assert controller_problems(hass, [entry])[0] == [
+        *before[0],
+        "Roof is in its test mode",
+        "Fuse blown on Roof: Port 3",
+    ]
+    ports = {port["name"]: port for port in card.last["others"][0]["now"]["ports"]}
+    assert [ports[name]["fuse"] for name in "1234"] == ["good", "off", "blown", "good"]
+    assert states(hass, "Roof")["blown"] == states(hass, "Roof")["testing"] == "on"
+
+    # One of its two inputs has no power. That is not the fuse of every port.
+    board.tripped, board.testing, board.off = 0, False, set()
+    board.dark_bank = 2
+    await look(entry)
+    assert controller_problems(hass, [entry])[:2] == before  # nothing is on those
+    board.dark_bank = 1
+    await look(entry)
+    assert controller_problems(hass, [entry])[0] == [
+        *before[0],
+        "No power on Roof: Ports 1, 3",
+    ]
+
+    # The setup is only read now and then.
+    asked = [path for _, path in board.requests]
+    assert asked.count("/api/config/") == 1 < asked.count("/api/test_mode/")
+    board.plug_in(4, "New", 10)
+    freezer.tick(timedelta(minutes=6))
+    await look(entry)
+    assert entry.runtime_data.boards.data[entry.options["boards"][0]["key"]].ports[
+        3
+    ].props == ("New",)
+
+    # It never touches what would change something, and hides the passwords.
+    assert board.commands == []
+    assert "nobody-should-see" not in json.dumps(card.last)
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    (told,) = diagnostics["boards"]
+    assert told["more"]["api/config"]["network"]["wifi"]["passphrase"] == "str"
+    text = json.dumps(diagnostics["boards"]) + json.dumps(diagnostics["entry"])
+    for secret in ("10.0.0.8", "Roof", "Mega tree", "nobody-should-see"):
+        assert secret not in text
+
+
+async def test_genius_with_old_firmware(
+    hass: HomeAssistant, fpp: FakeFpp, card: Card
+) -> None:
+    """It is only known to tell its setup."""
+    board = Genius("Dragon", "10.0.0.8", kind="Pixel 8", old=True)
+    board.plug_in(2, "Dragon wing", 120)
+    fpp.boards = {"10.0.0.8": board}
+    entry = await add(hass, fpp)
+    await open_card(card)
+    assert (await card.add("10.0.0.8"))["success"]
+    await hass.async_block_till_done()
+    now = card.last["others"][0]["now"]
+    assert len(now["ports"]) == 8 and now["ports"][1]["props"] == ["Dragon wing"]
+    assert now["ports"][1]["milliamps"] is None and now["testing"] is None
+    assert set(states(hass, "Dragon")) == {"connection", "started"}
+    asked = len(board.requests)
+    await look(entry)  # It does not ask for what it did not know again.
+    assert [path for _, path in board.requests[asked:]] == ["/api/state"]
+
+
+async def test_genius_without_fpp_in_between(
+    hass: HomeAssistant, fpp: FakeFpp, card: Card, monkeypatch, freezer
+) -> None:
+    board = Genius("Roof", "10.0.0.8", kind="PRO 32")
+    fpp.boards = {"10.0.0.8": board}
+    fpp.forwards = False
+    elsewhere: list[Board] = [Genius("Neighbor", "10.0.0.8")]
+    asked: list[tuple[str, str]] = []
+
+    async def direct(self, method, address, path, question=None):
+        asked.append((method, path))
+        status, _, text = elsewhere[0].answer(method, f"/{path}")
+        return text if status == 200 else None
+
+    monkeypatch.setattr(module.FppBoards, "_async_direct", direct)
+    entry = await add(hass, fpp)
+    await open_card(card)
+    await card.add("10.0.0.8")
+    # On our own network, another board has this address.
+    assert {path for _, path in asked} == {"api/state"}
+    elsewhere[0] = board
+    freezer.tick(timedelta(minutes=11))
+    await look(entry)
+    reading = next(iter(entry.runtime_data.boards.data.values()))
+    assert len(reading.ports) == 32 and reading.testing is False
+
+    # One lost answer changes nothing.
+    monkeypatch.setattr(module.FppBoards, "_async_direct", lost := AsyncMock())
+    lost.return_value = None
+    freezer.tick(timedelta(seconds=30))
+    await look(entry)
+    assert next(iter(entry.runtime_data.boards.data.values())).ports == reading.ports
+    assert not board.commands
+
+
+@pytest.mark.parametrize(
+    ("code", "raw", "milliamps"),
+    [("GPX16PRO_EFUSES", 32767, 8192), ("GPX16", 1600, 1000), ("", 1600, None)],
+)
+def test_genius_current(code: str, raw: int, milliamps: int | None) -> None:
+    """The formula of its own web page."""
+    (port, broken) = parse_genius_ports(
+        {"number_of_local_outputs": 2},
+        {},
+        {"system": {"model_code": code}},
+        {"output_current_readings": [raw, "much"]},
+    )
+    assert port.milliamps == milliamps and broken.milliamps is None
+    assert port.fuse is None and port.pixels is None
+
+
 async def test_others(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
     other = Genius("Mystery", "10.0.0.3")
     other.type_id, other.model = 0xFD, "HinksPix"
@@ -308,14 +475,17 @@ async def test_others(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
     entry = await add(hass, fpp)
     await open_card(card)
     assert len(card.last["found"]) == 3
-    baldrick.newest = "1.5.0"
+    baldrick.newest = "3.9.0"
     for address in ("10.0.0.1", "10.0.0.2", "10.0.0.3"):
         assert (await card.add(address))["success"]
     await hass.async_block_till_done()
     shed, gate, mystery = (item["now"] for item in card.last["others"])
     assert shed["voltages"] == [12.1, 5.0] and shed["firmware"] == "2.61"
-    assert (gate["update"], gate["frame_rate"]) == ("1.5.0", 40)
+    assert (gate["update"], gate["frame_rate"]) == ("3.9.0", 40)
+    assert gate["firmware"] == "3.8.17"
     assert mystery["there"]
+    old = ask_board(Baldrick("Old", old=True), "Baldrick")
+    assert parse_answer("Baldrick", old, None).firmware == "2.4.3"
     assert states(hass, "Mystery") == {"connection": "on"}
     assert states(hass, "Gate")["frame_rate"] == "40.0"
 
@@ -393,6 +563,11 @@ def test_strange_answers() -> None:
     assert parse_answer(FALCON_V3, {"v1": "12.1V"}, None).voltages == (12.1,)
     assert parse_answer(FALCON_V4, {"P": {"TS": "0"}}, None).testing is False
     assert parse_falcon_ports([None, {}, {"p": 1, "r": 9}, {"p": "x", "r": 0}]) == ()
+    strange = {"outputs": [None, {"virtual_strings": ["x", {"ec": "9", "ri": 8}]}, 3]}
+    state = {"number_of_local_outputs": "2"}
+    ports = parse_genius_ports(state, strange, {"system": []}, {"a": None})
+    assert [port.pixels for port in ports] == [0, 0]
+    assert parse_genius_ports({}, {}, {}, {}) == ()
     assert shape_of({"a": [{"b": 1}], "c": [], "d": None}) == {
         "a": [{"b": "int"}],
         "c": [],

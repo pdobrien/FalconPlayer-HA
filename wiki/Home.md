@@ -27,6 +27,7 @@ FalconPlayer-HA runs your [Falcon Player](https://github.com/FalconChristmas/fpp
 - [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card): what is plugged in where, test or turn off any prop, and hear when one draws less than usual
 - [Check pixels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-pixels): find where a string breaks
 - [Testing lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Testing-lights): by port, by model, or everything
+- [Tested versions](https://github.com/pdobrien/FalconPlayer-HA/wiki/Tested-versions): which versions of FPP and of other controllers this was built against
 - [Troubleshooting](https://github.com/pdobrien/FalconPlayer-HA/wiki/Troubleshooting): when something does not work as you expect
 
 ## For your automations

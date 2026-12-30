@@ -130,7 +130,7 @@ def test_message_to_be_found() -> None:
     data = message[7:]
     assert data[2] == 0xA3 and data[8:12] == socket.inet_aton("192.0.2.7")
     texts = [data[at:].split(b"\0")[0] for at in (12, 77, 118)]
-    assert texts == [b"Roof", b"2.2.0-0", b"Genius PRO 16"]
+    assert texts == [b"Roof", b"2.3.12-0", b"Genius PRO 16"]
 
 
 @pytest.mark.usefixtures("socket_enabled")

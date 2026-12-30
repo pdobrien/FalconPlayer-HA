@@ -21,13 +21,22 @@ WLED boards are not in this list. They have [a page of their own](https://github
 | Falcon V5 (F16V5, F48V5, F32V5) | Temperatures, voltages, test mode, and the current and fuse of each port, also on its receivers |
 | Falcon V4 (F16V4, F48V4) | Temperatures, voltages and test mode |
 | Falcon V3 and older | Voltages |
-| Genius | Firmware, and since when it is on |
+| Genius | Its ports with their props and pixels, also those on receivers. With firmware 2, also the current of each port, and the test mode. With eFuses, also the fuses |
 | Baldrick | Firmware, test mode, frames per second, and since when it is on |
 | HinksPix, SanDevices, AlphaPix, ESPixelStick, Twinkly | Only whether it is there |
 
 Each one also becomes a device in Home Assistant, with [entities](https://github.com/pdobrien/FalconPlayer-HA/wiki/Entities#controllers-without-fpp) for all of this.
 
-A Genius can measure its ports too, but how it tells is not known here. With a Genius in your show, you can help: add it, download the diagnostics of your player under **Settings > Devices & services > Falcon Player**, and attach them to an [issue](https://github.com/pdobrien/FalconPlayer-HA/issues). They have the names of everything that it tells, and not the values.
+### Genius, and its other names
+
+Experience Lights also makes Genius controllers that are sold under other names. They are read the same way: **Mattos Designs Dragon 8**, **Light-O-Rama Aurora Core**, **Your Pixel Store VIVID** and **Minleon PixelLink**.
+
+- **Props and pixels** come from the setup of the controller, as xLights uploads it. Ports without any are left out.
+- **Current** needs firmware 2, which is for controllers of 2023 and later. On the PRO controllers, use 2.3.12 or later: the maker fixed their readings in that version. The ports of receivers do not measure.
+- **Fuses** can only be seen on PRO controllers with eFuses. The others have fuses that reset themselves, and cannot tell.
+- **No power** on several ports at once means that a power input of the controller is dead, not that all those fuses have blown.
+
+If something looks different on the page of your Genius, you can help: download the diagnostics of your player under **Settings > Devices & services > Falcon Player**, and attach them to an [issue](https://github.com/pdobrien/FalconPlayer-HA/issues). They have the names of everything that it tells, and not the values.
 
 ## Receivers
 
@@ -45,7 +54,7 @@ In the [check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/
 - It cannot be reached, or its outlet is off.
 - It is in its test mode, so it ignores the show.
 - It is hotter than its own limit, so it dims its lights.
-- A fuse has blown, or a receiver does not answer any more.
+- A fuse has blown, ports with lights have no power, or a receiver does not answer any more.
 
 ## How it works
 
@@ -53,4 +62,6 @@ Home Assistant asks your player, and your player asks the controller, as FPP's o
 
 FPP only passes on the first page of what a Falcon says. For the rest, which is the ports and the temperatures of old firmware, the question goes through the player to the controller itself. If FPP cannot forward it, Home Assistant asks the controller directly, after checking that it has the same name as the one that FPP means.
 
-Everything here only reads. Nothing is ever changed on these controllers. The answer of a Falcon also has the password of its Wi-Fi in it. That is never kept or shown.
+A Genius is asked for its setup every five minutes, and for its test mode and currents every 30 seconds, in the same way. On a Genius, some addresses change things when they are only opened, such as the power of a port. So the integration has a fixed list of four that only read, and never asks for anything else.
+
+Everything here only reads. Nothing is ever changed on these controllers. The answers of a Falcon and the setup of a Genius also have the password of the Wi-Fi in them. That is never saved or shown.

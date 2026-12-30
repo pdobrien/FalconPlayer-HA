@@ -408,14 +408,16 @@ def _board_sensors(
         "suggested_display_precision": 2,
         "state_class": SensorStateClass.MEASUREMENT,
     }
-    if reading.ports:
+    # A receiver that does not answer now may do so later.
+    measured = [p for p in reading.ports if p.milliamps is not None or p.there is False]
+    if measured:
         add(
             "total_current",
             lambda now: now.milliamps,
             translation_key="board_current",
             **current,
         )
-    for port in reading.ports:
+    for port in measured:
         add(
             f"port_{port.name.lower()}_current",
             lambda now, name=port.name: _port_current(now, name),
