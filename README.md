@@ -2,25 +2,19 @@
 # Falcon Player (FPP) Show Control for Home Assistant
 <!-- ha-marketplace:exclude-end -->
 
-Run your Christmas or Halloween light show from Home Assistant. See what is playing, let it run half an hour longer from the couch, and get a message on your phone when something needs you outside.
-
-It works with every controller that runs [Falcon Player](https://github.com/FalconChristmas/fpp), players and remotes, and finds them on your network by itself. It talks to them directly, and needs no other integration.
+Tired of having to use 4 different apps and 5 websites to run your holiday light show?  Manage your whole FPP-based show from Home Assistant!  Key features:
+- **All-in-one HA integration.** No external dependencies.  Works with every controller that runs  [Falcon Player](https://github.com/FalconChristmas/fpp), understands players, remotes, and receivers.
+- **Dashboard cards** are built in so you can be up and running fast.  See your show status at a glance, including camera views, and take action when needed.
+- **Understands your show**, including HA automations, switches, and outlets, and FPP schedules.
+- **Automates** things like pre-show checks, starting and stopping a show early or late, and weather alerts.
+- **Integrates** with popular FPP plugins like Remote Falcon, Pulsemesh, and Brightness Control for centralized control, monitoring, and alerting.
+- **Get alerts** when someone requests a song via Remote Falcon - don't wait for analytics the next day!
+- **Adjust your pixel brightness** on the fly based on the sun's position or the actual measured luminosity.
+- **Map and test your props** with the included Ports & Props dashboard card - every controller, every port, every prop, individually testable.
+- **Built for automations.**  Everyting is an HA entity, the schedule is a calendar, there are actions for playlists, tests, and every FPP commmand.
+- **Runs locally on your network.**  Self-contained and clean.
 
 ![The dashboard card during a show, on a computer and on a phone](docs/card.png)
-
-## What it does
-
-- **A dashboard card, ready to use.** The song and what is up next, volume and brightness, your power switches, automations and cameras, and the health of every controller. It fits a phone and fills a wide screen, and you choose what is on it.
-- **For the evenings that are different.** [Start early, end early, or play 15 minutes longer](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show) with two taps, or [skip a night](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show). What belongs to the show moves with it: the commands in FPP's schedule, and your automations in Home Assistant.
-- **Ready before the show starts.** [Half an hour before](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show), it checks that every controller is up, has its files and has power, and tells your phone while there is still time to fix it.
-- **Problems you would miss from inside.** Tripped fuses, remotes that do not play along, weak Wi-Fi, a string that draws less than usual, and FPP's own warnings.
-- **A map of your wiring.** A second card shows every controller, port and receiver with the props that are plugged in there. Test or turn off any of them right there, or walk around with your phone and [find where a string breaks](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-pixels).
-- **Looks after the weather and the light.** [Alerts for rain, snow and wind](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts) a day ahead, and [brightness that follows the daylight](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness).
-- **What your visitors do.** Requests, the most popular songs and artwork from [Remote Falcon](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins), and whether PulseMesh and Tailscale are connected.
-- **A history of the season.** [Every show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history): what played, how often, and what went wrong.
-- **Made for automations.** Everything is an entity too, the schedule is a calendar, and there are actions for playlists, tests and every FPP command.
-
-Everything stays on your own network, unless you add a Remote Falcon API token.
 
 ## Requirements
 
