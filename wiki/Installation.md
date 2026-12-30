@@ -23,7 +23,7 @@ FPP announces itself on the network with mDNS, as `_fppd._udp`. That does not cr
 
 If the controller's web page has a password, you are asked for it.
 
-An IP address that your router reserves for the controller is the most reliable. A name that ends in *.local* works too: when it cannot be looked up for a moment, the last address is used. To change the address later, open the menu of the controller's entry under **Settings > Devices & services > Falcon Player** and select **Reconfigure**.
+An IP address that your router reserves for the controller is the most reliable. A name that ends in *.local* works too: when it cannot be looked up for a moment, the last address is used. To change the address later, open the menu of the controller's entry under **Settings > Devices & services > Falcon Player (FPP) Show Control** and select **Reconfigure**.
 
 Then add the [Dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card), and look at the [Options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options).
 
@@ -46,4 +46,4 @@ Update in **Settings > Marketplace**, or in HACS before Home Assistant 2026.11, 
 
 ## Remove
 
-Delete each controller under **Settings > Devices & services > Falcon Player**, and take the cards off your dashboards. Then remove the integration in the Marketplace or HACS, and restart Home Assistant. Nothing is installed on your controllers. If you turned props off on the [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card), turn them on again first.
+Delete each controller under **Settings > Devices & services > Falcon Player (FPP) Show Control**, and take the cards off your dashboards. Then remove the integration in the Marketplace or HACS, and restart Home Assistant. Nothing is installed on your controllers. If you turned props off on the [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card), turn them on again first.

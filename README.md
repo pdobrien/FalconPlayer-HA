@@ -27,7 +27,7 @@ Everything stays on your own network, unless you add a Remote Falcon API token.
 - Home Assistant 2026.5.2 or later
 - FPP 9.5 or later, on a Raspberry Pi, BeagleBone or PocketBeagle, also inside pixel controllers such as those from Kulp
 
-Your show also has controllers without FPP? Some of them [can be added](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers): Falcon, Genius, Baldrick, and [WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED). This is experimental, and has not been tested on real hardware yet. See [Tested versions](https://github.com/pdobrien/FalconPlayer-HA/wiki/Tested-versions).
+Your show also goes to controllers without FPP? The card finds them and [asks whether to add them](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers): Falcon, Genius, Baldrick, [WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED) and more. This is experimental, and has not been tested on real hardware yet. See [Tested versions](https://github.com/pdobrien/FalconPlayer-HA/wiki/Tested-versions).
 
 <!-- ha-marketplace:exclude-start -->
 ## Installation
@@ -42,6 +42,7 @@ Go to **Settings > Marketplace**, search for **Falcon Player**, and install **Fa
 1. Restart Home Assistant.
 2. Go to **Settings > Devices & services**. Your controllers appear as discovered: add all of them. If one is missing, select **Add integration**, search for **Falcon Player**, and enter its address.
 3. Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is not in the list, reload the page in your browser.
+4. If your show also goes to other controllers, the card lists them at the top. Select **Add all**, or choose.
 
 If FPP and Home Assistant share an MQTT broker, changes show up almost at once. More about that is under [Installation](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation).
 

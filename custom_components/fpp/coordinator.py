@@ -72,6 +72,23 @@ RETRY_DELAY = 5
 COMMANDS_MAX_AGE = 15
 
 
+@callback
+def find_device(
+    hass: HomeAssistant, entry: FppConfigEntry, name: str
+) -> dr.DeviceEntry | None:
+    """Return a device of a controller by what identifies it."""
+    return next(
+        (
+            device
+            for device in dr.async_entries_for_config_entry(
+                dr.async_get(hass), entry.entry_id
+            )
+            if (DOMAIN, name) in device.identifiers
+        ),
+        None,
+    )
+
+
 @dataclass
 class FppRuntimeData:
     """Everything a loaded config entry owns."""
@@ -443,10 +460,9 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
             ir.async_delete_issue(self.hass, DOMAIN, issue)
 
     def _update_device_version(self, version: str | None) -> None:
-        registry = dr.async_get(self.hass)
         base = self.config_entry.unique_id or self.config_entry.entry_id
-        if device := registry.async_get_device(identifiers={(DOMAIN, base)}):
-            registry.async_update_device(device.id, sw_version=version)
+        if device := find_device(self.hass, self.config_entry, base):
+            dr.async_get(self.hass).async_update_device(device.id, sw_version=version)
 
 
 class FppHardwareCoordinator(FppCoordinator[FppHardwareData]):

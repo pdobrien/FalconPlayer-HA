@@ -6,13 +6,18 @@ Your player may send the show to controllers that do not run FPP, such as a Falc
 
 ## Add a controller
 
-1. Open **Controllers** on the dashboard card and choose **Add another kind of controller**. It lists what your player found, and is only there when it found something, and only for administrators.
-2. Select **Add** next to the ones that your show needs.
-3. If one has an outlet, choose it under [Outlet assignments](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power).
+The dashboard card asks you. When your show goes to a controller that you have not added yet, it is listed at the top of the card, for administrators:
 
-If one is missing, look at **Status/Control > MultiSync** in FPP. What is not there cannot be added. The list is read again every five minutes.
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/waiting.png" alt="Five new controllers found, each with the buttons Leave out and Add" width="560">
 
-WLED boards are not in this list. They have [a page of their own](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED).
+1. Select **Add** next to the ones that you want to follow, or **Add all**. After **Leave out**, the card does not ask about that one again.
+2. If one has an outlet, choose it under [Outlet assignments](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power).
+
+The others that your player found, and those that you left out, are in **Controllers** on the card, under **Add another kind of controller**.
+
+After you upload a new setup from xLights, it takes up to five minutes until the card asks. If one is missing, look at the network outputs of FPP (**Input/Output Setup > Channel Outputs > E1.31 / ArtNet / DDP / KiNet**), and at **Status/Control > MultiSync**.
+
+[WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED) are listed as well. They first have to be in Home Assistant's own WLED integration, and the card takes you there.
 
 ## What each one tells
 
@@ -24,6 +29,7 @@ WLED boards are not in this list. They have [a page of their own](https://github
 | Genius | Its ports with their props and pixels, also those on receivers. With firmware 2, also the current of each port, and the test mode. With eFuses, also the fuses |
 | Baldrick | Firmware, test mode, frames per second, and since when it is on |
 | HinksPix, SanDevices, AlphaPix, ESPixelStick, Twinkly | Only whether it is there |
+| Anything else that FPP sends data to, such as a box for DMX lights | Only whether FPP reaches it, if monitoring is on for that output |
 
 Each one also becomes a device in Home Assistant, with [entities](https://github.com/pdobrien/FalconPlayer-HA/wiki/Entities#controllers-without-fpp) for all of this.
 
@@ -42,7 +48,7 @@ Experience Lights also makes Genius controllers that are sold under other names.
 - **Fuses** can only be seen on PRO controllers with eFuses. The others have fuses that reset themselves, and cannot tell.
 - **No power** on several ports at once means that a power input of the controller is dead, not that all those fuses have blown.
 
-If something looks different on the page of your Genius, you can help: download the diagnostics of your player under **Settings > Devices & services > Falcon Player**, and attach them to an [issue](https://github.com/pdobrien/FalconPlayer-HA/issues). They have the names of everything that it tells, and not the values.
+If something looks different on the page of your Genius, you can help: download the diagnostics of your player under **Settings > Devices & services > Falcon Player (FPP) Show Control**, and attach them to an [issue](https://github.com/pdobrien/FalconPlayer-HA/issues). They have the names of everything that it tells, and not the values.
 
 ## Receivers
 
@@ -63,6 +69,14 @@ In the [check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/
 - A fuse has blown, ports with lights have no power, or a receiver does not answer any more.
 
 ## How it works
+
+The card asks about a controller when one of these is true:
+
+- FPP has a network output with its address that is turned on. That is also read from your FPP remotes.
+- It plays its own copy of the show, as a remote of FPP.
+- FPP sends its data to everyone, with multicast or broadcast. Then nobody can tell who listens, so the card asks about every controller that FPP knows by name.
+
+The name comes from the controller, or else from the description of the output, where xLights writes its own name for it. Something that FPP does not recognize is only listed while it answers. When FPP finds out later what it is, the integration takes that over.
 
 Home Assistant asks your player, and your player asks the controller, as FPP's own MultiSync page does. So this also works when the controllers are on a network that Home Assistant cannot reach. A controller that does not answer three times in a row is gone.
 

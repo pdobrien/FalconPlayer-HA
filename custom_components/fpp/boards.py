@@ -14,7 +14,8 @@ from __future__ import annotations
 import asyncio
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from contextlib import suppress
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
 import json
 import re
@@ -38,8 +39,9 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 from yarl import URL
 
-from .api import FppClient, FppError, FppOther
+from .api import FppClient, FppError, FppOther, FppTargets
 from .const import CONF_BOARDS, DOMAIN, LOGGER, MODE_REMOTE
+from .coordinator import find_device
 
 if TYPE_CHECKING:
     from .coordinator import FppConfigEntry, FppSystemCoordinator
@@ -516,6 +518,28 @@ def async_boards(entry: FppConfigEntry) -> list[Board]:
     return [Board(**item) for item in entry.options.get(CONF_BOARDS, [])]
 
 
+@callback
+def async_pinged(hass: HomeAssistant, address: str) -> bool | None:
+    """Return whether FPP reaches an address that it sends colors to.
+
+    It looks every 15 seconds, and has a warning when there is no answer.
+    """
+    there = None
+    for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+        data = entry.runtime_data
+        status = data.status.data
+        if not status.running or not data.status.last_update_success:
+            continue
+        for target in data.boards.sent.targets:
+            if target.address != address or not target.watched:
+                continue
+            there = True
+            for warning in (*status.warnings, *status.ignored_warnings):
+                if warning.startswith("Cannot Ping") and address in warning.split():
+                    return False
+    return there
+
+
 class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
     """Asks the player about the boards."""
 
@@ -535,12 +559,18 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
             config_entry=entry,
             name=f"{entry.title} boards",
             update_interval=SELDOM,
-            always_update=False,
+            # What it found is not in the data, and the card follows that too.
+            always_update=True,
         )
         self.data = {}
         self.client = client
         # The boards that FPP knows, by address
         self.found: dict[str, FppOther] = {}
+        # Names and addresses of those with FPP
+        self.with_fpp: set[str] = set()
+        # Where this one sends colors
+        self.sent = FppTargets()
+        self._sent_at: datetime | None = None
         self._entry = entry
         self._system = system
         self._memory = hass.data.setdefault(DATA_MEMORY, defaultdict(_Memory))
@@ -548,21 +578,6 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
     def memory(self, key: str) -> _Memory:
         """Return what is known from before."""
         return self._memory[self._entry.entry_id, key]
-
-    @callback
-    def async_offers(self) -> list[FppOther]:
-        """Return the boards that are not part of the show yet."""
-        taken = {
-            name for board in async_boards(self._entry) for name in _names(board)
-        } | {self.address_of(board) for board in async_boards(self._entry)}
-        return sorted(
-            (
-                other
-                for other in self.found.values()
-                if maker_of(other.type_id) and not taken & {other.address, other.uuid}
-            ),
-            key=lambda other: other.name.casefold(),
-        )
 
     def address_of(self, board: Board) -> str:
         """Return where a board is now, if FPP can tell it by something else."""
@@ -575,24 +590,60 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
         boards = async_boards(self._entry)
         self.update_interval = INTERVAL if boards else SELDOM
         if not boards and self._system.data.info.mode == MODE_REMOTE:
-            return {}  # The boards of a show belong to its player.
+            # The boards of a show belong to its player. But this one may pass on
+            # some of the colors.
+            with suppress(FppError):
+                await self._async_read_targets()
+            return {}
         try:
-            found = {item.address: item for item in await self.client.get_others()}
+            await self._async_read_targets()
+            others, self.with_fpp = await self.client.get_others()
+            found = {item.address: item for item in others}
             # What moved may be in the list twice for a while.
             self.found = dict(
                 sorted(found.items(), key=lambda item: item[1].last_seen or 0)[::-1]
             )
-            return await self._async_read(boards)
+            return await self._async_read(self._recognize(boards))
         except FppError as err:
             # The password is for the other coordinators to ask for.
             raise UpdateFailed(str(err)) from err
 
+    async def _async_read_targets(self) -> None:
+        """Look where the show goes. That only changes when someone sets it up."""
+        now = dt_util.utcnow()
+        if self._sent_at and now - self._sent_at < SELDOM - SOON:
+            return
+        self.sent = await self.client.get_targets()
+        self._sent_at = now
+
+    @callback
+    def _recognize(self, boards: list[Board]) -> list[Board]:
+        """Look again at boards that FPP did not know when someone added them.
+
+        It finds out what they are when they start, which may be later than FPP.
+        """
+        new = []
+        for board in boards:
+            other = self.found.get(self.address_of(board))
+            if other and not maker_of(board.type_id) and maker_of(other.type_id):
+                board = replace(board, type_id=other.type_id, model=other.model)
+            new.append(board)
+        if new != boards:
+            options = {
+                **self._entry.options,
+                CONF_BOARDS: [asdict(board) for board in new],
+            }
+            self.hass.config_entries.async_update_entry(self._entry, options=options)
+        return new
+
     async def _async_read(self, boards: list[Board]) -> dict[str, Reading]:
         kinds: dict[str, list[Board]] = defaultdict(list)
+        data: dict[str, Reading] = {}
         for board in boards:
             if maker := maker_of(board.type_id):
                 kinds[maker.ask].append(board)
-        data: dict[str, Reading] = {}
+            else:
+                data[board.key] = Reading(there=async_pinged(self.hass, board.address))
         for ask, some in kinds.items():
             where = {board.key: self.address_of(board) for board in some}
             answers = await self.client.get_answers(ask, list(where.values()))
@@ -913,7 +964,7 @@ class FppBoardEntity(CoordinatorEntity[FppBoards]):
         reading = self.coordinator.data.get(board.key)
         maker = maker_of(board.type_id)
         self._attr_device_info = DeviceInfo(
-            identifiers={board_identifier(base, board.key)},
+            identifiers={(DOMAIN, board_identifier(base, board.key))},
             name=board.name,
             manufacturer=maker.name if maker else None,
             model=board.model,
@@ -933,25 +984,25 @@ class FppBoardEntity(CoordinatorEntity[FppBoards]):
         return super().available and bool(self.reading.there)
 
 
-def board_identifier(base: str, key: str) -> tuple[str, str]:
+def board_identifier(base: str, key: str) -> str:
     """Return what identifies the device of a board."""
-    return DOMAIN, f"{base}_board_{key}"
+    return f"{base}_board_{key}"
 
 
 @callback
 def async_name(hass: HomeAssistant, entry: FppConfigEntry, board: Board) -> str:
     """Return what people call a board."""
     identifier = board_identifier(entry.unique_id or entry.entry_id, board.key)
-    device = dr.async_get(hass).async_get_device(identifiers={identifier})
+    device = find_device(hass, entry, identifier)
     return (device and device.name_by_user) or board.name
 
 
 @callback
-def async_remove_board(hass: HomeAssistant, base: str, key: str) -> None:
+def async_remove_board(hass: HomeAssistant, entry: FppConfigEntry, key: str) -> None:
     """Forget the device of a board, with its entities."""
-    registry = dr.async_get(hass)
-    if device := registry.async_get_device(identifiers={board_identifier(base, key)}):
-        registry.async_remove_device(device.id)
+    name = board_identifier(entry.unique_id or entry.entry_id, key)
+    if device := find_device(hass, entry, name):
+        dr.async_get(hass).async_remove_device(device.id)
 
 
 @callback

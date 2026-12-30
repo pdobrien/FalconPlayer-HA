@@ -11,14 +11,13 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from .api import FppError, FppLights, FppPort
 from .const import CMD_PORT, DOMAIN, LOGGER
-from .coordinator import FppConfigEntry
+from .coordinator import FppConfigEntry, find_device
 
 SAVE_DELAY = 10
 # FPP forgets what is turned off when it restarts, so tell it again.
@@ -339,9 +338,7 @@ class WiringStore:
     @callback
     def async_describe(self, entry: FppConfigEntry) -> dict[str, Any]:
         """Return a controller with its ports."""
-        device = dr.async_get(self._hass).async_get_device(
-            identifiers={(DOMAIN, entry.unique_id or entry.entry_id)}
-        )
+        device = find_device(self._hass, entry, entry.unique_id or entry.entry_id)
         wiring = self._known.get(entry.entry_id) or {}
         loaded = entry.state is ConfigEntryState.LOADED
         testing = loaded and entry.runtime_data.status.data.testing

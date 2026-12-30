@@ -558,6 +558,20 @@ const STYLE = `
     color: var(--secondary-text-color); }
   .level output { font-variant-numeric: tabular-nums; }
   .linked { display: grid; gap: 10px; }
+  ha-card.waiting { padding: 14px 16px; border-left: 4px solid var(--primary-color); }
+  ha-card.waiting[hidden] { display: none; }
+  .waiting .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .waiting h3 { font-size: 16px; font-weight: 500; }
+  .waiting p { margin: 6px 0 0; font-size: 14px; line-height: 1.45; color: var(--secondary-text-color); }
+  .waiting p.failed { color: var(--error-color, #e5383b); }
+  .waiting ul { list-style: none; margin: 8px 0 0; padding: 0; }
+  .waiting li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--divider-color); }
+  .waiting li:last-child { padding-bottom: 0; }
+  .waiting li > span { flex: 1 1 190px; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+  .waiting li b { font-weight: 500; }
+  .waiting li small { display: block; font-size: 13px; line-height: 1.4; color: var(--secondary-text-color); }
+  .waiting li > div { display: flex; gap: 8px; margin-left: auto; }
+  .waiting li button { flex: none; min-height: 40px; padding: 0 14px; font-size: 14px; }
   .wled { margin-top: 8px; }
   .outputs { display: grid; gap: 12px; }
   .outputs h4 { display: flex; justify-content: space-between; margin: 0 0 2px; font-size: 14px; font-weight: 600; }
@@ -1539,6 +1553,17 @@ class FppCard extends HTMLElement {
     this._forms = {};
     this._refs = refs;
     this._arrangement = undefined;
+    ref(
+      "waiting",
+      el(
+        "ha-card",
+        { className: "waiting", hidden: true, role: "region", "aria-label": "Controllers to add" },
+        el("div", { className: "head" }, ref("waitingTitle", el("h3")), ref("waitingAll", el("button", { type: "button", onclick: () => this._answerAll() }, "Add all"))),
+        ref("waitingText", el("p")),
+        ref("waitingList", el("ul")),
+        ref("waitingError", el("p", { className: "failed", role: "alert", hidden: true })),
+      ),
+    );
     root.append(el("style", {}, STYLE), ref("page", el("div", { className: "page" })));
     if (this.isConnected) this._observe();
   }
@@ -1672,7 +1697,7 @@ class FppCard extends HTMLElement {
       ),
     );
     grid.style.setProperty("--columns", columns);
-    refs.page.replaceChildren(grid);
+    refs.page.replaceChildren(refs.waiting, grid);
     focused?.focus({ preventScroll: true });
   }
 
@@ -4099,6 +4124,7 @@ class FppCard extends HTMLElement {
     }
     this._updateWled();
     this._updateFound();
+    this._updateWaiting();
     // Moving an element closes menus and drops the focus, so only when needed.
     if (items.some((item, index) => refs.controllers.children[index] !== item) ||
         refs.controllers.children.length !== items.length) {
@@ -4524,6 +4550,83 @@ class FppCard extends HTMLElement {
         ),
       ),
     );
+  }
+
+  // Controllers that get the show, and that nobody added or left out yet
+
+  _updateWaiting() {
+    const { _refs: refs } = this;
+    const waiting = this._controllers.flatMap(({ id }) => (this._power?.[id]?.waiting ?? []).map((one) => ({ ...one, player: id })));
+    this._waiting = waiting;
+    setHidden(refs.waiting, !waiting.length || this._hass.user?.is_admin === false);
+    const key = JSON.stringify(waiting);
+    if (key === refs.waitingList.dataset.key) return;
+    refs.waitingList.dataset.key = key;
+    setHidden(refs.waitingError, true);
+    setText(refs.waitingTitle, waiting.length > 1 ? `${waiting.length} new controllers found` : "New controller found");
+    setText(
+      refs.waitingText,
+      waiting.length > 1
+        ? "Your show goes to these too. Add them, and you hear when one has a problem. What you leave out can still be added later under Controllers."
+        : "Your show goes to this one too. Add it, and you hear when it has a problem. If you leave it out, you can still add it later under Controllers.",
+    );
+    setHidden(refs.waitingAll, waiting.filter(({ kind }) => kind !== "new_wled").length < 2);
+    const hints = {
+      unknown: "FPP does not know what this is. It can only tell whether it is there.",
+      new_wled: "Set it up in Home Assistant first. Then it can be added here.",
+    };
+    refs.waitingList.replaceChildren(
+      ...waiting.map((one) => {
+        const { kind, name, model, address } = one;
+        const about = [model, address].filter((text) => text && text !== name).join(", ");
+        return el(
+          "li",
+          {},
+          el("span", {}, el("b", {}, name), ...(about ? [el("small", {}, about)] : []), ...(hints[kind] ? [el("small", {}, hints[kind])] : [])),
+          el(
+            "div",
+            {},
+            el("button", { type: "button", "aria-label": `Leave out ${name}`, onclick: () => this._answer([one], false) }, "Leave out"),
+            kind === "new_wled"
+              ? el("button", { type: "button", className: "main", "aria-label": `Set up ${name}`, onclick: () => this._setUpWled() }, "Set up")
+              : el("button", { type: "button", className: "main", "aria-label": `Add ${name}`, onclick: () => this._answer([one], true) }, "Add"),
+          ),
+        );
+      }),
+    );
+  }
+
+  _answerAll() {
+    return this._answer(this._waiting.filter(({ kind }) => kind !== "new_wled"), true);
+  }
+
+  async _answer(some, wanted) {
+    const { _refs: refs } = this;
+    // The list changes with each answer.
+    const buttons = (disabled) => refs.waiting.querySelectorAll("button").forEach((button) => (button.disabled = disabled));
+    setHidden(refs.waitingError, true);
+    for (const { kind, key, address, name, player } of some) {
+      const message = !wanted
+        ? { type: `${PLATFORM}/leave_out`, key }
+        : kind === "wled"
+          ? { type: `${PLATFORM}/wled`, board: key, part_of_show: true }
+          : { type: `${PLATFORM}/board`, address };
+      buttons(true);
+      try {
+        await this._hass.callWS({ ...message, device_id: player });
+      } catch (error) {
+        setText(refs.waitingError, `Could not save this for ${name}: ${error.message}`);
+        setHidden(refs.waitingError, false);
+        break;
+      } finally {
+        buttons(false);
+      }
+    }
+  }
+
+  _setUpWled() {
+    history.pushState(null, "", "/config/integrations/dashboard/add?domain=wled");
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
 
   _toggleOther() {

@@ -252,6 +252,8 @@ class FakeFpp:
         self.wired: dict[str, FakeFpp] = {}
         # Controllers of other makers there, by address
         self.boards: dict[str, Board] = {}
+        # Where it sends colors, see send_to
+        self.universes: list[dict[str, Any]] = []
         self.forwards = True  # since FPP 9.5
         self.obeys = False  # goes off when it is told to shut down
         self.cuts_off = 0  # closes the connection instead of answering that
@@ -396,6 +398,15 @@ class FakeFpp:
             return web.json_response(list(self.capes))
         if path.startswith("cape/strings/") and get:
             return web.json_response(self.capes[path.rsplit("/", 1)[1]])
+        if path == "channel/output/universeOutputs" and get and self.universes:
+            return web.json_response(
+                {
+                    "channelOutputs": [
+                        {"type": "universes", "enabled": 1, "universes": self.universes}
+                    ],
+                    "status": "OK",
+                }
+            )
         if path == "channel/output/co-pixelStrings" and get:
             return web.json_response({"status": "ERROR: File not found"}, status=404)
         if path == "overlays/models" and get:
@@ -673,6 +684,24 @@ class FakeFpp:
         self.state, self.status_code = "idle", 0
         self.playlist = self.song = self.sequence = ""
         self.elapsed = 0
+
+    def send_to(self, address: str, name: str = "", kind: int = 4, **more: Any) -> None:
+        """Send colors to an address, as DDP if not told otherwise."""
+        self.universes.append(
+            {
+                "active": 1,
+                "description": name,
+                "type": kind,
+                "address": address,
+                "startChannel": 1,
+                "channelCount": 1500,
+                "universe": 1,
+                "universeCount": 1,
+                "monitor": 1,
+                "deDuplicate": 0,
+                **more,
+            }
+        )
 
     def status(self) -> dict[str, Any]:
         busy = self.state != "idle"

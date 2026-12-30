@@ -1,6 +1,6 @@
 You can change nearly all of these on the [Dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card), right where you use them. Only *After the show* is just here. They are the same settings, so it does not matter where you change them.
 
-Each controller has its own options. Go to **Settings > Devices & services > Falcon Player** and select the gear next to a controller. A player has all of these subjects. A controller in remote mode only has *Power, updates, MQTT and lights*.
+Each controller has its own options. Go to **Settings > Devices & services > Falcon Player (FPP) Show Control** and select the gear next to a controller. A player has all of these subjects. A controller in remote mode only has *Power, updates, MQTT and lights*.
 
 ## Show check and messages
 

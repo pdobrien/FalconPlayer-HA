@@ -85,11 +85,12 @@ from .const import (
 )
 from .coordinator import FppConfigEntry
 from .daylight import DATA_DAYLIGHT
-from .entity import base_id, device_id, is_remote
+from .entity import device_id
 from .favorites import DATA_FAVORITES
 from .history import DATA_HISTORIES
 from .journal import BEFORE, DATA_JOURNALS, Happening, Journal
 from .levels import DATA_LEVELS, DATA_VOLUMES
+from .offers import BOARD, UNKNOWN, async_leave_out, async_offers
 from .outlook import DATA_OUTLOOKS
 from .pixels import DATA_PIXELS
 from .plugins import (
@@ -115,7 +116,7 @@ from .testing import PATTERNS
 from .times import DATA_TIMES, MAX_MINUTES
 from .usual import DATA_USUAL
 from .wiring import DATA_WIRING
-from .wled import Board, async_boards, async_enable_signal, is_wled
+from .wled import WLED, Board, async_boards, async_enable_signal, is_wled
 
 # Lists of other commands or conditions. FPP's own page is the place for those.
 NESTED_TYPES = frozenset({"commandlist", "conditionlist"})
@@ -152,6 +153,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_power)
     websocket_api.async_register_command(hass, ws_wled)
     websocket_api.async_register_command(hass, ws_board)
+    websocket_api.async_register_command(hass, ws_leave_out)
     websocket_api.async_register_command(hass, ws_choose_power)
     websocket_api.async_register_command(hass, ws_change_thing)
     websocket_api.async_register_command(hass, ws_shut_down)
@@ -843,16 +845,21 @@ def ws_power(
                     for board in async_boards(hass, entry)
                 ],
                 "others": _describe_others(hass, entry, power_ups),
-                "found": [
-                    {"address": other.address, "name": other.name, "model": other.model}
-                    for other in entry.runtime_data.boards.async_offers()
-                ]
-                if entry.state is ConfigEntryState.LOADED and not is_remote(entry)
-                else [],
                 "heard": (heard := relay.get(entry)) and heard.as_dict(),
             }
             for device, entry in _controllers(hass).items()
         }
+        for device, entry in _controllers(hass).items():
+            offers = async_offers(hass, entry)
+            now[device] |= {
+                "found": [
+                    offer.as_dict()
+                    for offer in offers
+                    if offer.kind in (BOARD, UNKNOWN)
+                ],
+                # What gets the show, so ask whether to add it
+                "waiting": [offer.as_dict() for offer in offers if offer.wanted],
+            }
         if now != sent:
             sent = now
             connection.send_event(msg["id"], now)
@@ -880,6 +887,8 @@ def ws_power(
         if entry.domain == DOMAIN:
             follow_boards()
             send()
+        elif entry.domain == WLED:
+            send()  # A new one may be waiting to be added.
 
     stops = [
         async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, changed),
@@ -1036,6 +1045,7 @@ def ws_wled(
     options = {name: item for name, item in entry.options.items() if name != CONF_WLED}
     if boards:
         options[CONF_WLED] = [asdict(board) for board in boards.values()]
+    options = async_leave_out(options, [device], not wanted)
     hass.config_entries.async_update_entry(entry, options=options)
     connection.send_result(msg["id"])
 
@@ -1059,8 +1069,12 @@ async def ws_board(
     loaded = entry is not None and entry.state is ConfigEntryState.LOADED
     boards = {item.key: asdict(item) for item in async_others(entry)} if entry else {}
     offers = (
-        {other.address: other for other in entry.runtime_data.boards.async_offers()}
-        if entry and loaded
+        {
+            offer.address: offer
+            for offer in async_offers(hass, entry)
+            if offer.kind in (BOARD, UNKNOWN)
+        }
+        if entry
         else {}
     )
     new, old = offers.get(msg.get("address", "")), msg.get("board")
@@ -1069,15 +1083,46 @@ async def ws_board(
             msg["id"], websocket_api.ERR_NOT_FOUND, "This is not there any more"
         )
         return
-    if new:
-        key = new.uuid or new.address
-        boards[key] = asdict(
-            OtherBoard(key, new.address, new.type_id, new.name, new.model)
+    if new and new.address:
+        names, left_out = set(new.names), False
+        boards[new.key] = asdict(
+            OtherBoard(new.key, new.address, new.type_id, new.name, new.model)
         )
-    elif old:
-        del boards[old]
-        async_remove_board(hass, base_id(entry), old)
+    else:
+        # Do not ask about it again right away.
+        gone = boards.pop(old)
+        names, left_out = {gone["key"], gone["address"]}, True
+        async_remove_board(hass, entry, gone["key"])
+    options = async_leave_out(dict(entry.options), names, left_out)
+    hass.config_entries.async_update_entry(entry, options=options)
     await async_change_board(hass, entry, list(boards.values()))
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/leave_out",
+        vol.Required("device_id"): str,
+        # One that is waiting for an answer
+        vol.Required("key"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_leave_out(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Do not ask again about a controller that is not part of the show."""
+    entry = _controllers(hass).get(msg["device_id"])
+    offers = async_offers(hass, entry) if entry else []
+    offer = next((offer for offer in offers if offer.key == msg["key"]), None)
+    if entry is None or offer is None:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "This is not there any more"
+        )
+        return
+    options = async_leave_out(dict(entry.options), offer.names, True)
+    hass.config_entries.async_update_entry(entry, options=options)
     connection.send_result(msg["id"])
 
 

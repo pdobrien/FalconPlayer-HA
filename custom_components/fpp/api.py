@@ -101,6 +101,10 @@ class FppCommandError(FppError):
     """FPP refused or failed a command."""
 
 
+# E1.31 to everyone who listens, and ArtNet to everyone
+TO_EVERYONE = (0, 2)
+
+
 def _int(value: Any) -> int | None:
     """FPP reports many numbers as strings, and blanks as ''."""
     try:
@@ -848,6 +852,57 @@ class FppOther:
     # FPP 10 makes one from the hardware address. Before, there is none.
     uuid: str | None = None
     last_seen: int | None = None
+    # Plays its own copy of the show, in step with the player
+    follows: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class FppTarget:
+    """Where FPP sends the colors of lights over the network."""
+
+    address: str
+    # What the setup calls it. xLights writes the name of the controller there.
+    name: str | None = None
+    # Whether FPP looks if it is there
+    watched: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class FppTargets:
+    """All that FPP sends colors to."""
+
+    targets: tuple[FppTarget, ...] = ()
+    # Some of it goes to everyone on the network, so nobody knows who uses it.
+    everyone: bool = False
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> FppTargets:
+        """Read the setup of the outputs to the network."""
+        found: dict[str, FppTarget] = {}
+        everyone = False
+        for output in map(_dict, data.get("channelOutputs") or []):
+            if not _int(output.get("enabled")):
+                continue
+            for item in map(_dict, output.get("universes") or []):
+                if not _int(item.get("active", 1)):
+                    continue
+                if _int(item.get("type")) in TO_EVERYONE:
+                    everyone = True
+                    continue
+                address = _str(item.get("address"))
+                if not address or address.startswith("127."):
+                    continue
+                old = found.get(address)
+                found[address] = FppTarget(
+                    address,
+                    (old and old.name) or _str(item.get("description")),
+                    bool(old and old.watched) or bool(_int(item.get("monitor", 1))),
+                )
+        return cls(tuple(found.values()), everyone)
+
+    def describe(self) -> dict[str, Any]:
+        """Return what is good to know for diagnostics."""
+        return {"addresses": len(self.targets), "everyone": self.everyone}
 
 
 class KnownAddress(Protocol):
@@ -1320,12 +1375,18 @@ class FppClient:
             if uuid not in local  # it can hear itself on another interface
         ]
 
-    async def get_others(self) -> list[FppOther]:
-        """List the controllers of other makers that FPP found."""
+    async def get_others(self) -> tuple[list[FppOther], set[str]]:
+        """List the controllers of other makers that FPP found.
+
+        And the addresses and names of those with FPP.
+        """
         data = _dict(await self._get("fppd/multiSyncSystems"))
         found: dict[str, FppOther] = {}
+        with_fpp: set[str] = set()
         for item in map(_dict, data.get("systems") or []):
             address, type_id = _str(item.get("address")), _int(item.get("typeId"))
+            if type_id in FPP_TYPE_IDS:
+                with_fpp |= {address or "", _str(item.get("hostname")) or ""}
             if not address or not type_id or type_id in FPP_TYPE_IDS:
                 continue
             if item.get("local") or "%" in address:
@@ -1335,6 +1396,9 @@ class FppClient:
                 # Older versions of FPP pass on kinds that they do not know.
                 model = NEWER_BOARDS.get(type_id)
             uuid = _str(item.get("uuid"))
+            if address in found and not _str(item.get("hostname")):
+                # Seen by its web page too, which tells less than its messages.
+                continue
             found[address] = FppOther(
                 address=address,
                 type_id=type_id,
@@ -1342,8 +1406,17 @@ class FppClient:
                 model=model,
                 uuid=None if uuid and uuid.lower() == "unknown" else uuid,
                 last_seen=_int(item.get("lastSeen")),
+                follows=_str(item.get("fppModeString")) == "remote",
             )
-        return list(found.values())
+        return list(found.values()), with_fpp - {""}
+
+    async def get_targets(self) -> FppTargets:
+        """Return where FPP sends colors over the network."""
+        try:
+            data = await self._get("channel/output/universeOutputs")
+        except FppResponseError:
+            return FppTargets()  # Nobody has set up any.
+        return FppTargets.from_json(_dict(data))
 
     async def get_answers(self, kind: str, addresses: list[str]) -> dict[str, Any]:
         """Have FPP ask controllers of other makers for their status."""

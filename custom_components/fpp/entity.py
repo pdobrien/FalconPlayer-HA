@@ -7,7 +7,7 @@ from typing import Any
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -17,7 +17,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 from .const import DOMAIN, MODE_REMOTE
-from .coordinator import FppConfigEntry
+from .coordinator import FppConfigEntry, find_device
 
 
 @callback
@@ -53,17 +53,8 @@ def base_id(entry: FppConfigEntry) -> str:
 @callback
 def device_id(hass: HomeAssistant, entry: FppConfigEntry) -> str | None:
     """Return the ID of the device, for events."""
-    identifier = (DOMAIN, base_id(entry))
-    return next(
-        (
-            device.id
-            for device in dr.async_entries_for_config_entry(
-                dr.async_get(hass), entry.entry_id
-            )
-            if identifier in device.identifiers
-        ),
-        None,
-    )
+    device = find_device(hass, entry, base_id(entry))
+    return device.id if device else None
 
 
 @callback
