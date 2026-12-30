@@ -17,6 +17,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
+from inspect import signature
 import json
 import re
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -950,6 +951,22 @@ def async_other_notes(hass: HomeAssistant, entry: FppConfigEntry) -> list[str]:
 
 # Entities
 
+# Home Assistant 2027.8 only takes the ID of the device that another one is behind.
+# The oldest version that this works with only takes what identifies it.
+_TAKES_ID = (
+    "via_device_id" in signature(dr.DeviceRegistry.async_get_or_create).parameters
+)
+
+
+def _connected_through(
+    hass: HomeAssistant, entry: FppConfigEntry, base: str
+) -> dict[str, Any]:
+    """Return what tells that a board belongs to the player."""
+    if not _TAKES_ID:
+        return {"via_device": (DOMAIN, base)}
+    player = find_device(hass, entry, base)
+    return {"via_device_id": player.id} if player else {}
+
 
 class FppBoardEntity(CoordinatorEntity[FppBoards]):
     """Something about a board, on a device of its own."""
@@ -970,7 +987,7 @@ class FppBoardEntity(CoordinatorEntity[FppBoards]):
             model=board.model,
             sw_version=reading.firmware if reading else None,
             configuration_url=f"http://{board.address}",
-            via_device=(DOMAIN, base),
+            **_connected_through(self.coordinator.hass, entry, base),
         )
 
     @property

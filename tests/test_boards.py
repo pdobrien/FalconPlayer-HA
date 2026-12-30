@@ -617,3 +617,20 @@ def test_strange_answers() -> None:
         "d": "NoneType",
     }
     assert Reading().blown == [] and Reading().milliamps is None
+
+
+async def test_connected_through(
+    hass: HomeAssistant, fpp: FakeFpp, card: Card, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The device of a board is behind the player, without a warning in the log."""
+    fpp.boards = {"10.0.0.7": Falcon("Roof", "10.0.0.7")}
+    entry = await add(hass, fpp)
+    await open_card(card)
+    assert (await card.add("10.0.0.7"))["success"]
+    registry = dr.async_get(hass)
+    for _ in range(2):  # When it is new, and when it was there before
+        (roof,) = devices(hass, "Roof")
+        assert registry.async_get(roof).via_device_id == card.device
+        assert "deprecated" not in caplog.text
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
