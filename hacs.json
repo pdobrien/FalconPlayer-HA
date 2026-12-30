@@ -1,4 +1,6 @@
 {
   "name": "Falcon Player (FPP) Show Control",
-  "homeassistant": "2026.5.2"
+  "homeassistant": "2026.5.2",
+  "zip_release": true,
+  "filename": "fpp.zip"
 }

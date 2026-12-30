@@ -1,0 +1,41 @@
+name: Release
+
+# Adds the file that the Marketplace installs, fpp.zip, to each new release. GitHub
+# counts how often it is downloaded. Without it, nobody can install the release: then
+# run this again by hand, with the tag.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release, such as v0.28.0
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - name: Add fpp.zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git archive --format=zip --output=fpp.zip HEAD:custom_components/fpp
+          gh release upload "$TAG" fpp.zip --clobber
+      - name: Compare the version with the tag
+        run: |
+          version="v$(jq --raw-output .version custom_components/fpp/manifest.json)"
+          if [ "$version" != "$TAG" ]; then
+            echo "::error::The tag is $TAG, but the integration says $version"
+            exit 1
+          fi
