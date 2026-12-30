@@ -23,13 +23,15 @@ After you upload a new setup from xLights, it takes up to five minutes until the
 
 | Controller | What you see |
 | --- | --- |
-| Falcon V5 (F16V5, F48V5, F32V5) | Temperatures, voltages, test mode, and the current and fuse of each port, also on its receivers. Blown fuses can be [reset](#reset-blown-fuses-falcon-v5) |
-| Falcon V4 (F16V4, F48V4) | Temperatures, voltages and test mode |
+| Falcon V5 (F16V5, F48V5, F32V5) | Its ports with their props and pixels, also those on receivers, with the current and fuse of each. Temperatures, voltages and test mode. Blown fuses can be [reset](#reset-blown-fuses-falcon-v5) |
+| Falcon V4 (F16V4, F48V4) | Its ports with their props and pixels, also those on receivers. Temperatures, voltages and test mode |
 | Falcon V3 and older | Voltages |
 | Genius | Its ports with their props and pixels, also those on receivers. With firmware 2, also the current of each port, and the test mode. With eFuses, also the fuses |
 | Baldrick | Firmware, test mode, frames per second, and since when it is on |
 | HinksPix, SanDevices, AlphaPix, ESPixelStick, Twinkly | Only whether it is there |
 | Anything else that FPP sends data to, such as a box for DMX lights | Only whether FPP reaches it, if monitoring is on for that output |
+
+**Props and pixels** come from the setup of the controller, as xLights uploads it. A port that was never given a name is listed without one. The [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card) shows them next to those of your controllers with FPP.
 
 Each one also becomes a device in Home Assistant, with [entities](https://github.com/pdobrien/FalconPlayer-HA/wiki/Entities#controllers-without-fpp) for all of this.
 
@@ -43,7 +45,6 @@ Find out first why the fuse has blown: a short circuit in a wire or a prop is st
 
 Experience Lights also makes Genius controllers that are sold under other names. They are read the same way: **Mattos Designs Dragon 8**, **Light-O-Rama Aurora Core**, **Your Pixel Store VIVID** and **Minleon PixelLink**.
 
-- **Props and pixels** come from the setup of the controller, as xLights uploads it. Ports without any are left out.
 - **Current** needs firmware 2, which is for controllers of 2023 and later. On the PRO controllers, use 2.3.12 or later: the maker fixed their readings in that version. The ports of receivers do not measure.
 - **Fuses** can only be seen on PRO controllers with eFuses. The others have fuses that reset themselves, and cannot tell.
 - **No power** on several ports at once means that a power input of the controller is dead, not that all those fuses have blown.
@@ -52,7 +53,11 @@ If something looks different on the page of your Genius, you can help: download 
 
 ## Receivers
 
-Most receivers only listen, so nothing can tell whether they work. Falcon V5 receivers answer:
+The receivers of a Falcon V4, a Falcon V5 and a Genius are found in the setup of the controller, with the props that are on them. Each one is named after the ports of its cable and its letter, such as *Receiver 17-20 A*.
+
+**Choose the outlet of each receiver** on the card, under [Outlet assignments](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power). Most receivers only listen, so nothing else can tell whether they have power. When the outlet is off, the check before the show says so, and you hear about it during a show.
+
+Falcon V5 receivers also answer:
 
 - **On a Falcon V5 controller,** each receiver is listed with the current and fuse of its ports. When one answered before and stops, that is a problem. One that never answered since Home Assistant started is only mentioned in the check before the show. One that is plugged in but not set up on the controller is left out.
 - **On a controller with FPP** and the hardware to hear them, their ports are on the [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card) with their current. During a show, you hear about a Falcon V5 receiver that has not answered since FPP started. FPP keeps the last answer forever, so it cannot tell when one stops later.
@@ -63,7 +68,7 @@ What arrives from a receiver is the current, fuse and number of pixels of each p
 
 In the [check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show), during a show, and later in the [logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs) and the [history](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history):
 
-- It cannot be reached, or its outlet is off.
+- It cannot be reached, or its outlet or that of one of its receivers is off.
 - It is in its test mode, so it ignores the show.
 - It is hotter than its own limit, so it dims its lights.
 - A fuse has blown, ports with lights have no power, or a receiver does not answer any more.
@@ -81,6 +86,8 @@ The name comes from the controller, or else from the description of the output, 
 Home Assistant asks your player, and your player asks the controller, as FPP's own MultiSync page does. So this also works when the controllers are on a network that Home Assistant cannot reach. A controller that does not answer three times in a row is gone.
 
 FPP only passes on the first page of what a Falcon says. For the rest, which is the ports and the temperatures of old firmware, the question goes through the player to the controller itself. If FPP cannot forward it, Home Assistant asks the controller directly, after checking that it has the same name as the one that FPP means.
+
+A Falcon V4 or V5 is asked for its setup every 15 minutes, and not while a show plays, because the answer comes in many small parts. So after an upload from xLights, it can take that long until you see the change. The integration remembers the setup, so you can also look at it and choose outlets while the controller is off.
 
 A Genius is asked for its setup every five minutes, and for its test mode and currents every 30 seconds, in the same way. On a Genius, some addresses change things when they are only opened, such as the power of a port. So the integration has a fixed list of four that only read, and never asks for anything else.
 

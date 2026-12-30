@@ -873,7 +873,13 @@ class FppCard extends HTMLElement {
   /** Also follow what is not part of a controller. */
   _watchExtras() {
     const outlets = Object.values(this._power ?? {}).flatMap((one) => 
-      [one, ...one.receivers, ...(one.things ?? []), ...(one.boards ?? []), ...(one.others ?? [])].map(({ outlet }) => outlet),
+      [
+        one,
+        ...one.receivers,
+        ...(one.things ?? []),
+        ...(one.boards ?? []),
+        ...(one.others ?? []).flatMap((other) => [other, ...(other.receivers ?? [])]),
+      ].map(({ outlet }) => outlet),
     );
     this._boards = this._findBoards();
     this._others = this._findOthers();
@@ -2410,10 +2416,14 @@ class FppCard extends HTMLElement {
     );
   }
 
+  _isOff(outlet) {
+    return this._hass.states[outlet]?.state === "off";
+  }
+
   /** The receivers of a controller whose outlet is off, by outlet. */
-  _darkReceivers(controller) {
+  _darkReceivers(receivers = []) {
     const off = new Map();
-    for (const { name, outlet } of this._power?.[controller.id]?.receivers ?? []) {
+    for (const { name, outlet } of receivers) {
       const state = this._hass.states[outlet];
       if (state?.state !== "off") continue;
       const label = state.attributes.friendly_name ?? outlet;
@@ -2432,19 +2442,26 @@ class FppCard extends HTMLElement {
       if (!powered.has(outlet)) powered.set(outlet, { controllers: [], names: [] });
       return powered.get(outlet);
     };
-    for (const controller of this._controllers) {
-      const { outlet, receivers = [] } = power?.[controller.id] ?? {};
-      if (outlet && outlet !== ALWAYS) {
-        of(outlet).controllers.push(controller);
-        of(outlet).names.push(controller.name);
-      }
+    const addReceivers = (controller, receivers = []) => {
       const others = new Map();
       for (const { name, outlet: other } of receivers) if (other && other !== ALWAYS) others.set(other, [...(others.get(other) ?? []), name]);
       for (const [other, names] of others) {
         of(other).names.push(`${controller.name} receiver${names.length > 1 ? "s" : ""} ${names.join(", ")}`);
       }
+    };
+    for (const controller of this._controllers) {
+      const { outlet, receivers } = power?.[controller.id] ?? {};
+      if (outlet && outlet !== ALWAYS) {
+        of(outlet).controllers.push(controller);
+        of(outlet).names.push(controller.name);
+      }
+      addReceivers(controller, receivers);
     }
-    for (const { name, power: { outlet } } of [...this._boards, ...this._others]) if (outlet && outlet !== ALWAYS) of(outlet).names.push(name);
+    for (const board of [...this._boards, ...this._others]) {
+      const { outlet } = board.power;
+      if (outlet && outlet !== ALWAYS) of(outlet).names.push(board.name);
+      addReceivers(board, board.receivers);
+    }
     const things = this._things();
     for (const { name, outlet } of things) if (outlet) of(outlet).names.push(name);
     const outlets = [...powered.keys()];
@@ -2457,7 +2474,10 @@ class FppCard extends HTMLElement {
       const { outlet, receivers = [] } = power?.[id] ?? {};
       return [outlet, ...receivers.map((receiver) => receiver.outlet)];
     });
-    all.push(...[...this._boards, ...this._others].map(({ power: { outlet } }) => outlet), ...things.map(({ outlet }) => outlet));
+    all.push(
+      ...[...this._boards, ...this._others].flatMap(({ power: { outlet }, receivers = [] }) => [outlet, ...receivers.map((receiver) => receiver.outlet)]),
+      ...things.map(({ outlet }) => outlet),
+    );
     const known = all.filter(Boolean).length;
     setText(refs.outletKnown, known === all.length ? `All ${known} assigned` : `${known} of ${all.length} assigned`);
     setHidden(refs.switchesSection, !others.length);
@@ -2664,7 +2684,10 @@ class FppCard extends HTMLElement {
         ...(this._power[id]?.receivers ?? []).map(({ key, name: ports, props }) => ({ id, name, key, ports, props })),
       ]),
       ...this._boards.map(({ id: board, name, player }) => ({ id: player, name, board, props: ["WLED"] })),
-      ...this._others.map(({ id: board, name, player, model }) => ({ id: player, name, board, props: model ? [model] : [] })),
+      ...this._others.flatMap(({ id: board, name, player: id, model, receivers = [] }) => [
+        { id, name, board, props: model ? [model] : [] },
+        ...receivers.map(({ key, name: ports, props }) => ({ id, name, board, key, ports, props })),
+      ]),
     ];
     const things = this._things();
     const key = JSON.stringify([lines, things]);
@@ -2675,7 +2698,8 @@ class FppCard extends HTMLElement {
           const label = receiver === undefined ? name : `Receiver ${ports}`;
           const select = el("select", {
             "aria-label": `Outlet of ${receiver === undefined ? name : `receiver ${ports} of ${name}`}`,
-            onchange: () => this._chooseOutlet(id, board ? { board } : receiver === undefined ? {} : { receiver }, select),
+            onchange: () =>
+              this._chooseOutlet(id, { ...(board ? { board } : {}), ...(receiver === undefined ? {} : { receiver }) }, select),
           });
           const more = props.length > 3 ? ` and ${props.length - 2} more` : "";
           const what = props.slice(0, more ? 2 : 3).join(", ") + more;
@@ -2700,9 +2724,10 @@ class FppCard extends HTMLElement {
     }
     const selects = refs.outletFields.querySelectorAll("select");
     lines.forEach(({ id, key: receiver, board }, index) => {
-      const { outlet, receivers = [], boards = [], others = [] } = this._power[id] ?? {};
-      const part = board ? boards.find(({ device }) => device === board) ?? others.find((one) => one.key === board) : receivers.find((one) => one.key === receiver);
-      const chosen = (board || receiver !== undefined ? part?.outlet : outlet) ?? "";
+      let part = this._power[id];
+      if (board) part = part?.boards?.find(({ device }) => device === board) ?? part?.others?.find(({ key }) => key === board);
+      if (receiver !== undefined) part = part?.receivers?.find(({ key }) => key === receiver);
+      const chosen = part?.outlet ?? "";
       setOptions(selects[index], this._outletChoices(chosen), chosen);
     });
   }
@@ -4347,7 +4372,7 @@ class FppCard extends HTMLElement {
 
   // Controllers of other makers, such as Falcon and Genius. The player asks them.
 
-  _otherProblems({ now, power }) {
+  _otherProblems({ now, power, receivers }) {
     const running = this._isRunning(this._main);
     const away = this._awayBy(power, "The board needs");
     if (away?.word === "Off") {
@@ -4359,6 +4384,8 @@ class FppCard extends HTMLElement {
     if (!now.there) {
       return away ? { level: "none", problems: [], word: away.word } : { level: "bad", problems: ["Not reachable"], word: "Not reachable" };
     }
+    const without = running ? this._darkReceivers(receivers) : [];
+    const lost = now.lost.filter((name) => !this._isOff(receivers?.find(({ key }) => key === name)?.outlet));
     const blown = now.ports.filter(({ fuse }) => fuse === "blown").map(({ name }) => name);
     const many = blown.length > 1;
     const dark = now.ports.filter(({ fuse }) => fuse === "unpowered").map(({ name }) => name);
@@ -4367,7 +4394,8 @@ class FppCard extends HTMLElement {
       ...(now.too_hot ? ["Too hot, so it dims its lights"] : []),
       ...(blown.length ? [`${many ? "Fuses" : "Fuse"} blown on port${many ? "s" : ""} ${blown.join(", ")}`] : []),
       ...(dark.length ? [dark.length > 3 ? `No power on ${dark.length} ports` : `No power on port${dark.length > 1 ? "s" : ""} ${dark.join(", ")}`] : []),
-      ...now.lost.map((name) => `Receiver ${name} does not answer any more`),
+      ...without,
+      ...lost.map((name) => `Receiver ${name} does not answer any more`),
     ];
     return { level: problems.length ? (running ? "bad" : "warn") : "", problems, word: now.testing ? "Test mode" : "Ready" };
   }
@@ -4464,7 +4492,8 @@ class FppCard extends HTMLElement {
       row.problems = key;
       row.problemList.replaceChildren(...problems.map((text) => el("li", {}, el("span", {}, text))));
     }
-    const outputs = JSON.stringify(said.ports);
+    const dark = (board.receivers ?? []).filter(({ outlet }) => this._isOff(outlet)).map(({ key: name }) => name);
+    const outputs = JSON.stringify([said.ports, dark]);
     if (outputs !== row.shown) {
       row.shown = outputs;
       const groups = new Map();
@@ -4481,7 +4510,7 @@ class FppCard extends HTMLElement {
           return el(
             "section",
             {},
-            el("h4", {}, group ? `Receiver ${group}` : "On the board", ...(there ? [] : [el("small", {}, "No answer")])),
+            el("h4", {}, group ? `Receiver ${group}` : "On the board", ...(dark.includes(group) ? [el("small", {}, "No power")] : there ? [] : [el("small", {}, "No answer")])),
             ...(there
               ? [
                   el(
@@ -5760,7 +5789,7 @@ class FppCard extends HTMLElement {
       );
     }
     if (this._is(controller, "binary_sensor.power")) problems.push("Power supply is too weak");
-    const dark = this._isRunning(controller) ? this._darkReceivers(controller) : [];
+    const dark = this._isRunning(controller) ? this._darkReceivers(this._power?.[controller.id]?.receivers) : [];
     if (dark.length) level = "bad";
     problems.push(...dark);
     const wifi = this._state(controller, "sensor.wifi_signal");
@@ -7168,11 +7197,17 @@ class FppPortsCard extends HTMLElement {
     this._stopPower = this._hass.connection.subscribeMessage(
       (power) => {
         this._power = power;
-        this._outlets = Object.values(power)
-          .flatMap((one) => [one, ...one.receivers])
+        const all = Object.values(power);
+        const others = all.flatMap((one) => one.others ?? []);
+        this._outlets = [...all, ...others]
+          .flatMap((one) => [one, ...(one.receivers ?? [])])
           .map(({ outlet }) => outlet)
           .filter((id) => id && id !== ALWAYS);
-        this._live();
+        const key = JSON.stringify(others.map(({ key: id, name, model, groups, device_id: device, now }) => [id, name, model, groups, device, now?.there]));
+        this._others = others;
+        if (key !== this._builtOthers) this._show();
+        else this._live();
+        this._builtOthers = key;
       },
       { type: `${PLATFORM}/power` },
     );
@@ -7182,9 +7217,11 @@ class FppPortsCard extends HTMLElement {
 
   /** The name of the outlet of a controller or one of its receivers, if it is off. */
   _outletOff(controller, group) {
-    let powered = this._power?.[controller.device_id];
+    let powered = controller.other ?? this._power?.[controller.device_id];
     if (group) {
-      const key = `${group.first}${group.receiver.replace(/^A/, "")}`;
+      const key = controller.other
+        ? `${group.first}-${group.last} ${group.receiver}`
+        : `${group.first}${group.receiver.replace(/^A/, "")}`;
       powered = powered?.receivers.find((receiver) => receiver.key === key);
     }
     const outlet = this._hass.states[powered?.outlet];
@@ -7265,10 +7302,31 @@ class FppPortsCard extends HTMLElement {
     return `${this._number(value)} ${value === 1 ? "pixel" : "pixels"}`;
   }
 
+  /**
+   * All controllers. Those of other makers look the same here, only that nothing
+   * can be tested or turned off on them. FPP just reads what they tell.
+   */
+  _everything() {
+    if (!this._controllers) return [];
+    const others = (this._others ?? []).map((other) => ({
+      other,
+      entry_id: `board/${other.key}`,
+      device_id: other.device_id,
+      name: other.name,
+      board: other.model,
+      online: other.now?.there === true,
+      groups: other.groups,
+      off: [],
+    }));
+    return [...this._controllers, ...others];
+  }
+
   /** The chosen controllers, by name. */
   _chosen() {
     const wanted = list(this._config.controllers);
-    return (this._controllers ?? [])
+    return this._everything()
+      // Some tell nothing about their ports, so only show them to who asks.
+      .filter(({ other, groups, device_id: id }) => !other || groups || wanted.includes(id))
       .filter(({ device_id: id }) => !wanted.length || wanted.includes(id))
       .map((controller) => {
         const device = this._hass?.devices?.[controller.device_id];
@@ -7283,7 +7341,7 @@ class FppPortsCard extends HTMLElement {
     const controllers = this._chosen();
     const ports = controllers.flatMap(({ groups }) => groups ?? []).flatMap((group) => group.ports);
     // Strings can be on several controllers, also on ones that this card leaves out.
-    this._wholes = findWholes(this._controllers ?? []);
+    this._wholes = findWholes(this._everything());
     const strings = ports.flatMap(({ props }) => props).map(({ name }) => stringOf(name)?.whole);
     const props = strings.filter((whole) => !whole).length + new Set(strings.filter(Boolean)).size;
     const count = (number, one, many) => `${this._number(number)} ${number === 1 ? one : many}`;
@@ -7304,7 +7362,7 @@ class FppPortsCard extends HTMLElement {
     this._shown = controllers.map((controller) => this._controller(controller, words)).filter(Boolean);
     this._arrange(true);
     let note = this._error ?? "";
-    if (!note && this._controllers && !controllers.length) note = "No FPP controllers found.";
+    if (!note && this._controllers && !controllers.length) note = "No controllers found.";
     if (!note && words && !this._shown.length) note = `Nothing is called “${this._search.value.trim()}”.`;
     setText(this._note, note);
     setHidden(this._note, !note);
@@ -7357,7 +7415,7 @@ class FppPortsCard extends HTMLElement {
   }
 
   _controller(controller, words) {
-    const { entry_id: id, groups, online } = controller;
+    const { entry_id: id, groups, online, other } = controller;
     const total = sum(groups ?? [], groupPixels);
     const found = (groups ?? [])
       .map((group) => ({
@@ -7367,8 +7425,8 @@ class FppPortsCard extends HTMLElement {
       .filter(({ ports }) => ports.length);
     if (words && !found.length) return undefined;
     let note;
-    if (!groups) note = "Not seen yet. Its ports appear the next time it is on.";
-    else if (!groups.length) note = "No pixel ports are set up in FPP.";
+    if (!groups) note = other ? "It did not tell what is plugged in where." : "Not seen yet. Its ports appear the next time it is on.";
+    else if (!groups.length) note = other ? "Nothing is set up on its ports." : "No pixel ports are set up in FPP.";
     else if (!online) note = " "; // Why is in _live.
     // A board without receivers needs no level in between.
     const [only] = groups?.length === 1 ? groups : [];
@@ -7389,7 +7447,7 @@ class FppPortsCard extends HTMLElement {
       groups?.length ? this._pixels(total) : "",
       groups?.length && { controller, ports: [], inside: groups.flatMap(({ ports }) => ports), name: controller.name },
       about,
-      groups?.length ? this._buildCount(controller) : "",
+      groups?.length && !other ? this._buildCount(controller) : "",
       el(
         "div",
         { className: "inside" },
@@ -7615,7 +7673,7 @@ class FppPortsCard extends HTMLElement {
   /** The buttons at the end of a line. Without them, the card is only a map. */
   _buttons(line) {
     this._lines.push(line);
-    if (this._config.controls === false) return "";
+    if (this._config.controls === false || line.controller.other) return "";
     const button = (onclick) =>
       el(
         "button",
@@ -7639,6 +7697,7 @@ class FppPortsCard extends HTMLElement {
 
   /** What the board measures on its ports, by their names. */
   _measured(controller) {
+    if (controller.other) return this._told(controller.other);
     const amps = new Map();
     const ids = new Map();
     for (const id of this._devices?.get(controller.device_id)?.ports ?? []) {
@@ -7658,10 +7717,25 @@ class FppPortsCard extends HTMLElement {
     };
   }
 
+  /** What a controller of another maker tells about its ports. */
+  _told({ now }) {
+    const ports = new Map((now?.ports ?? []).map((port) => [port.name, port]));
+    const words = { blown: "Fuse blown", unpowered: "No power", off: "Off" };
+    return {
+      amps: ({ name }) => (ports.get(name)?.milliamps ?? NaN) / 1000,
+      id: ({ name }) => ports.get(name)?.entity,
+      tripped: () => false,
+      word: ({ name }) => words[ports.get(name)?.fuse],
+      bad: ({ name }) => ["blown", "unpowered"].includes(ports.get(name)?.fuse),
+      // Only some kinds of receivers answer.
+      silent: (inside) => inside.length > 0 && inside.every(({ name }) => ports.get(name)?.there === false),
+    };
+  }
+
   /** Bring everything up to date that is not about the setup. */
   _live() {
     if (!this._lines || !this._hass) return;
-    const now = new Map((this._controllers ?? []).map((item) => [item.entry_id, item]));
+    const now = new Map(this._everything().map((item) => [item.entry_id, item]));
     const measured = new Map();
     let off = 0;
     for (const row of this._counting) {
@@ -7718,12 +7792,15 @@ class FppPortsCard extends HTMLElement {
         // Receivers do not measure anything, but may have an outlet.
         const dead = Boolean(line.group?.receiver != null && online && this._outletOff(controller, line.group));
         const text = known.length && online ? this._ampere(total) : "";
-        setText(line.amps, line.tripped ? "Fuse tripped" : dead ? "No power" : text);
-        line.amps.classList.toggle("bad", line.tripped || dead);
+        const silent = Boolean(online && line.group?.receiver && ports.silent?.(inside));
+        const word = kind === "port" && online ? ports.word?.(inside[0]) : undefined;
+        const bad = kind === "port" && online && Boolean(ports.bad?.(inside[0]));
+        setText(line.amps, line.tripped ? "Fuse tripped" : dead ? "No power" : silent ? "No answer" : (word ?? text));
+        line.amps.classList.toggle("bad", line.tripped || dead || silent || bad);
         if (line.amps.localName === "button") {
           const entity =
             kind === "controller"
-              ? this._devices?.get(controller.device_id)?.ids["sensor.total_current"]
+              ? (controller.other?.total ?? this._devices?.get(controller.device_id)?.ids["sensor.total_current"])
               : ports.id(inside[0]);
           line.amps.dataset.entity = entity ?? "";
           line.amps.disabled = !entity || !line.amps.textContent;
@@ -7851,7 +7928,7 @@ class FppPortsCard extends HTMLElement {
   _walk(step) {
     const line = this._tested;
     if (!line) return;
-    const same = this._lines.filter(({ kind, now }) => kind === line.kind && now?.online);
+    const same = this._lines.filter(({ kind, now, test }) => kind === line.kind && now?.online && test);
     const next = same[(same.indexOf(line) + step + same.length) % same.length];
     next.test.scrollIntoView({ block: "center", behavior: "smooth" });
     this._start(next);

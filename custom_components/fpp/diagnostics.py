@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 
 from .check import DATA_CHECKS
 from .const import (
+    CONF_BOARD_RECEIVERS,
     CONF_BOARDS,
     CONF_LEFT_OUT,
     CONF_MQTT_TOPIC,
@@ -32,6 +33,7 @@ from .usual import DATA_USUAL
 
 TO_REDACT = {
     CONF_BOARDS,
+    CONF_BOARD_RECEIVERS,
     CONF_LEFT_OUT,
     CONF_MQTT_TOPIC,
     CONF_NOTIFY,

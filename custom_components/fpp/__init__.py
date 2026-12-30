@@ -55,6 +55,7 @@ from .push import FppPush
 from .relay import DATA_RELAY, Relay
 from .services import async_setup_services
 from .settings import async_setup_settings
+from .setups import DATA_SETUPS, SetupStore
 from .shutdown import DATA_SHUTDOWNS, Shutdowns
 from .skip import DATA_SKIPS, async_setup_skips
 from .songs import FppFiles, FppSongs
@@ -80,6 +81,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await favorites.async_load()
     wiring = hass.data[DATA_WIRING] = WiringStore(hass)
     await wiring.async_load()
+    setups = hass.data[DATA_SETUPS] = SetupStore(hass)
+    await setups.async_load()
     usual = hass.data[DATA_USUAL] = UsualCurrents(hass)
     await usual.async_load()
     hass.data[DATA_CHECKS].notes_about.append(usual.async_notes)
@@ -270,6 +273,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         histories.async_forget(entry)
     if wiring := hass.data.get(DATA_WIRING):
         wiring.async_forget(entry)
+    if setups := hass.data.get(DATA_SETUPS):
+        setups.async_forget(entry)
     if usual := hass.data.get(DATA_USUAL):
         usual.async_forget(entry)
     if pixels := hass.data.get(DATA_PIXELS):

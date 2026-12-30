@@ -12,6 +12,7 @@ A second card, **Falcon Player ports**, shows what is plugged in where: every co
 - Ports on receivers, also called remotes, are grouped by receiver. When several smart receivers share a cable, each has its own letter, as in FPP: port 45B is the first port of receiver B on the cable of ports 45 to 48.
 - A large prop with several strings, which xLights names *Tree-str-1*, *Tree-str-2* and so on, counts as one prop. Its first string tells how many pixels it has in all.
 - Controllers that are off are there too, as they were the last time. A new controller has to be on once.
+- **Falcon V4, Falcon V5 and Genius** controllers that you [added to the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers) are there as well, with their receivers, and with currents and fuses if they tell them. The integration only reads from these, so they have no buttons to test or turn off anything. This is experimental.
 
 The names and pixels come from the string setup in FPP, which xLights fills in when you upload the outputs. LED panels, DMX and other outputs are not shown.
 

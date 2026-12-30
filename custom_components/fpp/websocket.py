@@ -28,10 +28,13 @@ from .api import FppClient, FppError, default_argument
 from .boards import (
     Board as OtherBoard,
     FppBoards,
+    async_board_receivers,
     async_boards as async_others,
     async_change_board,
     async_name,
     async_remove_board,
+    board_identifier,
+    board_receiver_outlets,
     maker_of,
 )
 from .check import DATA_CHECKS
@@ -41,6 +44,7 @@ from .const import (
     CONF_ALERT_READY,
     CONF_ALERT_REQUESTS,
     CONF_ALWAYS_POWERED,
+    CONF_BOARD_RECEIVERS,
     CONF_BOARDS,
     CONF_CHECK_MINUTES,
     CONF_DARK,
@@ -83,7 +87,7 @@ from .const import (
     PLUGIN_REMOTE_FALCON,
     PLUGIN_TAILSCALE,
 )
-from .coordinator import FppConfigEntry
+from .coordinator import FppConfigEntry, find_device
 from .daylight import DATA_DAYLIGHT
 from .entity import device_id
 from .favorites import DATA_FAVORITES
@@ -110,6 +114,7 @@ from .power import (
     outlet_of,
 )
 from .relay import DATA_RELAY
+from .setups import DATA_SETUPS
 from .shutdown import DATA_SHUTDOWNS, controllers_on
 from .skip import DATA_SKIPS
 from .testing import PATTERNS
@@ -776,15 +781,34 @@ def _describe_others(
     base = entry.unique_id or entry.entry_id
     registry = er.async_get(hass)
     found = []
+
+    def entity(platform: Platform, board: OtherBoard, what: str) -> str | None:
+        return registry.async_get_entity_id(
+            platform, DOMAIN, f"{base}_board_{board.key}_{what}"
+        )
+
     for board in async_others(entry):
+        device = find_device(hass, entry, board_identifier(base, board.key))
+        outlets = board_receiver_outlets(entry, board.key)
         about: dict[str, Any] = {
             **asdict(board),
-            "reset": registry.async_get_entity_id(
-                Platform.BUTTON, DOMAIN, f"{base}_board_{board.key}_reset_fuses"
-            ),
+            "device_id": device.id if device else None,
+            "reset": entity(Platform.BUTTON, board, "reset_fuses"),
+            "total": entity(Platform.SENSOR, board, "total_current"),
             "name": async_name(hass, entry, board),
             "on_since": (since := power_ups.since(board.outlet)) and since.isoformat(),
             "maker": (maker := maker_of(board.type_id)) and maker.name,
+            "receivers": [
+                {
+                    "key": name,
+                    "name": name,
+                    "props": props,
+                    "outlet": outlets.get(name),
+                }
+                for name, props in async_board_receivers(hass, entry, board).items()
+            ],
+            # What is plugged in where, also while it is off
+            "groups": hass.data[DATA_SETUPS].async_groups(entry, board.key),
             "now": None,
         }
         if reading := known.get(board.key):
@@ -793,7 +817,16 @@ def _describe_others(
                 "too_hot": reading.too_hot,
                 "milliamps": reading.milliamps,
                 "ports": [
-                    asdict(port) | {"name": port.name, "group": port.group}
+                    asdict(port)
+                    | {
+                        "name": port.name,
+                        "group": port.group,
+                        "entity": port.milliamps is not None
+                        and entity(
+                            Platform.SENSOR, board, f"port_{port.name.lower()}_current"
+                        )
+                        or None,
+                    }
                     for port in reading.ports
                 ],
             }
@@ -914,9 +947,10 @@ def ws_power(
         vol.Required("type"): "fpp/power/choose",
         vol.Required("device_id"): str,
         # One of its receivers. Without it, this is about the controller itself.
-        vol.Exclusive("receiver", "part"): str,
-        # A WLED board or one of another maker in the show of this player
-        vol.Exclusive("board", "part"): str,
+        vol.Optional("receiver"): str,
+        # A WLED board or one of another maker in the show of this player. With a
+        # receiver as well, this is about that receiver of the board.
+        vol.Optional("board"): str,
         # None when nobody has to know
         vol.Required("outlet"): vol.Any(None, ALWAYS, cv.entity_domain(POWER_DOMAINS)),
     }
@@ -931,12 +965,14 @@ def ws_choose_power(
     receiver, board = msg.get("receiver"), msg.get("board")
     boards = {item.device: item for item in async_boards(hass, entry)} if entry else {}
     others = {item.key: asdict(item) for item in async_others(entry)} if entry else {}
+    known: set[str] = set()
+    if entry and board is None:
+        known = {item.key for item in async_receivers(hass, entry)}
+    elif entry and board in others:
+        known = set(async_board_receivers(hass, entry, OtherBoard(**others[board])))
     if (
         entry is None
-        or (
-            receiver is not None
-            and receiver not in {item.key for item in async_receivers(hass, entry)}
-        )
+        or (receiver is not None and receiver not in known)
         or (board is not None and board not in boards | others)
     ):
         connection.send_error(
@@ -945,7 +981,13 @@ def ws_choose_power(
         return
     outlet = msg["outlet"]
     new: dict[str, Any]
-    if board in others:
+    if board in others and receiver is not None:
+        chosen = board_receiver_outlets(entry, board) | {receiver: outlet}
+        every = entry.options.get(CONF_BOARD_RECEIVERS, {}) | {
+            board: {key: item for key, item in chosen.items() if item}
+        }
+        new = {CONF_BOARD_RECEIVERS: {key: item for key, item in every.items() if item}}
+    elif board in others:
         others[board]["outlet"] = outlet
         new = {CONF_BOARDS: list(others.values())}
     elif board is not None:
@@ -1094,6 +1136,11 @@ async def ws_board(
         names, left_out = {gone["key"], gone["address"]}, True
         async_remove_board(hass, entry, gone["key"])
     options = async_leave_out(dict(entry.options), names, left_out)
+    if gone_key := None if new else old:
+        outlets = dict(options.pop(CONF_BOARD_RECEIVERS, {}))
+        outlets.pop(gone_key, None)
+        if outlets:
+            options[CONF_BOARD_RECEIVERS] = outlets
     hass.config_entries.async_update_entry(entry, options=options)
     await async_change_board(hass, entry, list(boards.values()))
     connection.send_result(msg["id"])

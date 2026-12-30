@@ -13,7 +13,7 @@ Falcon, Kulp and other pixel controllers work when they run FPP themselves. You 
 2. Download the integration and restart Home Assistant.
 3. Go to **Settings > Devices & services**. Your controllers appear as discovered. If one does not, select **Add integration**, search for **Falcon Player**, and enter its address.
 
-To install without either store, copy `custom_components/fpp` to the `custom_components` folder of your configuration and restart.
+To install without either store, copy `custom_components/fpp` to the `custom_components` folder of your configuration and restart. Home Assistant does not tell you about new versions then. GitHub can: select **Watch > Custom > Releases** on the page of the project.
 
 ## Add your controllers
 

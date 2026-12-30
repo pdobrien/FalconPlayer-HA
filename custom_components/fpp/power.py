@@ -33,7 +33,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util.hass_dict import HassKey
 
 from .api import FALCON_V5_RECEIVER
-from .boards import async_boards as async_others
+from .boards import async_boards as async_others, board_receiver_outlets
 from .const import (
     CONF_ALWAYS_POWERED,
     CONF_POWER_SWITCH,
@@ -226,6 +226,11 @@ class PowerUps:
                 outlet_of(entry),
                 *(board.outlet for board in async_boards(self._hass, entry)),
                 *(board.outlet for board in async_others(entry)),
+                *(
+                    outlet
+                    for board in async_others(entry)
+                    for outlet in board_receiver_outlets(entry, board.key).values()
+                ),
             )
             if outlet not in (None, ALWAYS)
         }

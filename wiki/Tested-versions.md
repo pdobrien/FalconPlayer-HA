@@ -1,6 +1,6 @@
 These are the versions that the integration was built against. Others may work as well. If something changed in a newer one, please [tell](https://github.com/pdobrien/FalconPlayer-HA/issues).
 
-Last looked at on December 30, 2026, for version 0.28.0.
+Last looked at on December 30, 2026, for version 0.29.0.
 
 ## What the columns mean
 
@@ -23,8 +23,8 @@ Last looked at on December 30, 2026, for version 0.28.0.
 
 | Controller | Firmware | Where the knowledge comes from |
 | --- | --- | --- |
-| Falcon F16V5, F48V5, F32V5 | Build 38 | Simulated, from recorded answers of a real one and what FPP 10.5.1 reads |
-| Falcon F16V4, F48V4 | 1.00 | Simulated, from recorded answers of a real one and what FPP 10.5.1 reads |
+| Falcon F16V5, F48V5, F32V5 | Build 38 | Simulated, from recorded answers of a real one and what FPP 10.5.1 and xLights read |
+| Falcon F16V4, F48V4 | 1.00 | Simulated, from recorded answers of a real one and what FPP 10.5.1 and xLights read |
 | Falcon F16V3 | Not known | Simulated, from what FPP 10.5.1 reads |
 | Genius and its [other names](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers#genius-and-its-other-names) | 2.3.12 | Simulated, from the maker's firmware, and what xLights and FPP 10.5.1 read |
 | Genius with older firmware | 1.3.1 | Simulated, only what xLights reads: no current, fuses or test mode |

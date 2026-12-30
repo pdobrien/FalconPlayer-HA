@@ -24,6 +24,7 @@ from custom_components.fpp.boards import (
 )
 from custom_components.fpp.check import controller_problems
 from custom_components.fpp.diagnostics import async_get_config_entry_diagnostics
+from custom_components.fpp.setups import DATA_SETUPS, SetupStore
 
 from .conftest import add
 from .fake_boards import (
@@ -36,7 +37,7 @@ from .fake_boards import (
     ask_board,
 )
 from .fake_fpp import FakeFpp
-from .harness import MockConfigEntry
+from .harness import MockConfigEntry, async_fire_time_changed
 
 
 class Card:
@@ -83,9 +84,17 @@ async def look(
 ) -> None:
     for _ in range(times):
         await entry.runtime_data.boards.async_refresh()
-    await entry.runtime_data.boards.hass.async_block_till_done()
+    hass = entry.runtime_data.boards.hass
+    await hass.async_block_till_done(wait_background_tasks=True)
     if card:
         await card.see()
+
+
+async def look_again(entry: MockConfigEntry, freezer) -> None:
+    """Look when it is time to read what is plugged in where, and use that."""
+    freezer.tick(timedelta(minutes=16))
+    await look(entry)
+    await look(entry)
 
 
 def devices(hass: HomeAssistant, name: str) -> list[str]:
@@ -212,6 +221,205 @@ async def test_falcon_v5(
     assert not board.commands
 
 
+async def test_strings_of_falcon_v4(
+    hass: HomeAssistant, fpp: FakeFpp, card: Card, freezer
+) -> None:
+    """It measures no current, but knows what is plugged in where."""
+    board = Falcon("Old", "10.0.0.9", kind="F16v4")
+    board.wire(1, "Mega tree", 200)
+    board.wire(1, "Star", 50)
+    board.wire(1, "Star", 25)
+    board.wire(2, "", 40)
+    board.wire(9, "Arch", 100, "A")
+    board.wire(10, "Candy canes", 80, "A")
+    board.wire(9, "Arch 2", 100, "C")
+    fpp.boards = {"10.0.0.9": board}
+    entry = await add(hass, fpp)
+    await open_card(card)
+    assert (await card.add("10.0.0.9"))["success"]
+    await look(entry)
+    await look(entry)
+    assert board.asked.count(("SP", 5)) == 1  # The last page, and only once
+    reading = next(iter(entry.runtime_data.boards.data.values()))
+    assert [(port.name, port.props, port.pixels) for port in reading.ports] == [
+        ("1", ("Mega tree", "Star"), 275),
+        ("2", (), 40),
+        ("9A", ("Arch",), 100),
+        ("9C", ("Arch 2",), 100),
+        ("10A", ("Candy canes",), 80),
+    ]
+    # Nobody knows whether a receiver is there, so nothing says that it is not.
+    assert reading.receivers == {} and reading.milliamps is None
+    assert "eceiver" not in str(controller_problems(hass, [entry])[:2])
+    assert not [key for key in states(hass, "Old") if "port" in key]
+    await card.ask("board", device_id=card.device, address="0")  # Take what came in
+    (old,) = card.last["others"]
+    assert [(item["key"], item["props"]) for item in old["receivers"]] == [
+        ("9-12 A", ["Arch", "Candy canes"]),
+        ("9-12 C", ["Arch 2"]),
+    ]
+    assert [group["receiver"] for group in old["groups"]] == [None, "A", "C"]
+    assert old["groups"][0]["ports"] == [
+        {
+            "name": "1",
+            "label": None,
+            "props": [
+                {"name": "Mega tree", "pixels": 200},
+                {"name": "Star", "pixels": 75},
+            ],
+        },
+        {"name": "2", "label": None, "props": [{"name": None, "pixels": 40}]},
+    ]
+    assert (old["groups"][1]["first"], old["groups"][1]["last"]) == (9, 12)
+
+    # Not during a show, and otherwise now and then
+    board.wire(3, "Snowman", 60)
+    fpp.play("Show")
+    await entry.runtime_data.status.async_refresh()
+    await look_again(entry, freezer)
+    assert board.asked.count(("SP", 5)) == 1
+    fpp.idle()
+    await entry.runtime_data.status.async_refresh()
+    await look_again(entry, freezer)
+    assert board.asked.count(("SP", 5)) == 2
+    reading = next(iter(entry.runtime_data.boards.data.values()))
+    assert "Snowman" in {prop for port in reading.ports for prop in port.props}
+
+    # Some firmware may not know the question. What was known stays.
+    board.tells_strings = False
+    await look_again(entry, freezer)
+    assert next(iter(entry.runtime_data.boards.data.values())).ports == reading.ports
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    text = json.dumps(diagnostics["boards"]) + json.dumps(diagnostics["entry"])
+    for secret in ("Mega tree", "Snowman", "10.0.0.9", "nobody-should-see"):
+        assert secret not in text
+    assert not board.commands
+
+    # What is plugged in where is known without the board.
+    store = hass.data[DATA_SETUPS]
+    ((key, _),) = entry.runtime_data.boards.data.items()
+    board.on = False
+    await look(entry, 3)
+    assert len(store.async_groups(entry, key)) == 3
+    again = SetupStore(hass)
+    freezer.tick(timedelta(seconds=11))  # It is written after a while.
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    await again.async_load()
+    assert again.async_groups(entry, key) == store.async_groups(entry, key)
+
+
+async def test_strings_of_falcon_v5(
+    hass: HomeAssistant, fpp: FakeFpp, card: Card, freezer
+) -> None:
+    """What it measures and how it is set up come together."""
+    board = Falcon("Garage", "10.0.0.7", kind="F48v5")
+    board.wire(1, "Mega tree", 200)
+    board.wire(17, "Arch", 100, "A")
+    board.plug_in(17, "A")
+    board.wire(17, "Star", 100, "B")  # An older kind, which it does not list
+    board.plug_in(21, "A", there=False)
+    board.unplug(21, "A")
+    board.ports.append(
+        {"p": 20, "r": 1, "i": -1, "pc": -1, "a": 0, "f": -1, "X": 0}
+    )  # Nobody set this up.
+    fpp.boards = {"10.0.0.7": board}
+    entry = await add(hass, fpp)
+    before = controller_problems(hass, [entry])[:2]
+    await open_card(card)
+    assert (await card.add("10.0.0.7"))["success"]
+    await look(entry)
+    await look(entry)
+    reading = next(iter(entry.runtime_data.boards.data.values()))
+    ports = {port.name: port for port in reading.ports}
+    assert (ports["1"].milliamps, ports["1"].props) == (150, ("Mega tree",))
+    assert (ports["2"].milliamps, ports["2"].pixels) == (150, 0)
+    assert (ports["17A"].there, ports["17A"].props) == (True, ("Arch",))
+    assert (ports["17B"].there, ports["17B"].props) == (None, ("Star",))
+    assert reading.receivers == {"17-20 A": True}
+    assert controller_problems(hass, [entry])[:2] == before
+    assert not [key for key in states(hass, "Garage") if "21a" in key]
+    await card.ask("board", device_id=card.device, address="0")
+    (garage,) = card.last["others"]
+    assert [item["key"] for item in garage["receivers"]] == ["17-20 A", "17-20 B"]
+    entities = {port["name"]: port["entity"] for port in garage["now"]["ports"]}
+    assert hass.states.get(entities["17A"]).state == "0.08"
+    assert entities["17B"] is None
+    assert hass.states.get(garage["total"])
+
+
+async def test_outlets_of_receivers(
+    hass: HomeAssistant, fpp: FakeFpp, card: Card
+) -> None:
+    board = Falcon("Garage", "10.0.0.7")
+    board.plug_in(9, "A")
+    board.plug_in(9, "B")
+    board.plug_in(13, "A")
+    fpp.boards = {
+        "10.0.0.7": board,
+        "10.0.0.8": Genius("Roof", "10.0.0.8"),
+    }
+    entry = await add(hass, fpp)
+    await open_card(card)
+    for address in fpp.boards:
+        assert (await card.add(address))["success"]
+    await look(entry)
+    await look(entry)
+    before = controller_problems(hass, [entry])[0]
+    key = next(iter(entry.runtime_data.boards.data))
+    hass.states.async_set("switch.tree", "off", {"friendly_name": "Tree outlet"})
+    hass.states.async_set("switch.arch", "on", {"friendly_name": "Arch outlet"})
+
+    async def choose(receiver: str, outlet: str | None, of: str = key) -> bool:
+        answer = await card.ask(
+            "power/choose",
+            device_id=card.device,
+            board=of,
+            receiver=receiver,
+            outlet=outlet,
+        )
+        return answer["success"]
+
+    assert not await choose("9", "switch.tree")
+    assert not await choose("9-12 A", "switch.tree", "nowhere")
+    assert await choose("9-12 A", "switch.tree")
+    assert await choose("9-12 B", "switch.tree")
+    assert await choose("13-16 A", "switch.arch")
+    receivers = card.last["others"][0]["receivers"]
+    assert [item["outlet"] for item in receivers] == [
+        "switch.tree",
+        "switch.tree",
+        "switch.arch",
+    ]
+    assert card.last["others"][0]["outlet"] is None
+    off = "Receivers 9-12 A, 9-12 B of Garage have no power: Tree outlet is off"
+    assert controller_problems(hass, [entry])[0] == [*before, off]
+    # It does not also say that they do not answer.
+    board.receivers_answer = False
+    await look(entry)
+    assert controller_problems(hass, [entry])[0] == [
+        *before,
+        off,
+        "Receiver 13-16 A of Garage does not answer any more",
+    ]
+    hass.states.async_set("switch.tree", "on", {"friendly_name": "Tree outlet"})
+    assert off not in controller_problems(hass, [entry])[0]
+    assert len(controller_problems(hass, [entry])[0]) == len(before) + 3
+
+    # Not without the board, but the other choices stay.
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    assert "switch.tree" not in json.dumps(diagnostics["entry"])
+    assert await choose("9-12 A", None)
+    assert await choose("9-12 B", "always")
+    assert entry.options["board_receiver_power"] == {
+        key: {"9-12 B": "always", "13-16 A": "switch.arch"}
+    }
+    assert hass.data[DATA_SETUPS].async_groups(entry, key)
+    assert (await card.take_out(key))["success"]
+    assert "board_receiver_power" not in entry.options
+    assert hass.data[DATA_SETUPS].async_groups(entry, key) is None
+
+
 async def test_reset_fuses(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
     """The one thing that it changes on a board."""
     board = Falcon("Garage", "10.0.0.7")
@@ -332,7 +540,9 @@ async def test_without_fpp_in_between(
     assert asked == ["ST"]  # It does not try all the time.
     freezer.tick(timedelta(minutes=11))
     await look(entry)
-    assert asked[1:] == ["ST", "CQ", "CQ", "CQ"]
+    assert asked[1:5] == ["ST", "CQ", "CQ", "CQ"]
+    # On the side, it reads what is plugged in where, three strings at a time.
+    assert asked.count("SP") == 16
     reading = next(iter(entry.runtime_data.boards.data.values()))
     assert len(reading.ports) == 48 and len(reading.temperatures) == 1
 

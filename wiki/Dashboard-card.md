@@ -70,7 +70,8 @@ Then a controller without power is no longer a surprise:
 **Receivers,** also called remotes, are the boards at the other end of a cable from a controller, often with a power supply of their own. The integration finds them in FPP's string setup, and lists them below their controller with the props that are on them. Most receivers only listen, so FPP cannot tell whether they have power ([some answer](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers#receivers)). Their outlet can:
 
 - The preshow check tells when the outlet of a receiver is off, and during a show you get a message.
-- Each receiver is a binary sensor, such as *Receiver 33-36*, that is on when its outlet is on. Its attributes have the ports and props. Without an outlet, it is unknown.
+- Receivers of a Falcon V4, Falcon V5 or Genius that you [added to the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers) are listed below it in the same way.
+- Each receiver of a controller with FPP is a binary sensor, such as *Receiver 33-36*, that is on when its outlet is on. Its attributes have the ports and props. Without an outlet, it is unknown.
 
 An outlet that is not available says nothing about what is on it. A controller is then not reachable, as without an outlet.
 

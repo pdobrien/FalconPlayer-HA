@@ -23,6 +23,7 @@ import re
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import aiohttp
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_OFF
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -41,8 +42,16 @@ from homeassistant.util.hass_dict import HassKey
 from yarl import URL
 
 from .api import FppClient, FppError, FppOther, FppTargets
-from .const import CONF_BOARDS, DOMAIN, LOGGER, MODE_REMOTE
+from .const import (
+    CONF_BOARD_RECEIVERS,
+    CONF_BOARDS,
+    DOMAIN,
+    LOGGER,
+    MODE_REMOTE,
+    STATE_PLAYING,
+)
 from .coordinator import find_device
+from .setups import DATA_SETUPS
 
 if TYPE_CHECKING:
     from .coordinator import FppConfigEntry, FppSystemCoordinator
@@ -65,6 +74,12 @@ SOON = timedelta(seconds=10)
 MISSES = 3
 # It has only so much to tell. More pages than this are a mistake.
 MAX_PAGES = 12
+# The strings of a Falcon V4 or V5 as xLights uploads them, three on a page
+STRINGS = "SP"
+MAX_STRING_PAGES = 150
+# So many pages take a while. They only change when someone uploads a setup, and
+# during a show the board has better things to do.
+KEEP_STRINGS = timedelta(minutes=15)
 TIMEOUT = aiohttp.ClientTimeout(total=8)
 # When there is no way to a board's own questions, try again after this long.
 RETRY = timedelta(minutes=10)
@@ -150,6 +165,8 @@ class Port:
     there: bool | None = True
     # What the setup of the board says about it
     props: tuple[str, ...] = ()
+    # The pixels of each prop, and of all of the port
+    sizes: tuple[int, ...] = ()
     pixels: int | None = None
 
     @property
@@ -344,6 +361,65 @@ def parse_falcon_ports(entries: list[Any]) -> tuple[Port, ...]:
     return tuple(ports)
 
 
+# The name and pixels of what is on a port. Those without a name are under "".
+type Strings = dict[str, int]
+
+
+def with_strings(port: Port, strings: Strings) -> Port:
+    """Return a port with what the setup says is on it."""
+    named = {name: pixels for name, pixels in strings.items() if name}
+    return replace(
+        port,
+        props=tuple(named),
+        sizes=tuple(named.values()),
+        pixels=sum(strings.values()),
+    )
+
+
+def parse_falcon_strings(entries: list[Any]) -> dict[tuple[int, int], Strings]:
+    """Read the setup of a Falcon V4 or V5, by port and receiver.
+
+    Receiver 0 is the board itself, 1 is A.
+    """
+    found: dict[tuple[int, int], Strings] = {}
+    for entry in map(_dict, entries):
+        port, receiver = _number(entry.get("p")), _number(entry.get("r", 0))
+        pixels = _number(entry.get("n"))
+        if port is None or port < 0 or receiver is None or not 0 <= receiver <= 6:
+            continue
+        if not pixels or pixels < 0:
+            continue
+        name = _text(entry.get("nm")) or ""
+        # What the board calls a port until someone gives it a name
+        if re.fullmatch(r"(port|string)\s*\d+", name, re.IGNORECASE):
+            name = ""
+        strings = found.setdefault((int(port) + 1, int(receiver)), {})
+        strings[name] = strings.get(name, 0) + int(pixels)
+    return found
+
+
+def join_falcon_ports(
+    ports: tuple[Port, ...], strings: dict[tuple[int, int], Strings], new: bool
+) -> tuple[Port, ...]:
+    """Bring together what a Falcon measures and how it is set up."""
+    joined = {}
+    set_up = {((number - 1) // 4, receiver) for number, receiver in strings if receiver}
+    for port in ports:
+        receiver = ord(port.receiver) - 64 if port.receiver else 0
+        plug = (port.number - 1) // 4, receiver
+        if receiver and not port.there and plug not in set_up:
+            continue  # Nobody expects one here.
+        key = port.number, receiver
+        joined[key] = with_strings(port, strings.get(key, {}))
+    for (number, receiver), some in strings.items():
+        if (number, receiver) not in joined:
+            letter = chr(64 + receiver) if receiver else ""
+            # A V4 does not hear from its receivers, and a V5 only from its own kind.
+            port = Port(number, letter, there=None if receiver or new else True)
+            joined[number, receiver] = with_strings(port, some)
+    return tuple(port for _, port in sorted(joined.items()))
+
+
 def _list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
 
@@ -406,19 +482,12 @@ def parse_genius_ports(
 
     ports = []
     for index in range(local):
-        props, pixels = _strings(_dict(_at(outputs, index)))
+        strings = _strings(_dict(_at(outputs, index)))
         state_of = fuse(index)
-        if state_of == UNPOWERED and not pixels:
+        if state_of == UNPOWERED and not strings:
             state_of = None  # An input that nobody needs
-        ports.append(
-            Port(
-                index + 1,
-                milliamps=milliamps(index),
-                fuse=state_of,
-                props=props.get(0, ()),
-                pixels=pixels.get(0, 0) if outputs else None,
-            )
-        )
+        port = Port(index + 1, milliamps=milliamps(index), fuse=state_of)
+        ports.append(with_strings(port, strings.get(0, {})) if outputs else port)
     kinds = [_dict(port).get("type") for port in _list(setup.get("long_range_ports"))]
     for index, output in enumerate(outputs[local:], local):
         cable = _number(output.get("long_range_port_index"))
@@ -426,26 +495,16 @@ def parse_genius_ports(
             continue
         if output.get("disabled") is True:
             continue
-        props, pixels = _strings(output)
         ports += [
-            Port(
-                index + 1,
-                chr(65 + receiver),
-                there=None,
-                props=props.get(receiver, ()),
-                pixels=number,
-            )
-            for receiver, number in sorted(pixels.items())
+            with_strings(Port(index + 1, chr(65 + receiver), there=None), strings)
+            for receiver, strings in sorted(_strings(output).items())
         ]
     return tuple(ports)
 
 
-def _strings(
-    output: dict[str, Any],
-) -> tuple[dict[int, tuple[str, ...]], dict[int, int]]:
-    """Return the props and pixels of an output, by the receiver from 0."""
-    props: dict[int, tuple[str, ...]] = {}
-    pixels: dict[int, int] = {}
+def _strings(output: dict[str, Any]) -> dict[int, Strings]:
+    """Return what is on an output of a Genius, by the receiver from 0."""
+    found: dict[int, Strings] = {}
     for string in map(_dict, _list(output.get("virtual_strings"))):
 
         def read(short: str, long: str, string: dict[str, Any] = string) -> int:
@@ -456,11 +515,10 @@ def _strings(
         receiver = read("ri", "receiver_index")
         if count <= 0 or not 0 <= receiver <= 5 or string.get("d") is True:
             continue
-        pixels[receiver] = pixels.get(receiver, 0) + count
-        if name := _text(string.get("n", string.get("name"))):
-            known = props.get(receiver, ())
-            props[receiver] = known if name in known else (*known, name)
-    return props, pixels
+        name = _text(string.get("n", string.get("name"))) or ""
+        strings = found.setdefault(receiver, {})
+        strings[name] = strings.get(name, 0) + count
+    return found
 
 
 def shape_of(value: Any) -> Any:
@@ -503,7 +561,7 @@ class _Memory:
     way: str | None = None
     try_again: datetime | None = None
     shape: Any = None
-    # The last answers of a Genius, and what it did not answer
+    # The last answers about the setup, and what it did not answer
     kept: dict[str, tuple[datetime, dict[str, Any]]] = field(default_factory=dict)
     refused: dict[str, datetime] = field(default_factory=dict)
     shapes: dict[str, Any] = field(default_factory=dict)
@@ -574,6 +632,8 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
         self._sent_at: datetime | None = None
         self._entry = entry
         self._system = system
+        # The boards that tell on the side what is plugged in where
+        self._reading: set[str] = set()
         self._memory = hass.data.setdefault(DATA_MEMORY, defaultdict(_Memory))
 
     def memory(self, key: str) -> _Memory:
@@ -671,6 +731,10 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
                         board, where[board.key], answer, reading
                     )
                 data[board.key] = reading
+                if any(port.pixels is not None for port in reading.ports):
+                    self.hass.data[DATA_SETUPS].async_remember(
+                        self._entry, board.key, reading.ports
+                    )
         return data
 
     async def _async_read_genius(
@@ -761,21 +825,77 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
                     voltages=more.voltages,
                     testing=more.testing,
                 )
-        if board.type_id not in FALCON_V5:
-            return reading
-        pages = await self._async_ask(board, address, name, "CQ")
-        if pages is None:
-            return reading
-        entries = [
-            entry for page in pages for entry in _dict(page.get("P")).get("A") or []
-        ]
-        reading = replace(reading, ports=parse_falcon_ports(entries))
+        ports: tuple[Port, ...] = ()
+        if new := board.type_id in FALCON_V5:
+            pages = await self._async_ask(board, address, name, "CQ")
+            if pages is None:
+                return reading
+            ports = parse_falcon_ports(_entries(pages))
+        strings = self._strings_of(board, address, name)
+        if strings is not None:
+            ports = join_falcon_ports(ports, strings, new)
+        elif STRINGS not in self.memory(board.key).refused:
+            # Wait for the setup, which tells whether anyone expects them.
+            ports = tuple(port for port in ports if port.there is not False)
+        reading = replace(reading, ports=ports)
         answered = self.memory(board.key).answered
         receivers = reading.receivers
         answered.intersection_update(receivers)  # Some may not be set up any more.
         answered.update(name for name, there in receivers.items() if there)
         lost = tuple(sorted(name for name in answered if not receivers[name]))
         return replace(reading, lost=lost)
+
+    @callback
+    def _strings_of(
+        self, board: Board, address: str, name: Any
+    ) -> dict[tuple[int, int], Strings] | None:
+        """Return what is plugged in where, as far as the board told.
+
+        That can be more than a hundred answers, so it is read on the side.
+        """
+        memory, now = self.memory(board.key), dt_util.utcnow()
+        since, last = memory.kept.get(STRINGS, (None, {}))
+        # The first look is while the entry starts.
+        data = getattr(self._entry, "runtime_data", None)
+        playing = data is not None and data.status.data.state == STATE_PLAYING
+        refused = memory.refused.get(STRINGS)
+        if (
+            board.key not in self._reading
+            and not (since and (playing or now - since < KEEP_STRINGS))
+            and not (refused and now < refused)
+        ):
+            self._reading.add(board.key)
+            self._entry.async_create_background_task(
+                self.hass,
+                self._async_read_strings(board, address, name),
+                f"fpp strings {self._entry.title}",
+            )
+        return parse_falcon_strings(last["A"]) if since else None
+
+    async def _async_read_strings(self, board: Board, address: str, name: Any) -> None:
+        """Ask what is plugged in where. This only asks."""
+        memory = self.memory(board.key)
+        try:
+            # This may be more than some firmware tells, and that says nothing
+            # about the way to the board.
+            pages = await self._async_ask(
+                board, address, name, STRINGS, most=MAX_STRING_PAGES, only_this=True
+            )
+        except FppError as err:
+            LOGGER.debug("Could not ask %s for its strings: %s", board.name, err)
+            pages = None
+        finally:
+            self._reading.discard(board.key)
+        if not pages or not isinstance(_dict(pages[0].get("P")).get("A"), list):
+            memory.refused[STRINGS] = dt_util.utcnow() + RETRY
+            return
+        memory.refused.pop(STRINGS, None)
+        entries = _entries(pages)
+        old = memory.kept.get(STRINGS)
+        memory.kept[STRINGS] = dt_util.utcnow(), {"A": entries}
+        memory.shapes[STRINGS] = shape_of(entries)
+        if old is None or old[1]["A"] != entries:
+            await self.async_request_refresh()
 
     async def async_reset_fuses(self, key: str) -> None:
         """Give power to the ports of a Falcon V5 whose fuses have blown."""
@@ -803,9 +923,21 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
         await self.async_refresh()
 
     async def _async_ask(
-        self, board: Board, address: str, name: Any, what: str, first: int = 0
+        self,
+        board: Board,
+        address: str,
+        name: Any,
+        what: str,
+        first: int = 0,
+        *,
+        most: int = MAX_PAGES,
+        only_this: bool = False,
     ) -> list[dict[str, Any]] | None:
-        """Ask a Falcon itself for all pages from one on."""
+        """Ask a Falcon itself for all pages from one on.
+
+        If there is no answer, look for another way the next time, unless that says
+        something about only this question.
+        """
         memory = self.memory(board.key)
         now = dt_util.utcnow()
         if memory.way is None and memory.try_again and now < memory.try_again:
@@ -815,11 +947,12 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
         for way in (memory.way,) if memory.way else ("fpp", "direct"):
             if way == "direct" and not await self._async_is(address, name):
                 continue
-            pages = await self._async_ask_pages(way, address, what, first)
+            pages = await self._async_ask_pages(way, address, what, first, most)
             if pages is not None:
                 memory.way = way
                 return pages
-        memory.way, memory.try_again = None, now + RETRY
+        if not only_this:
+            memory.way, memory.try_again = None, now + RETRY
         return None
 
     async def _async_is(self, address: str, name: Any) -> bool:
@@ -886,6 +1019,11 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
         ]
 
 
+def _entries(pages: list[dict[str, Any]]) -> list[Any]:
+    """Return the list that is spread over the pages of an answer."""
+    return [entry for page in pages for entry in _list(_dict(page.get("P")).get("A"))]
+
+
 def _ports(names: list[str]) -> str:
     """Name some ports, or say how many."""
     if len(names) > NAMED:
@@ -895,6 +1033,52 @@ def _ports(names: list[str]) -> str:
 
 def _names(board: Board) -> set[str]:
     return {board.key, board.address}
+
+
+# The receivers, and what gives them power
+
+
+@callback
+def async_board_receivers(
+    hass: HomeAssistant, entry: FppConfigEntry, board: Board
+) -> dict[str, list[str]]:
+    """Return the receivers of a board with their props, also while it is off."""
+    found = {
+        f"{group['first']}-{group['last']} {group['receiver']}": [
+            prop["name"]
+            for port in group["ports"]
+            for prop in port["props"]
+            if prop["name"]
+        ]
+        for group in hass.data[DATA_SETUPS].async_groups(entry, board.key) or []
+        if group["receiver"]
+    }
+    if entry.state is ConfigEntryState.LOADED:
+        # Some tell that they are there, and not what is on them.
+        reading = entry.runtime_data.boards.data.get(board.key) or Reading()
+        for name in reading.receivers:
+            found.setdefault(name, [])
+    return {name: list(dict.fromkeys(props)) for name, props in found.items()}
+
+
+@callback
+def board_receiver_outlets(entry: FppConfigEntry, key: str) -> dict[str, str]:
+    """Return the outlets that someone chose for the receivers of a board."""
+    return entry.options.get(CONF_BOARD_RECEIVERS, {}).get(key, {})
+
+
+@callback
+def _dark_receivers(
+    hass: HomeAssistant, entry: FppConfigEntry, board: Board
+) -> dict[str, str]:
+    """Return the receivers of a board without power, with the name of the outlet."""
+    outlets = board_receiver_outlets(entry, board.key)
+    dark = {}
+    for receiver in async_board_receivers(hass, entry, board) if outlets else ():
+        state = hass.states.get(outlets.get(receiver, ""))
+        if state and state.state == STATE_OFF:
+            dark[receiver] = state.name
+    return dark
 
 
 # The check before the show, and the show
@@ -911,6 +1095,15 @@ def async_other_problems(hass: HomeAssistant, entry: FppConfigEntry) -> list[str
         if outlet and outlet.state == STATE_OFF:
             problems.append(f"{name} has no power: {outlet.name} is off")
             continue
+        dark: dict[str, list[str]] = {}
+        for receiver, off in _dark_receivers(hass, entry, board).items():
+            dark.setdefault(off, []).append(receiver)
+        problems += [
+            f"Receiver {some[0]} of {name} has no power: {off} is off"
+            if len(some) == 1
+            else f"Receivers {', '.join(some)} of {name} have no power: {off} is off"
+            for off, some in dark.items()
+        ]
         if reading is None or reading.there is None:
             continue
         if not reading.there:
@@ -924,11 +1117,12 @@ def async_other_problems(hass: HomeAssistant, entry: FppConfigEntry) -> list[str
             problems.append(f"{len(blown)} fuses blown on {name}")
         else:
             problems += [f"Fuse blown on {name}: Port {port}" for port in blown]
-        if dark := reading.unpowered:
-            problems.append(f"No power on {name}: {_ports(dark)}")
+        if unpowered := reading.unpowered:
+            problems.append(f"No power on {name}: {_ports(unpowered)}")
         problems += [
             f"Receiver {receiver} of {name} does not answer any more"
             for receiver in reading.lost
+            if not any(receiver in some for some in dark.values())
         ]
     return problems
 
@@ -941,10 +1135,11 @@ def async_other_notes(hass: HomeAssistant, entry: FppConfigEntry) -> list[str]:
     for board in async_boards(entry):
         if not (reading := readings.get(board.key)) or not reading.there:
             continue
+        dark = _dark_receivers(hass, entry, board)
         notes += [
             f"Receiver {receiver} of {async_name(hass, entry, board)} does not answer"
             for receiver, there in reading.receivers.items()
-            if not there and receiver not in reading.lost
+            if not there and receiver not in reading.lost and receiver not in dark
         ]
     return notes
 
@@ -1016,7 +1211,8 @@ def async_name(hass: HomeAssistant, entry: FppConfigEntry, board: Board) -> str:
 
 @callback
 def async_remove_board(hass: HomeAssistant, entry: FppConfigEntry, key: str) -> None:
-    """Forget the device of a board, with its entities."""
+    """Forget a board, with its device and entities."""
+    hass.data[DATA_SETUPS].async_forget(entry, key)
     name = board_identifier(entry.unique_id or entry.entry_id, key)
     if device := find_device(hass, entry, name):
         dr.async_get(hass).async_remove_device(device.id)

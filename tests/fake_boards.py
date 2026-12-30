@@ -203,6 +203,12 @@ class Falcon(Board):
             {"p": p, "r": 0, "i": -1, "pc": -1, "a": 150, "f": FUSE_GOOD, "X": 1}
             for p in range(count)
         ]
+        # What xLights uploads. A port without anything on it is there too.
+        self.strings = [self._string(p, 0, "", 0) for p in range(count)]
+        # From a real F16V4: three on each page
+        self.string_page_size = 3
+        self.tells_strings = True
+        self.asked: list[tuple[str, int]] = []
         # It gets its questions at /api. FPP forwards them to /api/.
         self.any_path = True
 
@@ -221,7 +227,12 @@ class Falcon(Board):
         kind, name, page = question["T"], question["M"], question["B"]
         values = question.get("P") or {}
         last, result = True, {}
-        if (kind, name) == ("Q", "ST"):
+        self.asked.append((name, page))
+        if (kind, name) == ("Q", "SP") and self.tells_strings:
+            start = page * self.string_page_size
+            last = start + self.string_page_size >= len(self.strings)
+            result = {"A": self.strings[start : start + self.string_page_size]}
+        elif (kind, name) == ("Q", "ST"):
             pages = self._status()
             page = min(page, len(pages) - 1)
             last, result = page == len(pages) - 1, pages[page]
@@ -244,6 +255,20 @@ class Falcon(Board):
             "L": "",
         }
         return 200, "application/json", json.dumps(text)
+
+    @staticmethod
+    def _string(p: int, r: int, name: str, pixels: int) -> dict[str, Any]:
+        about = {"p": p, "s": 0, "r": r, "v": 0, "u": 1, "sc": 0, "n": pixels}
+        look = {"z": 0, "ns": 0, "ne": 0, "g": 10, "o": 0, "b": 40, "gp": 1}
+        return about | look | {"nm": name or f"Port {p + 1}", "bl": 0, "l": 13}
+
+    def wire(self, port: int, name: str, pixels: int, receiver: str = "") -> None:
+        """Set up a string as xLights does, after those that are there already."""
+        p, r = port - 1, ord(receiver) - 64 if receiver else 0
+        same = [i for i in self.strings if (i["p"], i["r"]) == (p, r) and i["n"]]
+        self.strings = [i for i in self.strings if i["n"] or (i["p"], i["r"]) != (p, r)]
+        self.strings.append(self._string(p, r, name, pixels) | {"s": len(same)})
+        self.strings.sort(key=lambda item: (item["p"], item["r"], item["s"]))
 
     @property
     def receivers_answer(self) -> bool:
@@ -275,7 +300,9 @@ class Falcon(Board):
     def plug_in(self, port: int, receiver: str, there: bool = True) -> None:
         """Set up a receiver on the four ports from this one on."""
         letter = ord(receiver) - 64
+        strings = self.strings
         self.unplug(port, receiver)
+        self.strings = strings
         self.ports = [
             item
             for item in self.ports
@@ -287,6 +314,13 @@ class Falcon(Board):
             for p in range(port - 1, port + 3)
         ]
         self.ports.sort(key=lambda item: (item["p"], item["r"]))
+        if not any(self._on(item, port, letter) for item in self.strings):
+            self.wire(port, "", 50, receiver)
+
+    @staticmethod
+    def _on(item: dict[str, Any], port: int, letter: int) -> bool:
+        """Return whether something is set up on the receiver at these ports."""
+        return item["r"] == letter and port - 1 <= item["p"] < port + 3
 
     def unplug(self, port: int, receiver: str) -> None:
         """Do without a receiver, also in the setup."""
@@ -295,6 +329,7 @@ class Falcon(Board):
         self.ports = [
             i for i in self.ports if not (i["r"] == letter and i["p"] in gone)
         ]
+        self.strings = [i for i in self.strings if not self._on(i, port, letter)]
 
     def _status(self) -> list[dict[str, Any]]:
         """Give the pages of its status."""
@@ -741,9 +776,15 @@ def main() -> None:
             board.plug_in(number, prop, 200)
         board.plug_in(board.outputs + 1, "Candy canes", 150)
         board.plug_in(board.outputs + 1, "Snowflakes", 100, receiver=1)
-    if isinstance(board, Falcon) and board.kind.endswith("v5"):
-        board.plug_in(13, "A")
-        board.plug_in(13, "B")
+    if isinstance(board, Falcon):
+        for number, prop in enumerate(("Mega tree", "Star", "Arch 1", "Arch 2"), 1):
+            board.wire(number, prop, 200)
+        board.wire(4, "Arch 3", 100)
+        board.wire(13, "Candy canes", 150, "A")
+        board.wire(13, "Snowflakes", 100, "B")
+        if board.kind.endswith("v5"):
+            board.plug_in(13, "A")
+            board.plug_in(13, "B")
     serve(board, port=args.port)
     print(f"{board.name} ({board.model}) on http://{address}:{args.port}", flush=True)
     announce(board)
