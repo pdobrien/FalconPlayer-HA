@@ -2,6 +2,7 @@
 
 import json
 import socket
+import threading
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
@@ -152,6 +153,10 @@ def test_on_the_network() -> None:
     finally:
         server.shutdown()
         server.server_close()
+        # The last answer may still be on its way out.
+        for thread in threading.enumerate():
+            if "process_request_thread" in thread.name:
+                thread.join(5)
 
 
 async def test_through_fpp(fpp: FakeFpp) -> None:
