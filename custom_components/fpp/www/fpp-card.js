@@ -5483,7 +5483,7 @@ class FppCard extends HTMLElement {
                 }
               },
             },
-            field("token", "API access token", "text"),
+            field("token", "API access token", "password"),
             field("secret", "API secret key", "password"),
             el(
               "p",

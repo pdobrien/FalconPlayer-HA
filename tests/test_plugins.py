@@ -831,6 +831,12 @@ async def test_options(hass: HomeAssistant, fpp: FakeFpp) -> None:
     flow = await hass.config_entries.options.async_configure(
         flow["flow_id"], {"next_step_id": "remote_falcon"}
     )
+    # What is saved is in the form, so nobody should be able to read it there.
+    for field in flow["data_schema"].schema.values():
+        assert (field.config["type"], field.config["autocomplete"]) == (
+            "password",
+            "off",
+        )
     both = {"remote_falcon_token": " api-token ", "remote_falcon_secret": "x" * 32}
 
     async def submit(**more: Any) -> Any:

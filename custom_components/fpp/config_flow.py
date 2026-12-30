@@ -116,7 +116,7 @@ HOST_SCHEMA = vol.Schema({vol.Required(CONF_HOST): TextSelector()})
 REMOTE_FALCON_SCHEMA = vol.Schema(
     {
         vol.Optional(CONF_REMOTE_FALCON_TOKEN): TextSelector(
-            TextSelectorConfig(autocomplete="off")
+            TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="off")
         ),
         vol.Optional(CONF_REMOTE_FALCON_SECRET): TextSelector(
             TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="off")
