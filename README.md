@@ -80,11 +80,12 @@ The second card, **Falcon Player ports**, shows what is plugged in where. Test o
 | [Entities](https://github.com/pdobrien/FalconPlayer-HA/wiki/Entities) | Everything you get for each controller |
 | [Actions and events](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events) | For your automations, with examples |
 | [Tested versions](https://github.com/pdobrien/FalconPlayer-HA/wiki/Tested-versions) | Which versions of FPP and of other controllers this was built against |
+| [Questions and answers](https://github.com/pdobrien/FalconPlayer-HA/wiki/FAQ) | How to get Home Assistant, what works with your show, how to report a bug or suggest a feature |
 | [Troubleshooting](https://github.com/pdobrien/FalconPlayer-HA/wiki/Troubleshooting) | When something does not work as you expect |
 
 ## Problems?
 
-Look at [Troubleshooting](https://github.com/pdobrien/FalconPlayer-HA/wiki/Troubleshooting) first. If that does not help, download the diagnostics from the device page and attach them to an [issue](https://github.com/pdobrien/FalconPlayer-HA/issues). The controller's address, password and ID are removed, and so are its address and name in Tailscale, and Remote Falcon's token and secret. Playlist names and warnings are not, so look them over first.
+Look at the [questions and answers](https://github.com/pdobrien/FalconPlayer-HA/wiki/FAQ) and at [Troubleshooting](https://github.com/pdobrien/FalconPlayer-HA/wiki/Troubleshooting) first. If that does not help, open the **Help** block of the dashboard card and tell what went wrong. It makes a file without your addresses, passwords and tokens, and opens GitHub with the rest filled in. The names of your controllers, songs and playlists stay in the file, so look it over first.
 
 This is an unofficial community project. It is not made or endorsed by the teams of Falcon Player, Remote Falcon, PulseMesh or Tailscale.
 

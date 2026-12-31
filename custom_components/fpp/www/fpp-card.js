@@ -56,11 +56,12 @@ const BLOCKS = {
   commands: "Run command",
   history: "Show history",
   logs: "Logs",
+  help: "Help",
 };
 // One tap makes a show so many minutes longer, and one step of a time is so much.
 const EXTEND = [15, 30];
 const STEP = 5;
-const CLOSED = ["psa", "volume", "brightness", "check", "alerts", "test", "commands", "history", "logs"]; // until someone opens them
+const CLOSED = ["psa", "volume", "brightness", "check", "alerts", "test", "commands", "history", "logs", "help"]; // until someone opens them
 const OTHER = "other"; // no entity ID
 const NIGHTS = 7; // in the history, before someone asks for more
 const LOG_SOURCES = {
@@ -103,15 +104,16 @@ const NEWER = [
   ["check", ["show"], () => true],
   ["alerts", ["show"], ({ weather }) => Boolean(weather)],
   ["history", ["logs"], () => true], // new in 0.22.0
+  ["help", [], () => true], // new in 0.33.0, always the last one
 ];
 
 /** The settings, with those of older versions in their new place. */
 function modernize({
-  camera, controllers, services, test, commands, psa, timing, volume, brightness, check, alerts, history, levels,
+  camera, controllers, services, test, commands, psa, timing, volume, brightness, check, alerts, history, help, levels,
   schedule: _, ...config
 }) {
   const old = {
-    controllers, plugins: services, test, commands, psa, timing, brightness, check, alerts, history,
+    controllers, plugins: services, test, commands, psa, timing, brightness, check, alerts, history, help,
     volume: levels === false ? false : volume,
   };
   // What these are called since 0.19.0
@@ -128,6 +130,8 @@ function modernize({
       }
       last = name;
     }
+    // Only in the main card, not in those that show one thing
+    if (help !== false && !blocks.includes("help") && blocks.includes("show") && blocks.includes("play")) blocks.push("help");
   }
   return {
     ...Object.fromEntries(Object.keys(PARTS).map((name) => [name, true])),
@@ -138,6 +142,8 @@ function modernize({
     cameras: list(config.cameras ?? camera),
   };
 }
+const PROJECT = "https://github.com/pdobrien/FalconPlayer-HA";
+const LONGEST = 1500; // as much as fits into an address for GitHub, with everything else
 const PULSEMESH_STATS = "https://pulsemesh.io/dashboard";
 const DAY = 864e5;
 const ALWAYS = "always"; // in place of an outlet
@@ -741,7 +747,21 @@ const STYLE = `
   .psas small { font-size: 13px; font-weight: 400; opacity: .8; }
   .psas button.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .psas button.on small, .psas button.on:disabled { opacity: 1; }
-  .block-psa .fields p { margin: 0; }
+  .block-psa .fields p, .block-help .fields p { margin: 0; }
+  .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 12px; margin-bottom: 14px; }
+  .links a, .steps a { color: var(--primary-color); text-decoration: none; }
+  .links a:hover, .steps a:hover { text-decoration: underline; }
+  .links a { display: flex; align-items: center; min-height: 40px; font-size: 15px; }
+  .field textarea { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 1px solid var(--divider-color);
+    border-radius: 12px; font: inherit; font-size: 16px; line-height: 1.4; resize: vertical;
+    color: var(--primary-text-color); background: var(--card-background-color, #fff); }
+  .field textarea::placeholder { color: var(--secondary-text-color); opacity: 1; }
+  .steps { margin: 0; padding: 0 0 0 22px; display: grid; gap: 12px; font-size: 15px; }
+  .steps li::marker { font-weight: 500; color: var(--secondary-text-color); }
+  .steps small { display: block; font-size: 13px; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+  .steps a { font-weight: 500; }
+  .block-help pre { margin: 0; padding: 10px; font-size: 12px; line-height: 1.4; white-space: pre-wrap;
+    overflow-wrap: anywhere; border: 1px solid var(--divider-color); border-radius: 12px; }
   .psaname { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
   .timing > .choices { display: flex; gap: 8px; flex: 2 1 240px; }
   .timing button { flex: 1 1 116px; white-space: nowrap; }
@@ -845,13 +865,36 @@ const STYLE = `
   .result { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px;
     overflow-y: auto; color: var(--primary-text-color); }
   .result:empty { display: none; }
-  .result.failed, .longer .failed, .block-timing .failed, .block-psa .failed { color: var(--error-color, #e5383b); }
+  .result.failed, .longer .failed, .block-timing .failed, .block-psa .failed, .block-help .failed { color: var(--error-color, #e5383b); }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) {
     .head .glow { animation: none; opacity: .8; }
     .glass, .glow, button.switch::before, button.switch::after { transition: none; }
   }
 `;
+
+// The version comes with the address of this file.
+const VERSION = new URL(import.meta.url).searchParams.get("v") ?? "unknown";
+
+// What went wrong in this file since the page was loaded, for a report
+const ERRORS = [];
+window.addEventListener("error", ({ message, filename, lineno }) => {
+  if (!filename?.includes("fpp-card.js") || ERRORS.length >= 20) return;
+  const text = `${message} (line ${lineno})`.slice(0, 300);
+  if (!ERRORS.includes(text)) ERRORS.push(text);
+});
+
+/** The browser and the system, without the rest of what browsers say. */
+function browserName() {
+  const agent = navigator.userAgent;
+  const system = /Android [\d.]+|(?:iPhone|iPad).*? OS [\d_]+|Windows|Mac OS X|CrOS|Linux/.exec(agent)?.[0] ?? "unknown";
+  const name = /(?:Firefox|FxiOS|Edg|EdgiOS|OPR|SamsungBrowser|CriOS|Chrome|Version)\/\d+/g;
+  const found = [...agent.matchAll(name)].map(([one]) => one.replace("Version/", "Safari/"));
+  // Others call themselves Chrome, too.
+  const best = found.find((one) => !one.startsWith("Chrome")) ?? found[0] ?? "unknown";
+  const app = /Home ?Assistant\/[\d.]+/.exec(agent)?.[0];
+  return [app, best, system.replace(/^(iPhone|iPad).* OS /, "$1 ").replaceAll("_", ".")].filter(Boolean).join(", ");
+}
 
 /** Home Assistant only loads its form together with one of its own editors. */
 async function loadForm() {
@@ -1394,6 +1437,7 @@ class FppCard extends HTMLElement {
     );
     block("play", transport, stopChoices, start, presets);
     this._buildPsas(ref, pick, block);
+    this._buildHelp(ref, block);
     block("timing", changed, quick, skipBox, timingText, next, skipped, timesBox);
     this._buildCheck(ref, toggle, block, check);
     // One heading for each kind, with how they are doing next to it
@@ -1702,6 +1746,7 @@ class FppCard extends HTMLElement {
       test: 290,
       commands: 170,
       logs: 460,
+      help: 330,
     };
     const places = spread(
       names.map((name) => 56 + (this._opened[name] ? heights[name] + 14 : 0)),
@@ -1912,6 +1957,8 @@ class FppCard extends HTMLElement {
     this._updateHistory();
     this._updateLogs();
     this._updateErrors();
+    this._offer("help", true);
+    setHidden(refs.reportPart, this._hass.user?.is_admin === false);
     this._offer("show", true);
     const { body } = this._blocks.play;
     this._offer("play", [...body.children].some((node) => !node.hidden));
@@ -2412,6 +2459,149 @@ class FppCard extends HTMLElement {
         ),
       ),
     );
+  }
+
+  _buildHelp(ref, block) {
+    const link = (label, path) => el("a", { href: PROJECT + path, target: "_blank", rel: "noreferrer" }, label);
+    const step = (...parts) => el("li", {}, ...parts);
+    block(
+      "help",
+      el(
+        "div",
+        { className: "links" },
+        link("Questions and answers", "/wiki/FAQ"),
+        link("Troubleshooting", "/wiki/Troubleshooting"),
+        link("Suggest a feature", "/issues/new?template=feature_request.yml"),
+        link("Ask a question", "/discussions"),
+      ),
+      ref(
+        "reportPart",
+        el(
+          "div",
+          { className: "fields" },
+          el(
+            "label",
+            { className: "field" },
+            "Report a problem",
+            ref(
+              "reportText",
+              el("textarea", {
+                rows: 4,
+                maxLength: LONGEST,
+                placeholder: "What did you do, what happened, and when? What did you expect?",
+                oninput: () => this._forgetReport(),
+              }),
+            ),
+          ),
+          ref("reportMake", el("button", { type: "button", onclick: () => this._makeReport() }, "Make the report")),
+          ref("reportError", el("p", { className: "failed", role: "alert", hidden: true })),
+          ref(
+            "reportSteps",
+            el(
+              "div",
+              { className: "fields", hidden: true },
+              el(
+                "ol",
+                { className: "steps" },
+                step(
+                  ref("reportFile", el("a", {}, "Download the file")),
+                  ref("reportSize", el("small")),
+                ),
+                step(
+                  ref("reportIssue", el("a", { target: "_blank", rel: "noreferrer" }, "Open GitHub")),
+                  el("small", {}, "Your text and your versions are filled in. You need an account there, which is free."),
+                ),
+                step("Add the file, and submit", el("small", {}, "Drop it into “Report file”, or tap there to choose it.")),
+              ),
+              ref(
+                "reportLook",
+                el(
+                  "button",
+                  { type: "button", className: "expand", "aria-expanded": "false", onclick: () => this._lookAtReport() },
+                  el("span", {}, "Look at what is in it"),
+                  el("span"),
+                ),
+              ),
+              ref("reportShown", el("pre", { className: "list", tabIndex: 0, "aria-label": "The report", hidden: true })),
+            ),
+          ),
+          el(
+            "p",
+            { className: "muted" },
+            "Everyone can read what is on GitHub. Addresses, passwords and tokens are taken out of the file. The names of your controllers, songs, playlists and props are not.",
+          ),
+        ),
+      ),
+    );
+  }
+
+  /** Another text needs another report. */
+  _forgetReport() {
+    this._report = undefined;
+    setHidden(this._refs.reportSteps, true);
+    setHidden(this._refs.reportError, true);
+  }
+
+  /** Have Home Assistant make the file, and get everything ready to send it. */
+  async _makeReport() {
+    const { _refs: refs, _hass: hass } = this;
+    const told = refs.reportText.value.trim();
+    this._forgetReport();
+    if (!told) {
+      setText(refs.reportError, "Tell what went wrong first.");
+      setHidden(refs.reportError, false);
+      refs.reportText.focus();
+      return;
+    }
+    refs.reportMake.disabled = true;
+    setText(refs.reportMake, "Making the report");
+    try {
+      const report = await hass.callWS({
+        type: `${PLATFORM}/report`,
+        told,
+        card: {
+          version: VERSION,
+          browser: browserName(),
+          width: Math.round(this._width ?? 0),
+          blocks: this._config.blocks,
+          errors: ERRORS,
+        },
+      });
+      // The app and the browser fetch it without a login, for an hour.
+      const { path } = await hass.callWS({ type: "auth/sign_path", path: report.path, expires: 3600 });
+      this._report = { ...report, link: hass.hassUrl ? hass.hassUrl(path) : path };
+      Object.assign(refs.reportFile, { href: this._report.link, download: report.name });
+      setText(refs.reportSize, `${report.name}, ${Math.max(1, Math.round(report.size / 1024))} KB`);
+      const title = /^.*?[.!?](?=\s|$)|^.*/.exec(report.told)[0].slice(0, 80);
+      const fields = new URLSearchParams({ template: "bug_report.yml", title, what: report.told, versions: report.versions });
+      refs.reportIssue.href = `${PROJECT}/issues/new?${fields}`;
+      refs.reportLook.setAttribute("aria-expanded", "false");
+      setHidden(refs.reportShown, true);
+      setHidden(refs.reportSteps, false);
+    } catch (error) {
+      const old = error?.code === "unknown_command";
+      setText(refs.reportError, old ? "Restart Home Assistant to use this." : `Could not make the report: ${error?.message || "no answer"}`);
+      setHidden(refs.reportError, false);
+    } finally {
+      refs.reportMake.disabled = false;
+      setText(refs.reportMake, "Make the report");
+    }
+  }
+
+  /** Show the same file that goes to GitHub. */
+  async _lookAtReport() {
+    const { reportLook, reportShown } = this._refs;
+    const open = reportShown.hidden;
+    reportLook.setAttribute("aria-expanded", String(open));
+    setHidden(reportShown, !open);
+    if (!open || !this._report) return;
+    setText(reportShown, "Loading");
+    try {
+      const answer = await fetch(this._report.link);
+      setText(reportShown, answer.ok ? await answer.text() : "It is not there any more. Make the report again.");
+    } catch {
+      setText(reportShown, "Home Assistant does not answer.");
+    }
   }
 
   _choosePsaTime(when) {

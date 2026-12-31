@@ -54,6 +54,7 @@ from .power import DATA_POWER_UPS, PowerUps
 from .psa import DATA_ANNOUNCERS, Announcers, async_add_from_remote_falcon
 from .push import FppPush
 from .relay import DATA_RELAY, Relay
+from .report import DATA_REPORTS, Reports, ReportView
 from .services import async_setup_services
 from .settings import async_setup_settings
 from .setups import DATA_SETUPS, SetupStore
@@ -77,6 +78,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_websocket(hass)
     async_setup_settings(hass)
     await async_register_card(hass)
+    hass.data[DATA_REPORTS] = Reports()
+    hass.http.register_view(ReportView())
     await async_setup_checks(hass)
     await async_setup_journals(hass)
     favorites = hass.data[DATA_FAVORITES] = FavoritesStore(hass)

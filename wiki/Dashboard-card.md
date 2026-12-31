@@ -173,6 +173,10 @@ Every show with its songs, how often each one played, what went wrong, and what 
 
 What happened during the show, the newest first: the songs, what visitors asked for, commands, and everything that went wrong. Choose one source, or only the problems. See [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs).
 
+## Help
+
+Links to the [questions and answers](https://github.com/pdobrien/FalconPlayer-HA/wiki/FAQ), to suggest a feature and to ask a question. Administrators can also report a problem here: tell what went wrong, and the card makes a file with your versions, the state of your controllers and the logs, and opens GitHub with the rest filled in. Nothing is sent by itself. See [what is in the file](https://github.com/pdobrien/FalconPlayer-HA/wiki/FAQ#help-and-ideas).
+
 ## Width
 
 The blocks fill up to four columns when the card has the room. In a dashboard with sections, edit the section and make it wider: a card in a section of two columns gets two columns itself. On a phone, everything stays below each other.
@@ -203,6 +207,7 @@ blocks:  # in this order; all of them when left out. New blocks do not appear by
   - commands
   - history
   - logs
+  - help
 power:  # the outlets of your controllers, and other switches and lights
   - switch.controllers
   - switch.porch_lights
@@ -216,4 +221,4 @@ playlists: true  # start playlists and sequences
 presets: true
 ```
 
-Version 0.19.0 divided `show` and `play` into more blocks. So a list from before gets the new ones by itself: `check` with `show`, `volume` and `brightness` with `play`, `timing` with either, and `alerts` with `show` if there is a weather entity. Version 0.22.0 added `history`, which joins `logs` in the same way. To leave one out, add for example `timing: false`. The settings of the card do that by themselves. The old names `switches`, `automations` and `daylight` still work, for `entities` and `brightness`.
+Version 0.19.0 divided `show` and `play` into more blocks. So a list from before gets the new ones by itself: `check` with `show`, `volume` and `brightness` with `play`, `timing` with either, and `alerts` with `show` if there is a weather entity. Version 0.22.0 added `history`, which joins `logs` in the same way. Version 0.33.0 added `help`, at the end of each list with both `show` and `play`. To leave one out, add for example `timing: false`. The settings of the card do that by themselves. The old names `switches`, `automations` and `daylight` still work, for `entities` and `brightness`.

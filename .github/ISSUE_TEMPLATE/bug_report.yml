@@ -1,0 +1,35 @@
+name: Report a problem
+description: Something does not work the way it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The easiest way starts in Home Assistant: open the **Help** block of the dashboard card and tell what went wrong. It makes the file for this report and fills in the rest.
+
+        [Troubleshooting](https://github.com/pdobrien/FalconPlayer-HA/wiki/Troubleshooting) may already have the answer.
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What did you do, what happened, and when? What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: Of this integration, Home Assistant and FPP, and which controllers you have. The card fills this in.
+      placeholder: |
+        FalconPlayer-HA 0.33.0
+        Home Assistant 2026.12.4
+        Player: FPP 10.5.1 on a Raspberry Pi 4
+    validations:
+      required: true
+  - type: upload
+    id: report
+    attributes:
+      label: Report file
+      description: The file that you downloaded from the card, and screenshots if they help. Without the card, download the diagnostics of your player under Settings > Devices & services > Falcon Player (FPP) Show Control. Everyone can read what you add here.
+    validations:
+      required: false

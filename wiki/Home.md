@@ -8,6 +8,8 @@ FalconPlayer-HA runs your [Falcon Player](https://github.com/FalconChristmas/fpp
 2. [Options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options): every setting, and which ones are worth a look
 3. [Dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card): put the show on your dashboard
 
+New to Home Assistant, or just curious? Start with the [questions and answers](https://github.com/pdobrien/FalconPlayer-HA/wiki/FAQ).
+
 ## During the season
 
 - [Check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show): know that everything is ready while there is still time to fix it

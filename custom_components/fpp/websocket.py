@@ -121,6 +121,7 @@ from .psa import (
     async_save_psas,
 )
 from .relay import DATA_RELAY
+from .report import DATA_REPORTS
 from .setups import DATA_SETUPS
 from .shutdown import DATA_SHUTDOWNS, controllers_on
 from .skip import DATA_SKIPS
@@ -189,6 +190,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_psa_cancel)
     websocket_api.async_register_command(hass, ws_announcement_play)
     websocket_api.async_register_command(hass, ws_announcement_stop)
+    websocket_api.async_register_command(hass, ws_report)
 
 
 @callback
@@ -1766,3 +1768,29 @@ async def ws_announcement_stop(
     if entry := _async_get_entry(hass, connection, msg):
         await hass.data[DATA_VOICES].get(entry).async_stop()
         connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/report",
+        vol.Optional("told", default=""): vol.All(str, vol.Length(max=5000)),
+        # What the card knows: its version, its blocks, and what went wrong in it
+        vol.Optional("card", default={}): vol.Schema(
+            {
+                vol.Optional("version"): str,
+                vol.Optional("browser"): vol.All(str, vol.Length(max=300)),
+                vol.Optional("width"): vol.Coerce(int),
+                vol.Optional("blocks"): vol.All([str], vol.Length(max=50)),
+                vol.Optional("errors"): vol.All([str], vol.Length(max=20)),
+            }
+        ),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_report(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Make a file for a problem report."""
+    made = await hass.data[DATA_REPORTS].async_make(hass, msg["told"], msg["card"])
+    connection.send_result(msg["id"], made)

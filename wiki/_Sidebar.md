@@ -4,6 +4,7 @@
 - [Installation](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation)
 - [Options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options)
 - [Dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card)
+- [Questions and answers](https://github.com/pdobrien/FalconPlayer-HA/wiki/FAQ)
 
 **The show**
 - [Check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show)

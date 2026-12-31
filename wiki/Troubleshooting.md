@@ -67,6 +67,8 @@
 
 ## Report a problem
 
-Download the diagnostics from the device page and attach them to an [issue](https://github.com/pdobrien/FalconPlayer-HA/issues). The controller's address, password and ID are removed, and so are its address and name in Tailscale, and Remote Falcon's token and secret. Playlist names and warnings are not, so look them over first.
+Open the **Help** block of the dashboard card, tell what went wrong, and select **Make the report**. It gives you a file, and opens GitHub with the rest filled in. The [questions and answers](https://github.com/pdobrien/FalconPlayer-HA/wiki/FAQ#help-and-ideas) have all the steps, and what is in the file.
+
+Without the card, download the diagnostics from the device page and attach them to an [issue](https://github.com/pdobrien/FalconPlayer-HA/issues/new?template=bug_report.yml). The controller's address, password and ID are removed, and so are its address and name in Tailscale, and Remote Falcon's token and secret. Playlist names and warnings are not, so look them over first.
 
 For a problem that you can repeat, select **Enable debug logging** on the integration's page first, let it happen, and turn it off again. Home Assistant then gives you a file. It can contain addresses and names, so look it over before you attach it.

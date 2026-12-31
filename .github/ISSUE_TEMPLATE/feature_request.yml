@@ -1,0 +1,24 @@
+name: Suggest a feature
+description: Something that would make your show easier.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do?
+      description: Tell about your show and what is missing, more than how it should be built.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it today?
+    validations:
+      required: false
+  - type: input
+    id: hardware
+    attributes:
+      label: Does it need a certain controller, plugin or device?
+      description: If you have it and would try a first version, please say so. That helps the most.
+    validations:
+      required: false
