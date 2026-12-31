@@ -1,6 +1,6 @@
 These are the versions that the integration was built against. Others may work as well. If something changed in a newer one, please [tell](https://github.com/pdobrien/FalconPlayer-HA/issues).
 
-Last looked at on December 31, 2026, for version 0.31.0.
+Last looked at on December 31, 2026, for version 0.32.0.
 
 ## What the columns mean
 
@@ -17,6 +17,7 @@ Last looked at on December 31, 2026, for version 0.31.0.
 | FPP | 10.5.1, on PocketBeagle 2 and BeagleBone Black | Real |
 | FPP | 9.5.3 (the oldest supported) and 10.5.1 | Real software, in Docker with virtual capes |
 | Remote Falcon plugin | 2026.10.17.01 | Real |
+| Announcement Assistant | 1.1.5, with FPP 9.5.3 and 10.5.1 | Real software, in Docker without a speaker |
 | PulseMesh Connector | 1 and 2 | 2 is real, 1 is simulated |
 
 ## Controllers without FPP

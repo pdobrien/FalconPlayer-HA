@@ -10,6 +10,15 @@ PSAs are short announcements between the songs, such as "Tune to 88.1 FM" or "Pl
 
 Only an administrator can change them. You can play a PSA without that.
 
+### From Remote Falcon
+
+If you added your [Remote Falcon API token](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins), the PSAs that you set up in Remote Falcon appear by themselves:
+
+- Those with the word "PSA" in their name, category or sequence group: right away.
+- All others: as soon as Remote Falcon has lined them up once during a show. Its API has no list of them, so Home Assistant sees them when they come up.
+
+They get the display name from Remote Falcon. Rename or remove them as you like: one that you removed does not come back by itself.
+
 ## Play one
 
 - **After this song** lets the song end first, then plays the PSA, and goes on with the next song. Until shortly before that, another tap takes it back. You can choose several, and they play one after the other.
@@ -20,6 +29,22 @@ While nothing plays, a tap plays the PSA at once.
 An automation can do the same with the action [Play PSA](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events#play-psa), for example ten minutes before the show ends.
 
 PSAs are in the [logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs), but they do not count as songs in the [show history](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history).
+
+## Over the music
+
+The PSAs above play between two songs or pause one. To speak while the music goes on, use the FPP plugin [Announcement Assistant](https://github.com/focusedonsound/fpp-AnnouncementAssistant). It turns the music down, plays a recording, and turns the music up again. The lights go on as usual.
+
+1. Install it on your player, under **Content Setup > Plugin Manager** in FPP. It changes how sound works on the controller, so do that when no show is near, and listen to a song afterwards.
+2. Upload your recordings to FPP, and choose them on the page of the plugin. It has places for six.
+3. Within a minute, they appear in the **PSAs** block, under **Over the music**. After installing the plugin, it can take five minutes.
+
+Tap one to play it, and tap it again to stop it. Only one plays at a time, unless you gave another one priority in the plugin: that one stops the first.
+
+- **With FPP 9**, an announcement cannot be stopped from here, because the music would stay quiet. It just ends. FPP 9 also does not tell whether a recording really plays.
+- **People who listen on their phones with PulseMesh** do not hear these. Their phones play their own copy of the song. Use a PSA between the songs for them.
+- Announcements that something else starts, such as a button on the controller, do not show here.
+
+An automation can do the same with [Play announcement](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events#play-and-stop-announcement).
 
 ## Together with Remote Falcon
 
@@ -40,5 +65,9 @@ For PulseMesh, a PSA is a song like any other. Its Connector follows what FPP pl
 ## How it works
 
 FPP remembers only one thing to play after the current item: `Insert Playlist After Current`. Remote Falcon uses the same, usually three seconds before a song ends, and the last one wins. So Home Assistant keeps the PSA and gives it to FPP ten seconds before the end of the song. When the next item is not the PSA, something else took its place, and Home Assistant sends `Insert Playlist Immediate`. In the last six seconds of a song, it sends nothing if the Remote Falcon plugin is there, because a visitor's song may be waiting in FPP already.
+
+For announcements over the music, Home Assistant reads the settings of the plugin (`announcementassistant.json`) every minute, and sends its command `Announcement Assistant - Play`. That command always says that it worked, so Home Assistant looks at FPP's `Media Slot Status` to see whether the recording really plays, and when it ends. To stop one, it sends FPP's own `Stop Media Slot`.
+
+Remote Falcon gives each PSA that it lines up 2000 votes, so that it wins. That is how Home Assistant recognizes them in the answer of `showDetails`.
 
 A PSA that waits is forgotten when the show ends, and when Home Assistant restarts.

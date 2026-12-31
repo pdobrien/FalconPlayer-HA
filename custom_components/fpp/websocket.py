@@ -57,7 +57,6 @@ from .const import (
     CONF_LINK_VOLUME,
     CONF_NOTIFY,
     CONF_POWER_SWITCH,
-    CONF_PSAS,
     CONF_RECEIVER_POWER,
     CONF_REQUEST_PAUSE,
     CONF_THINGS,
@@ -114,7 +113,13 @@ from .power import (
     async_things,
     outlet_of,
 )
-from .psa import AFTER_SONG, DATA_ANNOUNCERS, NOW
+from .psa import (
+    AFTER_SONG,
+    DATA_ANNOUNCERS,
+    MOST as MOST_PSAS,
+    NOW,
+    async_save_psas,
+)
 from .relay import DATA_RELAY
 from .setups import DATA_SETUPS
 from .shutdown import DATA_SHUTDOWNS, controllers_on
@@ -122,6 +127,7 @@ from .skip import DATA_SKIPS
 from .testing import PATTERNS
 from .times import DATA_TIMES, MAX_MINUTES
 from .usual import DATA_USUAL
+from .voice import DATA_VOICES
 from .wiring import DATA_WIRING
 from .wled import WLED, Board, async_boards, async_enable_signal, is_wled
 
@@ -181,6 +187,8 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_psa_choose)
     websocket_api.async_register_command(hass, ws_psa_play)
     websocket_api.async_register_command(hass, ws_psa_cancel)
+    websocket_api.async_register_command(hass, ws_announcement_play)
+    websocket_api.async_register_command(hass, ws_announcement_stop)
 
 
 @callback
@@ -1605,7 +1613,7 @@ def ws_psa(
     """
     if not (entry := _async_get_entry(hass, connection, msg, loaded=False)):
         return
-    announcers = hass.data[DATA_ANNOUNCERS]
+    announcers, voices = hass.data[DATA_ANNOUNCERS], hass.data[DATA_VOICES]
     sent: dict[str, Any] | None = None
     stop_player: CALLBACK_TYPE | None = None
 
@@ -1613,6 +1621,7 @@ def ws_psa(
     def send() -> None:
         nonlocal sent
         new = announcers.async_describe(entry)
+        new["voice"] = voices.async_describe(entry)
         if new != sent:
             sent = new
             connection.send_event(msg["id"], new)
@@ -1627,13 +1636,15 @@ def ws_psa(
             data = entry.runtime_data
             stop_status = data.status.async_add_listener(send)
             stop_system = data.system.async_add_listener(send)
+            stop_plugins = data.plugins.async_add_listener(send)
 
             @callback
-            def stop_both() -> None:
+            def stop_all() -> None:
                 stop_status()
                 stop_system()
+                stop_plugins()
 
-            stop_player = stop_both
+            stop_player = stop_all
 
     @callback
     def changed(_: ConfigEntryChange, other: ConfigEntry) -> None:
@@ -1644,6 +1655,7 @@ def ws_psa(
     stops = [
         async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, changed),
         announcers.get(entry).async_listen(send),
+        voices.get(entry).async_listen(send),
     ]
 
     @callback
@@ -1671,7 +1683,7 @@ def ws_psa(
                     vol.Required("name"): vol.All(str, vol.Strip, vol.Length(1, 100)),
                 }
             ],
-            vol.Length(max=50),
+            vol.Length(max=MOST_PSAS),
             _no_file_twice,
         ),
     }
@@ -1684,12 +1696,7 @@ def ws_psa_choose(
     """Choose which sequences and playlists are PSAs, and what to call them."""
     if not (entry := _async_get_entry(hass, connection, msg, loaded=False)):
         return
-    options = {key: value for key, value in entry.options.items() if key != CONF_PSAS}
-    if msg["psas"]:
-        options[CONF_PSAS] = msg["psas"]
-    hass.config_entries.async_update_entry(entry, options=options)
-    if entry.state is ConfigEntryState.LOADED:
-        entry.runtime_data.status.async_update_listeners()
+    async_save_psas(hass, entry, msg["psas"])
     connection.send_result(msg["id"])
 
 
@@ -1726,3 +1733,36 @@ def ws_psa_cancel(
     if entry := _async_get_entry(hass, connection, msg, loaded=False):
         done = hass.data[DATA_ANNOUNCERS].get(entry).async_cancel(msg["file"])
         connection.send_result(msg["id"], {"done": done})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/announcement/play",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("slot"): vol.All(int, vol.Range(min=0)),
+    }
+)
+@websocket_api.async_response
+async def ws_announcement_play(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Play an announcement over the music."""
+    if entry := _async_get_entry(hass, connection, msg):
+        await hass.data[DATA_VOICES].get(entry).async_play_slot(msg["slot"])
+        connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/announcement/stop",
+        vol.Required("entity_id"): cv.entity_id,
+    }
+)
+@websocket_api.async_response
+async def ws_announcement_stop(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Stop the announcement that plays over the music."""
+    if entry := _async_get_entry(hass, connection, msg):
+        await hass.data[DATA_VOICES].get(entry).async_stop()
+        connection.send_result(msg["id"])

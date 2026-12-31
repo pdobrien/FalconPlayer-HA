@@ -84,6 +84,18 @@ data:
 
 `name` is the name of a PSA on the card, or of any sequence or playlist in FPP. With `when: now`, it interrupts the song, and FPP goes on with it afterwards. See [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs).
 
+### Play and stop announcement
+
+```yaml
+action: fpp.play_announcement
+target:
+  entity_id: media_player.fpp
+data:
+  name: Please keep the driveway clear
+```
+
+Plays a recording over the music, which gets quieter for that time. This needs the FPP plugin Announcement Assistant. `name` is the label in the plugin, or its number from 1 to 6. The action fails if another one still plays, or if FPP does not play it. `fpp.stop_announcement` stops it, with FPP 10. See [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs#over-the-music).
+
 ### Test lights
 
 ```yaml

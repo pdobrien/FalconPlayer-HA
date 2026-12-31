@@ -195,6 +195,24 @@ play_psa:
             - after_song
             - now
 
+play_announcement:
+  target:
+    entity:
+      integration: fpp
+      domain: media_player
+  fields:
+    name:
+      required: true
+      example: Please keep the driveway clear
+      selector:
+        text:
+
+stop_announcement:
+  target:
+    entity:
+      integration: fpp
+      domain: media_player
+
 extend_show:
   target:
     entity:

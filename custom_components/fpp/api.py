@@ -121,6 +121,11 @@ def _dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def music_file(path: str) -> str:
+    """Return the name of a recording in FPP's folder for music."""
+    return path.rpartition("media/music/")[2].removeprefix("music/")
+
+
 def _names(value: Any) -> list[str]:
     """Return the strings in a JSON list. FPP sends null for an empty one."""
     if not isinstance(value, list):
@@ -1565,6 +1570,38 @@ class FppClient:
         """Describe the arguments of one effect."""
         data = _dict(await self._get(f"overlays/effects/{quote(effect, safe='')}"))
         return [_dict(item) for item in data.get("args") or []]
+
+    async def get_announcement_settings(self) -> dict[str, Any]:
+        """Read the settings of the plugin Announcement Assistant."""
+        return _dict(await self._get("configfile/announcementassistant.json"))
+
+    async def get_media_length(self, name: str) -> float | None:
+        """Read how many seconds a recording takes, or None if it is gone."""
+        path = f"media/{quote(name, safe='')}/duration"
+        try:
+            data = _dict(_dict(await self._get(path)).get(name))
+        except FppResponseError:
+            return None
+        length = data.get("duration")
+        return (
+            float(length) if isinstance(length, (int, float)) and length > 0 else None
+        )
+
+    async def get_overlaid_media(self) -> dict[str, int]:
+        """Return the recordings that play besides the show, with their places.
+
+        FPP 10 can play several at once. The first place is for the show.
+        """
+        slots = await self._get("command/Media%20Slot%20Status")
+        if not isinstance(slots, list):
+            raise FppResponseError("Unexpected answer about what plays")
+        return {
+            music_file(name): number
+            for slot in map(_dict, slots)
+            if (number := _int(slot.get("slot")) or 0) > 1
+            and slot.get("status") == "playing"
+            and (name := _str(slot.get("mediaFilename")))
+        }
 
     async def run_command(self, command: str, *args: Any) -> str:
         """Run an FPP command and return its text result."""

@@ -14,7 +14,7 @@ FalconPlayer-HA runs your [Falcon Player](https://github.com/FalconChristmas/fpp
 - [Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone): what you can hear about, and how to change it
 - [Start and end of a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show): another start or end, for one evening or for good, with everything around the show
 - [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show): only the next one, with everything that belongs to it
-- [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs): short announcements between the songs, with a tap
+- [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs): short announcements between the songs or over the music, with a tap
 - [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness): one slider for all controllers, and lights that dim when it gets dark
 - [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts): hear about rain, snow and wind a day ahead
 - [Other controllers](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers): whether your Falcon, Genius or Baldrick controllers without FPP are there and fine (experimental)

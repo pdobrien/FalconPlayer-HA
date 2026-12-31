@@ -221,6 +221,12 @@
     "play_psa": {
       "service": "mdi:bullhorn"
     },
+    "play_announcement": {
+      "service": "mdi:account-voice"
+    },
+    "stop_announcement": {
+      "service": "mdi:account-voice-off"
+    },
     "run_command": {
       "service": "mdi:console-line"
     },

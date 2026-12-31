@@ -485,6 +485,24 @@
     "nothing_to_play": {
       "message": "Nothing has played yet. Choose a playlist to start"
     },
+    "announcement_busy": {
+      "message": "Another announcement is still playing"
+    },
+    "announcement_missing": {
+      "message": "FPP does not have the recording of {name} any more"
+    },
+    "announcement_no_stop": {
+      "message": "Stopping an announcement needs FPP 10. With older versions, the music would stay quiet"
+    },
+    "announcement_no_plugin": {
+      "message": "This needs the plugin Announcement Assistant in FPP"
+    },
+    "announcement_silent": {
+      "message": "FPP did not play {name}. The log of Announcement Assistant in FPP may tell why"
+    },
+    "announcement_unknown": {
+      "message": "Announcement Assistant has no announcement called {name}"
+    },
     "psa_only_player": {
       "message": "PSAs only work on the player, not on a remote"
     },
@@ -840,6 +858,20 @@
           "description": "After the song that plays now, or right now. FPP goes on with an interrupted song afterwards. If nothing plays, it starts at once."
         }
       }
+    },
+    "play_announcement": {
+      "name": "Play announcement",
+      "description": "Plays an announcement over the music, which gets quieter for that time. This needs the plugin Announcement Assistant in FPP.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "The label of the announcement in Announcement Assistant, or its number."
+        }
+      }
+    },
+    "stop_announcement": {
+      "name": "Stop announcement",
+      "description": "Stops the announcement that plays over the music, and turns the music up again."
     },
     "run_command": {
       "description": "Runs any FPP command, including those added by FPP plugins.",

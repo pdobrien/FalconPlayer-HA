@@ -19,7 +19,7 @@ It has the song, the string of lights that shows how far it is, and everything t
 
 ## PSAs
 
-Short announcements between the songs, such as the radio station to tune to. Play one after the current song or right now, with a tap. See [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs).
+Short announcements between the songs, such as the radio station to tune to. Play one after the current song or right now, with a tap. With the FPP plugin Announcement Assistant, also over the music. See [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs).
 
 ## Show timing
 

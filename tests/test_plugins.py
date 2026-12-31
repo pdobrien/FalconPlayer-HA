@@ -20,7 +20,7 @@ import jwt
 import pytest
 import voluptuous as vol
 
-from custom_components.fpp import api, plugins
+from custom_components.fpp import api, plugins, psa
 from custom_components.fpp.check import service_problems
 from custom_components.fpp.const import EVENT_SHOW_PROBLEM
 from custom_components.fpp.diagnostics import async_get_config_entry_diagnostics
@@ -554,6 +554,7 @@ async def test_songs_on_offer(hass: HomeAssistant, fpp: FakeFpp) -> None:
             offered("Old", active=False),
             offered("Unsynced", index=-1),
         ],
+        "votes": [vote("Hello"), vote("Ad")],
     }
     entry = await set_up_api(hass, fpp)
     waiting = hass.states.get("sensor.fpp_songs_waiting").attributes
@@ -567,8 +568,10 @@ async def test_songs_on_offer(hass: HomeAssistant, fpp: FakeFpp) -> None:
     fpp.show_details["requests"].append(request("Ad", 4, viewerRequested=None))
     await update(hass, entry)
     assert state(hass, REQUEST) == "unknown"
-    fpp.show_details["requests"].append(request("Bells", 5))
+    # A visitor has no address any more as soon as another song plays.
+    fpp.show_details["requests"].append(request("Bells", 5, viewerRequested=None))
     await update(hass, entry)
+    assert state(hass, REQUEST) != "unknown"
     assert hass.states.get("sensor.fpp_songs_waiting").attributes["full"] is True
 
     player = "media_player.fpp"
@@ -581,6 +584,58 @@ async def test_songs_on_offer(hass: HomeAssistant, fpp: FakeFpp) -> None:
     await entry.runtime_data.status.async_refresh()
     await hass.async_block_till_done()
     assert "entity_picture" not in hass.states.get(player).attributes
+
+
+def vote(name: str, votes: int = 2000, **more: Any) -> dict[str, Any]:
+    """Return a PSA that Remote Falcon added, unless the number says otherwise."""
+    return {"sequence": {"name": name}, "votes": votes, "ownerVoted": False, **more}
+
+
+async def test_psas_from_remote_falcon(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    """Those that Remote Falcon plays, and those that someone calls that."""
+    fpp.sequences += ["Tune In", "Kids", "PSA2", "Slow Down", "Snow", "Intro"]
+    fpp.playlists.append("Parking")
+    fpp.show_details = details() | {
+        "sequences": [
+            offered("Tune In", displayName="Tune to 88.1"),
+            offered("Kids", group="PSAs"),
+            offered("PSA2", displayName=None),
+            offered("Slow Down"),
+            offered("Parking"),
+            offered("Snow", displayName="Upsala Snow"),
+            offered("Intro"),
+            offered("Not in FPP", category="PSA"),
+        ],
+        "votes": [vote("tune in"), vote("Snow", 3), vote("Intro", 2100)],
+    }
+    entry = await set_up_api(hass, fpp)
+
+    def names() -> dict[str, str]:
+        return {psa["file"]: psa["name"] for psa in entry.options.get("psas", [])}
+
+    assert names() == {
+        "Tune In.fseq": "Tune to 88.1",
+        "Kids.fseq": "Kids!",
+        "PSA2.fseq": "PSA2",
+    }
+    # The people vote for songs, not for these.
+    assert [one.sequence for one in entry.runtime_data.show.data.votes] == [
+        "Intro",
+        "Snow",
+    ]
+    # Later, it plays another one. What someone took out or renamed stays so.
+    psa.async_save_psas(hass, entry, [{"file": "Tune In.fseq", "name": "Radio"}])
+    fpp.show_details["requests"] = [
+        request("Slow Down", 1, viewerRequested="PSA"),
+        request("Parking", 2, viewerRequested=None),
+    ]
+    fpp.show_details["votes"].append(vote("Parking"))
+    await update(hass, entry)
+    assert names() == {
+        "Tune In.fseq": "Radio",
+        "Parking": "Parking!",
+        "Slow Down.fseq": "Slow Down!",
+    }
 
 
 async def test_song_names(hass: HomeAssistant, fpp: FakeFpp, hass_ws_client) -> None:

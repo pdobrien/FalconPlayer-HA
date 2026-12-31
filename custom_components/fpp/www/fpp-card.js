@@ -741,6 +741,7 @@ const STYLE = `
   .psas small { font-size: 13px; font-weight: 400; opacity: .8; }
   .psas button.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .psas button.on small, .psas button.on:disabled { opacity: 1; }
+  .block-psa .fields p { margin: 0; }
   .psaname { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
   .timing > .choices { display: flex; gap: 8px; flex: 2 1 240px; }
   .timing button { flex: 1 1 116px; white-space: nowrap; }
@@ -2374,6 +2375,16 @@ class FppCard extends HTMLElement {
         el("div", { className: "psatimes", role: "group", "aria-label": "When to play it" }, when("after_song", "After this song"), when("now", "Right now")),
       ),
       ref("psaTiles", el("div", { className: "psas" })),
+      ref(
+        "voice",
+        el(
+          "div",
+          { className: "fields", hidden: true },
+          ref("voiceTitle", el("p", { className: "muted" })),
+          ref("voiceTiles", el("div", { className: "psas" })),
+          ref("voiceNote", el("p", { className: "muted", hidden: true }, "People who listen on their phones with PulseMesh do not hear these.")),
+        ),
+      ),
       ref("psaError", el("p", { className: "failed", role: "alert", hidden: true })),
       ref(
         "psaButton",
@@ -2396,6 +2407,8 @@ class FppCard extends HTMLElement {
             { className: "muted" },
             "Pick short sequences or playlists from FPP, and call them what you like. They do not count as songs in the show history.",
           ),
+          ref("psaFalcon", el("p", { className: "muted", hidden: true })),
+          ref("voiceHelp", el("p", { className: "muted", hidden: true })),
         ),
       ),
     );
@@ -2413,7 +2426,7 @@ class FppCard extends HTMLElement {
     const admin = this._hass.user?.is_admin !== false;
     this._psaPlayer = player && this._config.blocks.includes("psa");
     this._followPsas();
-    if (this._offer("psa", this._psaPlayer && this._psas && (admin || this._psas.psas.length))) this._showPsas();
+    if (this._offer("psa", this._psaPlayer && this._psas && (admin || this._psas.psas.length || this._psas.voice?.announcements.length))) this._showPsas();
   }
 
   /** Get the announcements, and again when something happens with them. */
@@ -2438,15 +2451,20 @@ class FppCard extends HTMLElement {
   }
 
   _showPsas() {
-    const { _refs: refs, _psas: { psas, waiting, sent, playing, online } } = this;
+    const { _refs: refs, _psas: { psas, waiting, sent, playing, online, voice } } = this;
+    const spoken = voice?.announcements ?? [];
     const player = this._hass.states[this._entity];
     const active = online && ["playing", "paused"].includes(player?.state);
     const lengths = new Map((this._library?.sequences ?? []).map(({ name, length }) => [name, length]));
-    setHidden(refs.psaNote, psas.length > 0);
+    setHidden(refs.psaNote, psas.length + spoken.length > 0);
     setHidden(refs.psaTimes, !active || !psas.length);
     const now = psas.find(({ file }) => file === playing);
     const next = psas.filter(({ file }) => waiting.includes(file));
-    setText(this._blocks.psa.summary, now ? `Playing ${now.name}` : next.length ? `${next[0].name} is next` : "");
+    const speaks = spoken.find(({ slot }) => slot === voice.speaking);
+    setText(
+      this._blocks.psa.summary,
+      speaks ? `Playing ${speaks.name}` : now ? `Playing ${now.name}` : next.length ? `${next[0].name} is next` : "",
+    );
 
     const tiles = psas.map(({ file, name, missing: gone }) => {
       const waits = waiting.indexOf(file);
@@ -2459,27 +2477,63 @@ class FppCard extends HTMLElement {
       else if (waits >= 0) state = `${waits ? "Waits for its turn" : "Plays after this song"}. Tap to cancel`;
       return { file, name, state, on: file === playing || waits >= 0, off: !online || gone || held, waits: waits >= 0 };
     });
-    const key = JSON.stringify([tiles, this._psaWhen, active]);
-    if (refs.psaTiles.dataset.key !== key) {
-      const focused = this.shadowRoot.activeElement?.dataset.file;
-      refs.psaTiles.dataset.key = key;
-      refs.psaTiles.replaceChildren(
-        ...tiles.map(({ file, name, state, on, off, waits }) => {
-          const what = waits ? `Do not play ${name}` : `Play ${name}${active ? (this._psaWhen === "now" ? " right now" : " after this song") : ""}`;
-          const tile = el(
-            "button",
-            { type: "button", className: on ? "on" : "", disabled: off, "aria-label": state ? `${what}. ${state}` : what, onclick: () => this._playPsa(file, waits) },
-            el("span", {}, name),
-            state ? el("small", {}, state) : "",
-          );
-          tile.dataset.file = file;
-          return tile;
+    const time = active ? (this._psaWhen === "now" ? " right now" : " after this song") : "";
+    this._showPsaTiles(
+      refs.psaTiles,
+      tiles.map(({ file, waits, name, ...tile }) => ({ id: file, name, what: waits ? `Do not play ${name}` : `Play ${name}${time}`, ...tile, waits })),
+      ({ id, waits }) => this._playPsa(id, waits),
+    );
+
+    setHidden(refs.voice, !spoken.length);
+    if (spoken.length) {
+      setText(refs.voiceTitle, active ? "Over the music, which gets quieter for that time" : "Over the music");
+      this._showPsaTiles(
+        refs.voiceTiles,
+        spoken.map(({ slot, name, length, missing: gone, interrupts }) => {
+          const on = slot === voice.speaking;
+          const state = on ? `Playing now${voice.stops ? ". Tap to stop" : ""}` : gone ? "Not in FPP any more" : length ? clock(length) : "";
+          // Only one at a time, except when it may stop the other one.
+          const off = !online || (on ? !voice.stops : (gone || (speaks !== undefined && !interrupts)));
+          return { id: String(slot), name, state, on, off, what: on && voice.stops ? `Stop ${name}` : `Play ${name} over the music` };
         }),
+        ({ id, on }) => this._speak(Number(id), on),
       );
-      [...refs.psaTiles.children].find((tile) => tile.dataset.file === focused)?.focus();
+      setHidden(refs.voiceNote, !voice.phones);
     }
     setHidden(refs.psaButton, this._hass.user?.is_admin === false);
     if (!refs.psaForm.hidden) this._showPsaForm();
+  }
+
+  /** Tiles to tap, which keep the focus when they change. */
+  _showPsaTiles(node, tiles, act) {
+    const key = JSON.stringify(tiles);
+    if (node.dataset.key === key) return;
+    const focused = this.shadowRoot.activeElement?.dataset.tile;
+    node.dataset.key = key;
+    node.replaceChildren(
+      ...tiles.map((item) => {
+        const { id, name, state, what, on, off } = item;
+        const tile = el(
+          "button",
+          { type: "button", className: on ? "on" : "", disabled: off, "aria-label": state ? `${what}. ${state}` : what, onclick: () => act(item) },
+          el("span", {}, name),
+          state ? el("small", {}, state) : "",
+        );
+        tile.dataset.tile = id;
+        return tile;
+      }),
+    );
+    if (focused !== undefined) [...node.children].find((tile) => tile.dataset.tile === focused)?.focus();
+  }
+
+  /** Play or stop an announcement of the plugin Announcement Assistant. */
+  async _speak(slot, stop) {
+    this._tellPsa();
+    try {
+      await this._hass.callWS({ type: `${PLATFORM}/announcement/${stop ? "stop" : "play"}`, entity_id: this._psasOf, ...(stop ? {} : { slot }) });
+    } catch (error) {
+      this._tellPsa(`This did not work: ${error?.message || "no answer"}`);
+    }
   }
 
   _tellPsa(text = "") {
@@ -2510,7 +2564,21 @@ class FppCard extends HTMLElement {
   }
 
   _showPsaForm() {
-    const { _refs: refs, _psas: { psas, online } } = this;
+    const { _refs: refs, _psas: { psas, online, voice, remote_falcon: falcon } } = this;
+    setText(
+      refs.psaFalcon,
+      falcon === "asked"
+        ? "PSAs from Remote Falcon appear here by themselves, at the latest when Remote Falcon has played them. Those that you remove stay away."
+        : "Do you have PSAs in Remote Falcon? With your Remote Falcon API token, they appear here by themselves.",
+    );
+    setHidden(refs.psaFalcon, !falcon);
+    setText(
+      refs.voiceHelp,
+      voice?.announcements.length
+        ? "What plays over the music comes from the plugin Announcement Assistant. Change it there, in FPP."
+        : "Announcement Assistant has no announcements yet. Choose the recordings on its page in FPP, and they appear here.",
+    );
+    setHidden(refs.voiceHelp, !voice);
     const key = JSON.stringify(psas);
     if (refs.psaFields.dataset.key !== key) {
       refs.psaFields.dataset.key = key;

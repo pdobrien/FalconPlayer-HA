@@ -115,6 +115,22 @@ def async_setup_services(hass: HomeAssistant) -> None:
     service.async_register_platform_entity_service(
         hass,
         DOMAIN,
+        "play_announcement",
+        entity_domain=MEDIA_PLAYER_DOMAIN,
+        schema={vol.Required("name"): cv.string},
+        func="async_play_announcement",
+    )
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        "stop_announcement",
+        entity_domain=MEDIA_PLAYER_DOMAIN,
+        schema=None,
+        func="async_stop_announcement",
+    )
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
         "extend_show",
         entity_domain=MEDIA_PLAYER_DOMAIN,
         schema={

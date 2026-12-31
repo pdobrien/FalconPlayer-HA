@@ -51,7 +51,7 @@ from .outlook import DATA_OUTLOOKS, async_setup_outlooks
 from .pixels import DATA_PIXELS, PixelCounts
 from .plugins import FppPluginCoordinator, RemoteFalconCoordinator, wants_tags
 from .power import DATA_POWER_UPS, PowerUps
-from .psa import DATA_ANNOUNCERS, Announcers
+from .psa import DATA_ANNOUNCERS, Announcers, async_add_from_remote_falcon
 from .push import FppPush
 from .relay import DATA_RELAY, Relay
 from .services import async_setup_services
@@ -62,6 +62,7 @@ from .skip import DATA_SKIPS, async_setup_skips
 from .songs import FppFiles, FppSongs
 from .testing import FppTester
 from .usual import DATA_USUAL, UsualCurrents
+from .voice import DATA_VOICES, Voices
 from .waiting import async_wait_for
 from .watch import async_watch_show
 from .websocket import async_setup_websocket
@@ -89,6 +90,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.data[DATA_CHECKS].notes_about.append(usual.async_notes)
     hass.data[DATA_SHUTDOWNS] = Shutdowns(hass)
     hass.data[DATA_ANNOUNCERS] = Announcers(hass)
+    hass.data[DATA_VOICES] = Voices(hass)
     hass.data[DATA_POWER_UPS] = PowerUps(hass)
     hass.data[DATA_RELAY] = Relay(hass)
     pixels = hass.data[DATA_PIXELS] = PixelCounts(hass)
@@ -237,6 +239,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
         entry.async_on_unload(async_watch_show(hass, entry))
         entry.async_on_unload(hass.data[DATA_JOURNALS].async_follow(entry))
         entry.async_on_unload(hass.data[DATA_ANNOUNCERS].get(entry).async_follow(entry))
+        entry.async_on_unload(hass.data[DATA_VOICES].get(entry).async_follow(entry))
+
+    @callback
+    def look_for_psas() -> None:
+        """Take over what someone set up in Remote Falcon."""
+        if show and show.data and show.last_update_success:
+            async_add_from_remote_falcon(hass, entry, show.data.psas)
+
+    if show and not is_remote(entry):
+        look_for_psas()
+        entry.async_on_unload(show.async_add_listener(look_for_psas))
 
     look_up_songs()
     look_up_lengths()
@@ -282,6 +295,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         usual.async_forget(entry)
     if announcers := hass.data.get(DATA_ANNOUNCERS):
         announcers.async_forget(entry)
+    if voices := hass.data.get(DATA_VOICES):
+        voices.async_forget(entry)
     if pixels := hass.data.get(DATA_PIXELS):
         pixels.async_forget(entry)
     for key in (DATA_LEVELS, DATA_VOLUMES):

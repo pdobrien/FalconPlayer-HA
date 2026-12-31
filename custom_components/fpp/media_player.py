@@ -50,6 +50,7 @@ from .psa import DATA_ANNOUNCERS, async_find_playable, playing_psa, psas_of
 from .skip import DATA_SKIPS
 from .testing import DEFAULT_PATTERN, DEFAULT_SPEED
 from .times import DATA_TIMES
+from .voice import DATA_VOICES
 
 PARALLEL_UPDATES = 0
 
@@ -428,6 +429,16 @@ class FppMediaPlayer(FppEntity[FppStatusCoordinator], MediaPlayerEntity):
         """Play an announcement after the current song, or right now."""
         announcers = self.hass.data[DATA_ANNOUNCERS]
         await announcers.get(self.coordinator.config_entry).async_play(name, when)
+
+    async def async_play_announcement(self, name: str) -> None:
+        """Play an announcement over the music."""
+        voices = self.hass.data[DATA_VOICES]
+        await voices.get(self.coordinator.config_entry).async_play(name)
+
+    async def async_stop_announcement(self) -> None:
+        """Stop the announcement that plays over the music."""
+        voices = self.hass.data[DATA_VOICES]
+        await voices.get(self.coordinator.config_entry).async_stop()
 
     async def async_extend_show(self, minutes: int) -> None:
         """Let the running show go on for longer, tonight only."""

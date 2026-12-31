@@ -9,7 +9,7 @@ interrupts that song in its first second. FPP goes on with the song afterwards.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +25,8 @@ from .const import (
     CMD_INSERT_NEXT,
     CMD_INSERT_NOW,
     CONF_PSAS,
+    CONF_PSAS_LEFT_OUT,
+    CONF_REMOTE_FALCON_TOKEN,
     DOMAIN,
     LOGGER,
     PLUGIN_REMOTE_FALCON,
@@ -34,6 +36,10 @@ from .const import (
 
 if TYPE_CHECKING:
     from .coordinator import FppConfigEntry, FppRuntimeData
+    from .plugins import RemoteFalconSong
+
+# More than anyone needs
+MOST = 50
 
 # So many seconds before the end of a song, FPP gets what comes next. Remote Falcon
 # asks for the next song later than that (3 seconds, if nobody changed it).
@@ -66,6 +72,53 @@ def playing_psa(entry: FppConfigEntry, status: FppStatus) -> str | None:
     return next(
         (name for name in (status.playlist, status.sequence) if name in known), None
     )
+
+
+@callback
+def async_save_psas(
+    hass: HomeAssistant, entry: FppConfigEntry, psas: list[dict[str, str]]
+) -> None:
+    """Remember which ones someone wants, and which ones not."""
+    chosen = {psa["file"] for psa in psas}
+    left_out = [
+        file
+        for file in dict.fromkeys(
+            [*entry.options.get(CONF_PSAS_LEFT_OUT, []), *psas_of(entry)]
+        )
+        if file not in chosen
+    ]
+    options = dict(entry.options) | {CONF_PSAS: psas, CONF_PSAS_LEFT_OUT: left_out}
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            key: value
+            for key, value in options.items()
+            if value or key not in (CONF_PSAS, CONF_PSAS_LEFT_OUT)
+        },
+    )
+    if entry.state is ConfigEntryState.LOADED:
+        entry.runtime_data.status.async_update_listeners()
+
+
+@callback
+def async_add_from_remote_falcon(
+    hass: HomeAssistant, entry: FppConfigEntry, found: Sequence[RemoteFalconSong]
+) -> None:
+    """Add the PSAs that Remote Falcon knows, unless someone took them out."""
+    known = psas_of(entry)
+    left_out = entry.options.get(CONF_PSAS_LEFT_OUT, [])
+    system = entry.runtime_data.system.data
+    files = {name.casefold(): name for name in (*system.playlists, *system.sequences)}
+    new = {}
+    for song in found:
+        name = song.sequence.casefold()
+        file = files.get(f"{name}.fseq") or files.get(name)
+        if file and file not in known and file not in left_out:
+            new[file] = song.title.removesuffix(".fseq")[:100]
+    if new:
+        psas = [*entry.options.get(CONF_PSAS, [])]
+        psas += [{"file": file, "name": name} for file, name in new.items()]
+        async_save_psas(hass, entry, psas[:MOST])
 
 
 async def async_find_playable(data: FppRuntimeData, name: str) -> str:
@@ -377,6 +430,13 @@ class Announcers:
             "sent": announcer.sent,
             "playing": playing_psa(entry, status.data) if there and status else None,
             "online": there,
+            # Whether Remote Falcon adds its own, or could
+            "remote_falcon": "asked"
+            if entry.options.get(CONF_REMOTE_FALCON_TOKEN)
+            else "installed"
+            if loaded
+            and PLUGIN_REMOTE_FALCON in entry.runtime_data.plugins.data.installed
+            else None,
         }
 
 

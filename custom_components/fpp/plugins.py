@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 import json
 from pathlib import PurePosixPath
+import re
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
@@ -19,7 +20,13 @@ from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 import jwt
 
-from .api import FppClient, FppConnectionError, FppItem, FppResponseError
+from .api import (
+    FppClient,
+    FppConnectionError,
+    FppItem,
+    FppResponseError,
+    music_file,
+)
 from .const import (
     ACTIVE_STATES,
     CONF_REMOTE_FALCON_SECRET,
@@ -30,6 +37,7 @@ from .const import (
     NAMES_FILE,
     NAMES_REMOTE_FALCON,
     NAMES_TAGS,
+    PLUGIN_ANNOUNCEMENTS,
     PLUGIN_PULSEMESH,
     PLUGIN_REMOTE_FALCON,
     PLUGIN_TAILSCALE,
@@ -48,6 +56,8 @@ PLUGIN_INTERVALS = (timedelta(seconds=10), timedelta(seconds=30))
 SHOW_INTERVALS = (timedelta(seconds=10), timedelta(seconds=60))
 # Tailscale's status takes a small controller some work, so ask less during a show.
 TAILSCALE_INTERVALS = (timedelta(minutes=5), timedelta(minutes=1))
+# Someone may be choosing their announcements in FPP.
+ANNOUNCEMENTS_INTERVAL = timedelta(minutes=1)
 # Look this often for plugins that were added or removed
 INSTALLED_INTERVAL = timedelta(minutes=5)
 # The listener reports every 10 seconds. Its own page warns after this long.
@@ -58,6 +68,10 @@ CONFIRM_DELAY = 5
 RECENT = 15 * 60
 # After a song change, the plugin can take a while to tell Remote Falcon.
 WRONG_SONG_AFTER = timedelta(minutes=1)
+
+# What Remote Falcon gives a PSA as its votes, so that it comes first
+PSA_VOTES = 2000
+PSA_WORD = re.compile(r"(?<![a-z])psas?(?![a-z])", re.IGNORECASE)
 
 MULTISYNC_PROBLEMS = {
     "off": "MultiSync is off in FPP, so PulseMesh cannot follow the show",
@@ -128,6 +142,29 @@ class Tailscale:
 
 
 @dataclass(frozen=True, slots=True)
+class Announcement:
+    """A recording that can play over the music."""
+
+    slot: int
+    name: str
+    # In FPP's folder for music
+    file: str
+    length: float | None = None
+    missing: bool = False
+    # Whether it may stop another one
+    interrupts: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class AnnouncementAssistant:
+    """What someone set up in the plugin Announcement Assistant."""
+
+    announcements: tuple[Announcement, ...] = ()
+    # Seconds in which the plugin leaves out another one
+    pause: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class FppPluginData:
     """The plugins, as far as they are installed and could be read."""
 
@@ -135,6 +172,7 @@ class FppPluginData:
     remote_falcon: RemoteFalcon | None = None
     pulsemesh: PulseMesh | None = None
     tailscale: Tailscale | None = None
+    announcements: AnnouncementAssistant | None = None
 
 
 def _dict(value: Any) -> dict[str, Any]:
@@ -235,6 +273,32 @@ def parse_pulsemesh(data: dict[str, Any]) -> PulseMesh | None:
     )
 
 
+def parse_announcements(data: dict[str, Any]) -> AnnouncementAssistant:
+    """Return the places of the plugin that have a recording."""
+    behavior = _text(data.get("behavior")) or "ignore"
+    buttons = data.get("buttons")
+    found = []
+    for slot, button in enumerate(buttons if isinstance(buttons, list) else []):
+        button = _dict(button)
+        if file := _text(button.get("file")):
+            found.append(
+                Announcement(
+                    slot,
+                    _text(button.get("label")) or f"Announcement {slot + 1}",
+                    music_file(file),
+                    interrupts=behavior == "interrupt"
+                    or button.get("interrupt") is True,
+                )
+            )
+    pause = data.get("cooldown", 3)
+    return AnnouncementAssistant(
+        tuple(found),
+        int(pause)
+        if behavior == "ignore" and isinstance(pause, (int, float)) and pause > 0
+        else 0,
+    )
+
+
 def parse_tailscale(data: dict[str, Any]) -> Tailscale | None:
     """Judge the plugin's status, like its own page does."""
     if not (state := _text(data.get("state"))):
@@ -280,6 +344,7 @@ class FppPluginCoordinator(FppCoordinator[FppPluginData]):
         self._looked: datetime | None = None
         self._asked_tailscale: datetime | None = None
         self._suspected: set[str] = set()
+        self._lengths: dict[str, float] = {}
 
     async def async_confirm(self) -> None:
         """Refresh, and find out right away whether a new problem lasts."""
@@ -293,6 +358,8 @@ class FppPluginCoordinator(FppCoordinator[FppPluginData]):
         active = self._status.data.state in ACTIVE_STATES
         if data.installed & {PLUGIN_PULSEMESH, PLUGIN_REMOTE_FALCON}:
             self.update_interval = PLUGIN_INTERVALS[0 if active else 1]
+        elif PLUGIN_ANNOUNCEMENTS in data.installed:
+            self.update_interval = ANNOUNCEMENTS_INTERVAL
         elif PLUGIN_TAILSCALE in data.installed:
             self.update_interval = TAILSCALE_INTERVALS[0 if active else 1]
         else:
@@ -347,7 +414,27 @@ class FppPluginCoordinator(FppCoordinator[FppPluginData]):
             self._settle(PLUGIN_REMOTE_FALCON, remote_falcon, self.data.remote_falcon),
             self._settle(PLUGIN_PULSEMESH, pulsemesh, self.data.pulsemesh),
             tailscale,
+            await self._async_ask_announcements()
+            if PLUGIN_ANNOUNCEMENTS in installed
+            else None,
         )
+
+    async def _async_ask_announcements(self) -> AnnouncementAssistant:
+        """Read what can play over the music."""
+        try:
+            plugin = parse_announcements(await self._client.get_announcement_settings())
+        except FppResponseError:
+            return AnnouncementAssistant()  # Nobody has set it up yet.
+        found = []
+        for one in plugin.announcements:
+            if not (length := self._lengths.get(one.file)):
+                length = await self._client.get_media_length(one.file)
+                if length:
+                    self._lengths[one.file] = length
+            # FPP does not tell this about recordings in a folder of their own.
+            missing = length is None and "/" not in one.file
+            found.append(replace(one, length=length, missing=missing))
+        return replace(plugin, announcements=tuple(found))
 
     def _ask_tailscale(self, now: datetime) -> bool:
         """Return whether it is time to ask again."""
@@ -416,6 +503,8 @@ class RemoteFalconShow:
     playing: str | None = None
     # What visitors see that is not right
     problems: tuple[str, ...] = ()
+    # The PSAs that it told about so far
+    psas: tuple[RemoteFalconSong, ...] = ()
     # Every song by the name of its sequence, in lower case
     songs: dict[str, RemoteFalconSong] = field(default_factory=dict)
 
@@ -442,19 +531,50 @@ def _image(value: Any) -> str | None:
     return url if url and url.lower().startswith(("https://", "http://")) else None
 
 
-def _is_automatic(request: dict[str, Any]) -> bool:
+def _is_automatic(request: dict[str, Any], psas: Container[str]) -> bool:
     """Return whether Remote Falcon itself added it, such as an announcement.
 
-    Where a visitor's address would be, those have a word in capitals or nothing.
+    Where a visitor's address would be, some have a word in capitals. A PSA has
+    nothing there, but so do the visitors as soon as another song plays.
     """
-    if request.get("ownerRequested") or "viewerRequested" not in request:
+    if request.get("ownerRequested"):
         return False
-    visitor = request["viewerRequested"]
-    return visitor is None or (
+    visitor = request.get("viewerRequested")
+    return _name(request) in psas or (
         isinstance(visitor, str)
         and visitor.replace("_", "").isalpha()
         and visitor.isupper()
     )
+
+
+def _name(item: dict[str, Any]) -> str:
+    """Return the name of a sequence, to compare it."""
+    name = _text(_dict(item.get("sequence")).get("name")) or ""
+    return name.removesuffix(".fseq").casefold()
+
+
+def _find_psas(data: dict[str, Any]) -> list[str]:
+    """Return the names of the PSAs, as far as the answer has them.
+
+    There is no list of them. But each one that Remote Falcon lets play is also in
+    the votes, with a number that nothing else has. And people call them that.
+    """
+    found = [
+        _name(vote)
+        for vote in map(_dict, data.get("votes") or [])
+        if vote.get("votes") == PSA_VOTES and not vote.get("ownerVoted")
+    ] + [
+        _name(request)
+        for request in map(_dict, data.get("requests") or [])
+        if request.get("viewerRequested") == "PSA"
+    ]
+    for sequence in map(_dict, data.get("sequences") or []):
+        words = (
+            sequence.get(key) for key in ("name", "displayName", "group", "category")
+        )
+        if any(PSA_WORD.search(word) for word in words if isinstance(word, str)):
+            found.append(_name({"sequence": sequence}))
+    return list(dict.fromkeys(filter(None, found)))
 
 
 def _is_offered(sequence: dict[str, Any]) -> bool:
@@ -502,8 +622,9 @@ def parse_show(data: dict[str, Any]) -> RemoteFalconShow:
                 else _time(sequence.get("visibilityCount")) > 0
             ):
                 resting.append(song.title)
+    psas = _find_psas(data)
     limit = _time(preferences.get("jukeboxDepth")) or None
-    waiting = sum(not _is_automatic(item) for item in requests)
+    waiting = sum(not _is_automatic(item, psas) for item in requests)
     return RemoteFalconShow(
         viewer_control=bool(preferences.get("viewerControlEnabled")),
         voting=preferences.get("viewerControlMode") == "VOTING",
@@ -513,14 +634,16 @@ def parse_show(data: dict[str, Any]) -> RemoteFalconShow:
             if (
                 song := _song(
                     item,
-                    by_owner=bool(item.get("ownerRequested")) or _is_automatic(item),
+                    by_owner=bool(item.get("ownerRequested"))
+                    or _is_automatic(item, psas),
                 )
             )
         ),
         votes=tuple(
             song
             for item in votes
-            if (song := _song(item, votes=_time(item.get("votes"))))
+            if item.get("votes") != PSA_VOTES
+            and (song := _song(item, votes=_time(item.get("votes"))))
         ),
         limit=limit,
         full=limit is not None and waiting >= limit,
@@ -528,6 +651,7 @@ def parse_show(data: dict[str, Any]) -> RemoteFalconShow:
         resting=tuple(resting),
         # Old answers do not have it. An empty one means that nothing plays.
         playing=str(data["playingNow"] or "").strip() if "playingNow" in data else None,
+        psas=tuple(songs[name] for name in psas if name in songs),
         songs=songs,
     )
 

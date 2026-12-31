@@ -266,6 +266,11 @@ class FakeFpp:
         self.logs: dict[str, list[str]] = {}
         self.wifi: list[dict[str, Any]] = []
         self.icons: dict[str, bytes] = {}
+        # The settings of Announcement Assistant, recordings with their lengths, and
+        # what plays in the other places of FPP 10. None for an older FPP.
+        self.announcements: dict[str, Any] | None = None
+        self.recordings: dict[str, float] = {}
+        self.overlaid: list[str] | None = []
         self.show_details: dict[str, Any] | None = None
         self.show_status = 200
         self.authorization = ""
@@ -381,6 +386,29 @@ class FakeFpp:
             )
         if path == "sequence" and get:
             return web.json_response(self.sequences)
+        if path == "configfile/announcementassistant.json" and get:
+            if self.announcements is None:
+                return web.Response(status=404, text="unknown filename")
+            return web.json_response(self.announcements)
+        if path.startswith("media/") and path.endswith("/duration") and get:
+            name = path.removeprefix("media/").removesuffix("/duration")
+            if name not in self.recordings:
+                return web.Response(status=404, text=f"Not found: {name}")
+            return web.json_response({name: {"duration": self.recordings[name]}})
+        if path == "command/Media Slot Status" and get:
+            if self.overlaid is None:
+                return web.Response(status=404, text="Not Found")
+            playing = ["Show.mp3", *self.overlaid, *[""] * 4][:5]
+            return web.json_response(
+                [
+                    {
+                        "slot": slot,
+                        "status": "playing" if name else "idle",
+                        "mediaFilename": name,
+                    }
+                    for slot, name in enumerate(playing, 1)
+                ]
+            )
         if path == "commandPresets" and get:
             if self.presets is None:
                 return web.json_response(None)

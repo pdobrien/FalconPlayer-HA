@@ -353,6 +353,8 @@ async def test_card(show: Show, hass: HomeAssistant, hass_ws_client) -> None:
         "sent": False,
         "playing": None,
         "online": True,
+        "remote_falcon": None,
+        "voice": None,
     }
     assert (await ask("psa/play", file=TUNE, when="after_song"))["success"]
     assert (await catch_up())["waiting"] == [TUNE]
@@ -378,3 +380,7 @@ async def test_card(show: Show, hass: HomeAssistant, hass_ws_client) -> None:
     )
     assert (await ask("psa/choose", psas=[]))["success"]
     assert "psas" not in show.entry.options
+    # Remote Falcon does not bring them back.
+    assert show.entry.options["psas_left_out"] == [TUNE, "Gone.fseq", KIDS]
+    assert (await ask("psa/choose", psas=PSAS))["success"]
+    assert show.entry.options["psas_left_out"] == ["Gone.fseq"]

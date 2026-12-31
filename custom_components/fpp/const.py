@@ -52,6 +52,8 @@ CONF_THINGS: Final = "things"
 START_TIME: Final = timedelta(minutes=5)
 STILL_STARTING: Final = " is still starting"
 CONF_PSAS: Final = "psas"
+# Those that someone took out, so that Remote Falcon does not bring them back
+CONF_PSAS_LEFT_OUT: Final = "psas_left_out"
 CONF_REQUEST_PAUSE: Final = "request_pause"
 CONF_WEATHER: Final = "weather"
 CONF_WLED: Final = "wled"
@@ -186,6 +188,10 @@ CMD_START: Final = "Start Playlist"
 CMD_START_AT: Final = "Start Playlist At Item"
 CMD_INSERT_NEXT: Final = "Insert Playlist After Current"
 CMD_INSERT_NOW: Final = "Insert Playlist Immediate"
+# Of the plugin Announcement Assistant
+CMD_ANNOUNCE: Final = "Announcement Assistant - Play"
+# Of FPP 10, for one of the things that make a sound
+CMD_STOP_SLOT: Final = "Stop Media Slot"
 CMD_STOP: Final = "Stop Now"
 CMD_STOP_GRACEFULLY: Final = "Stop Gracefully"
 CMD_PAUSE: Final = "Pause Playlist"
@@ -220,5 +226,6 @@ MODE_COMMANDS: Final = frozenset({"Switch To Player Mode", "Switch To Remote Mod
 PLUGIN_REMOTE_FALCON: Final = "remote-falcon"
 PLUGIN_PULSEMESH: Final = "fpp-PulseMesh"
 PLUGIN_TAILSCALE: Final = "fpp-tailscale"
+PLUGIN_ANNOUNCEMENTS: Final = "fpp-AnnouncementAssistant"
 PULSEMESH_PORT: Final = 8089
 REMOTE_FALCON_URL: Final = "https://remotefalcon.com/remote-falcon-external-api"
