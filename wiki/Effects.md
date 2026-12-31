@@ -137,8 +137,44 @@ actions:
 
 ## How it works
 
-**Off** holds the one channel at 0, with `overlays/range/…`, as with the [props that you turn off](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card). FPP forgets that when it restarts, so Home Assistant tells it again as soon as it notices the restart, usually within seconds. A device that waits for someone is kept off in the same way.
+For those who want to know. The [order in which FPP builds a frame](https://github.com/pdobrien/FalconPlayer-HA/wiki/How-it-works#what-happens-to-a-frame) helps: a sequence comes first, then overlays, and then channels that are held at one value.
 
-**A run** draws the value into the model of the device with FPP's pixel overlays, and leaves its other channels to the show. FPP's own command `Trigger Command Preset In Future` ends it. Each timer has an identifier, and setting it again replaces the one before, so the last choice counts.
+### Off
+
+**Off** holds the one channel that turns the device on at 0, with `overlays/range/…`, as with the [props that you turn off](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card). That goes over the sequence and over a run. The other channels go on with the show, which is why a moving head still moves.
+
+FPP forgets this when it restarts. So Home Assistant tells it again every minute, and right after a restart. A restart can be over within three seconds, so Home Assistant also looks at how long FPP says that it has been running.
+
+### A run
+
+A run draws the value into the model of the device with FPP's pixel overlays, and leaves its other channels to the show. FPP's own command `Trigger Command Preset In Future` ends it. Each timer has an identifier, and setting it again replaces the one before, so the last choice counts.
 
 For that, each device gets two command presets in FPP: *Home Assistant: Snow machine stops* and, a second later, *Home Assistant: Snow machine follows the show*. The first one sends 0. Without it, FPP would go on with the last value when a sequence does not contain the device. Your own presets stay as they are. If you remove the device from the card, its presets go too.
+
+The order of a run:
+
+1. Home Assistant looks whether both presets are there, and saves them if not.
+2. It triggers both once, and looks whether the model goes on and off. If not, there is no run.
+3. It sets both timers.
+4. Only then it turns the device on, and reads back whether FPP took the value. If a device was off, that is taken back now.
+5. FPP ends the run. If the device was off or waits for someone, Home Assistant holds it at 0 again.
+
+### Waiting for someone
+
+While nobody is there, the device is held at 0, in the same way as with **Off**.
+
+| What happens | What the device does |
+| --- | --- |
+| A sensor goes on | It follows the show at once |
+| The last sensor goes off | It goes on for the time that you chose, and then it is held at 0 |
+| Another detection within that time | The time starts again when that one is over |
+| All sensors are unavailable | Nothing changes for five minutes, for example while Home Assistant starts and your cameras are not there yet. After that, it follows the show |
+| Some sensors are unavailable | The others decide |
+| You run it by hand | It runs, whoever is there. Afterwards, the sensors decide again |
+| The connection to FPP is lost at that moment | FPP is told within a minute after it is back |
+
+We measured what leaves FPP, with a wait of one minute: on and off again within 0.2 seconds of a sensor, and off 60 seconds after the last visitor. How fast your camera notices someone comes on top of that.
+
+### What is kept
+
+The devices with their sensors and outlets are in the options of the controller that sends their channels. What you chose last (off, the amount, the end of a run) and when someone was there last is in Home Assistant's storage, in `fpp.effects`. So all of it stays after a restart, and is part of your backup.

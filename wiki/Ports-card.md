@@ -30,7 +30,7 @@ It needs time to learn: each song has to play twice, and then nine more songs, s
 
 ## Turning things off
 
-- Home Assistant remembers it and tells FPP again when a controller restarts. This can take a minute after a controller starts.
+- Home Assistant remembers it and tells FPP again when a controller restarts. That usually takes seconds, and at most a minute after a controller starts.
 - The check before the show mentions what is off.
 - A dark prop still has power. On boards with electronic fuses, turning off a whole port also cuts its power, but FPP turns that on again when the lights start. The port then stays dark. So unplug the power supply before you work on the wiring.
 - While something is off, FPP keeps sending data, also when nothing plays.

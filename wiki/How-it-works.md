@@ -4,7 +4,7 @@ For people who want to know what happens under the hood. You do not need any of 
 
 - **On your controllers:** nothing extra. FPP already has an HTTP API and commands, and the integration uses those, plus the status pages of plugins.
 - **In Home Assistant:** a Python integration that asks each controller for its state, and sends commands. It has no dependencies of its own.
-- **In your browser:** two cards in one plain JavaScript file, which the integration serves itself. They get everything from Home Assistant, over its websocket, and not from your controllers. So the cards also work away from home, wherever Home Assistant does. Only **Open FPP** and **All logs in FPP** lead straight to a controller.
+- **In your browser:** two cards in one plain JavaScript file, which the integration serves itself. They get everything from Home Assistant, over its websocket, and not from your controllers. So the cards also work away from home, wherever Home Assistant does. Only **Open FPP** and **All logs in FPP** lead straight to a controller. The [sensors](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#sensors) that you choose for the card also come straight from Home Assistant, and when they were last on from its history.
 
 Each controller is asked separately. Your lights never wait for Home Assistant: FPP plays the show from its own storage, and MultiSync keeps the remotes in step. When Home Assistant restarts or stops, the show goes on.
 
@@ -49,7 +49,7 @@ It helps to know in which order FPP builds each frame, because it explains what 
 
 1. **The sequence** gives the colors of the frame.
 2. **Effects** that you started are added.
-3. **Pixel overlays** go over that. First the models, such as those you control [as lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Models-as-lights). Then the ranges of channels that are held at one value: that is how props are [turned off](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card#turning-things-off), so they stay dark whatever the models do.
+3. **Pixel overlays** go over that. First the models, such as those you control [as lights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Models-as-lights). Then the ranges of channels that are held at one value: that is how props are [turned off](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card#turning-things-off), so they stay dark whatever the models do. Devices under [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#how-it-works) use both: a model for a run, and a held channel for off.
 4. **A light test** goes over everything before it. That is why a test also lights a prop that you turned off.
 5. **The `fpp-brightness` plugin** multiplies the channels by its [level](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness). That is why the level also changes tests and models.
 6. **The outputs** use the brightness, gamma and color order of each string, and send the data to the pixels.
@@ -68,7 +68,7 @@ Nothing, until you or an automation asks for it. Then it uses these:
 | Brightness | `Brightness`, for each controller by itself |
 | Switch the power of a port, or reset fuses | `Set Port Status` |
 | Turn off a port or prop | `overlays/range/…`, and `Set Port Status` for a whole port with an electronic fuse |
-| Turn off an effect | `overlays/range/…` for one channel |
+| Turn off an effect, or let it wait for someone | `overlays/range/…` for one channel |
 | Run an effect | The model of the device: `overlays/model/…`, `Overlay Model Fill` and `Overlay Model State`, `Trigger Command Preset` and `Trigger Command Preset In Future` |
 | Set up an effect | Two command presets for each device, in `commandPresets.json`. With a newer brightness plugin also `Brightness Exclude Add` and `Brightness Exclude Remove` |
 | Models as lights | `Overlay Model Fill`, `Overlay Model Effect`, `Overlay Model Clear` and `Overlay Model State` |
@@ -78,7 +78,9 @@ Nothing, until you or an automation asks for it. Then it uses these:
 
 It never writes playlists or sequences. The only settings it writes are the command presets of your [effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects), and it leaves yours as they are. In the schedule, it only changes the start date of entries while you [skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show), and puts it back afterwards. The brightness plugin remembers its level, and FPP forgets the rest when it restarts.
 
-A few things happen by themselves, but only after you turned something on: brightness by daylight sends levels during a show, and props that you turned off are held at 0 again every minute, because FPP forgets that when it restarts.
+A few things happen by themselves, but only after you turned something on: brightness by daylight sends levels during a show, and props that you turned off are held at 0 again every minute, because FPP forgets that when it restarts. The same goes for [effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects) that are off. Those that wait for someone are held at 0 and let go when your sensors change.
+
+**When FPP restarts,** it can be back within three seconds, between two questions. So the integration also looks at how long FPP says that it has been running. When that starts anew, FPP is told at once what has to stay off.
 
 ## What Home Assistant remembers
 
@@ -90,6 +92,8 @@ Controllers are often off, so part of what you see comes from Home Assistant's o
 | `fpp.wiring` | Ports and props, and what you turned off |
 | `fpp.pixels` | The last count of pixels, and what you called normal |
 | `fpp.levels`, `fpp.volumes`, `fpp.daylight` | The brightness and volume of each controller, and whether the daylight is followed |
+| `fpp.effects` | What you chose for each effect: off, the amount, the end of a run. Also when someone was there last |
+| `fpp.boards` | What is plugged in on controllers without FPP |
 | `fpp.weather` | Which weather you were told about |
 | `fpp.skips` | Shows at other times, and shows that you skip, so that a restart does not lose them. Also the entries of FPP's schedule as they were |
 | `fpp.logs` | The last three days of the [logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs), at most 1500 lines for each player |
@@ -116,12 +120,15 @@ All of it is in [custom_components/fpp](https://github.com/pdobrien/FalconPlayer
 | `coordinator.py`, `push.py`, `names.py` | Asking regularly, MQTT, and *.local* names |
 | `check.py`, `watch.py`, `power.py`, `shutdown.py`, `waiting.py`, `alerts.py` | The check before a show, problems during it, the outlets of the controllers, and messages |
 | `boards.py` | Controllers without FPP, such as Falcon and Genius |
+| `effects.py` | Snow machines, moving heads and relays, and waiting for someone |
+| `psa.py`, `voice.py` | PSAs, and announcements over the music |
 | `wled.py` | WLED boards in the show, from the entities of Home Assistant's own integration |
 | `times.py`, `skip.py`, `moves.py`, `schedule.py` | Changing the times of a show and skipping one, and what has to change for that |
 | `levels.py`, `daylight.py` | Brightness and volume |
 | `outlook.py` | Weather alerts |
 | `wiring.py`, `pixels.py`, `usual.py`, `testing.py` | Ports and props, counting pixels, ports that draw less than usual, and light tests |
 | `plugins.py`, `journal.py`, `logs.py`, `history.py` | Plugins, the logs, and the history |
+| `settings.py`, `report.py` | Settings on the card, and the file for a problem report |
 | `www/fpp-card.js` | Both cards |
 
 The tests run against a simulated controller, and on the oldest supported version of Home Assistant as well as the newest.

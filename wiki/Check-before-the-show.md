@@ -10,10 +10,11 @@ Before each scheduled show, the integration checks:
 - No fuse has tripped, and no light test is still running.
 - Remote Falcon and PulseMesh work, if you use them.
 - Receivers and [other things](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#other-things-on-an-outlet) that the show needs have power, if you chose their outlets.
+- [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects), such as a snow machine, have power, if you chose their outlets and did not turn them off.
 - [Controllers without FPP](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers) that you added to the show can be reached, are not in their test mode or too hot, and have no blown fuse.
 - [WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED) that you added to the show can be reached and do not ignore it.
 
-FPP's own warnings, weak Wi-Fi, a weak power supply, a needed restart and ports or props that you turned off, and ports that [draw less than usual](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card#a-port-that-draws-less-than-usual) are mentioned, but do not count as a problem. Shows that follow each other count as one.
+FPP's own warnings, weak Wi-Fi, a weak power supply, a needed restart and ports or props that you turned off, and ports that [draw less than usual](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card#a-port-that-draws-less-than-usual) are mentioned, but do not count as a problem. The same goes for effects that you turned off, and for those that wait for someone while none of their sensors is available. Shows that follow each other count as one.
 
 ## When
 

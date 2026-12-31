@@ -132,6 +132,17 @@ What else you like to see next to your show: people and cars that your cameras d
 
 Select one for its graph and history. While the block is closed, its title tells what is active, or else the first two values.
 
+| On the card | What it means |
+| --- | --- |
+| Detected at 5:51 PM | Someone is there since then |
+| Clear, last at 5:51 PM | Nobody is there now, and the last one left then |
+| Clear | Nobody was there in the last 24 hours, or Home Assistant keeps no history of this sensor |
+| Open since 5:51 PM, Closed since 5:51 PM | Doors, windows and other sensors that stay as they are |
+| Not available | Home Assistant gets nothing from it. Look at the camera or its integration |
+| Not found | The entity is gone or has another name. Choose it again in the settings of the card |
+
+**How it knows.** The kind of a sensor (its device class in Home Assistant) decides what it says and whether it is a danger. The person and vehicle sensors of many cameras have no kind, and Home Assistant only calls them *On* and *Off*. The card recognizes those by words in their name, such as *detected*, *person*, *vehicle* or *trespasser*. If yours has none of them, give it such a name, or choose under **Show as** in its settings that it detects motion or occupancy.
+
 The names are those of Home Assistant. If one is too long, change it there. The block only shows: it sends no messages and changes nothing. A snow or fog machine can [wait until someone is there](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#only-while-someone-is-there). For everything else, use an automation.
 
 ## Cameras
@@ -200,7 +211,9 @@ Links to the [questions and answers](https://github.com/pdobrien/FalconPlayer-HA
 
 ## More than one card
 
-You can have as many cards as you like, on the same dashboard or on different ones, each with its own blocks. For example a small one with only the status, and one with everything. They all show the same, and what you do or set on one appears on the others.
+You can have as many cards as you like, on the same dashboard or on different ones, each with its own blocks. For example a small one with only the status, and one with everything. They all show the same, and what you do or set on one appears on the others, also on other devices. If you are changing the settings of the preshow check or of a controller while someone saves them elsewhere, only what you changed yourself stays, and the rest is brought up to date.
+
+Each card remembers in your browser which of its blocks are open. Two cards that are exactly the same on the same page share that.
 
 What you choose in the settings of a card is only for that card: its blocks, outlets and switches, automations, sensors, cameras and weather. When you skip a show, or change its start or end, only the automations of the card that you use move with it. So give those cards the same automations.
 

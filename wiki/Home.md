@@ -17,7 +17,8 @@ New to Home Assistant, or just curious? Start with the [questions and answers](h
 - [Start and end of a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show): another start or end, for one evening or for good, with everything around the show
 - [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show): only the next one, with everything that belongs to it
 - [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs): short announcements between the songs or over the music, with a tap
-- [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects): snow machines, moving heads and relays, off for a while or on for some minutes (experimental)
+- [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects): snow machines, moving heads and relays, off for a while, on for some minutes, or only while someone is there (experimental)
+- [Sensors](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#sensors): people and cars that your cameras detect, and your weather station, next to the show
 - [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness): one slider for all controllers, and lights that dim when it gets dark
 - [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts): hear about rain, snow and wind a day ahead
 - [Other controllers](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers): whether your Falcon, Genius or Baldrick controllers without FPP are there and fine (experimental)

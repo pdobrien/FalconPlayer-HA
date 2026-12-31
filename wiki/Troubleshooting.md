@@ -51,6 +51,12 @@
 
 **A snow machine does not react, or not enough.** Look at [these points](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#it-does-not-react).
 
+**A machine stays off, although my sequence turns it on.** The card says why under its name: it is **Off**, it waits [until someone is there](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#only-while-someone-is-there), or its outlet is off. If it waits although someone is there, look at its sensors in Home Assistant. A camera may only see people in a part of its picture.
+
+**A machine runs although nobody is there.** It goes on for some minutes after the last visitor, 5 at first. A passing car also counts if you chose its sensor. Select the sensor under [Sensors](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#sensors) to see when it was on. And without any available sensor, the machine follows the show.
+
+**A sensor on the card only says *On* and *Off*.** The card does not know what kind it is. See [how it knows](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#sensors).
+
 ## Weather alerts
 
 **I hear about rain that does not come.** A forecast without a chance counts as soon as it expects some rain. Only choose forecasts with a chance, or raise the chance. See [which forecasts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts#which-forecasts).
