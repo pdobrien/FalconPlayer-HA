@@ -45,7 +45,8 @@ from .const import (
 from .coordinator import FppConfigEntry, FppStatusCoordinator
 from .entity import FppEntity, is_remote
 from .levels import DATA_VOLUMES
-from .plugins import name_song
+from .plugins import SongName, name_song
+from .psa import DATA_ANNOUNCERS, async_find_playable, playing_psa, psas_of
 from .skip import DATA_SKIPS
 from .testing import DEFAULT_PATTERN, DEFAULT_SPEED
 from .times import DATA_TIMES
@@ -146,6 +147,8 @@ class FppMediaPlayer(FppEntity[FppStatusCoordinator], MediaPlayerEntity):
             name = name_song(
                 self.coordinator.config_entry, status.sequence, status.song
             )
+            if psa := playing_psa(self.coordinator.config_entry, status):
+                name = SongName(psas_of(self.coordinator.config_entry)[psa])
             self._attr_media_title, self._attr_media_artist = name.title, name.artist
             if status.state in ACTIVE_STATES:
                 self._attr_media_image_url = name.image
@@ -266,23 +269,8 @@ class FppMediaPlayer(FppEntity[FppStatusCoordinator], MediaPlayerEntity):
         else:
             await self.async_start_playlist(media_id)
             return
-        name = await self._async_find_playable(media_id)
+        name = await async_find_playable(self._data, media_id)
         await self.coordinator.async_command(command, name)
-
-    async def _async_find_playable(self, name: str) -> str:
-        """Check a name. FPP itself says OK to starting something unknown."""
-        for attempt in range(2):
-            system = self._data.system.data
-            for candidate in (name, f"{name}.fseq"):
-                if candidate in system.playlists or candidate in system.sequences:
-                    return candidate
-            if attempt == 0:  # It may have been uploaded a moment ago.
-                await self._data.system.async_refresh()
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="unknown_playlist",
-            translation_placeholders={"name": name},
-        )
 
     async def async_browse_media(
         self,
@@ -352,7 +340,7 @@ class FppMediaPlayer(FppEntity[FppStatusCoordinator], MediaPlayerEntity):
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="remote_mode"
             )
-        name = await self._async_find_playable(playlist)
+        name = await async_find_playable(self._data, playlist)
         options = (repeat, if_not_running, schedule_protected)
         if start_item is None:
             await self.coordinator.async_command(CMD_START, name, *options)
@@ -435,6 +423,11 @@ class FppMediaPlayer(FppEntity[FppStatusCoordinator], MediaPlayerEntity):
             speed,
             duration.total_seconds() if duration else None,
         )
+
+    async def async_play_psa(self, name: str, when: str) -> None:
+        """Play an announcement after the current song, or right now."""
+        announcers = self.hass.data[DATA_ANNOUNCERS]
+        await announcers.get(self.coordinator.config_entry).async_play(name, when)
 
     async def async_extend_show(self, minutes: int) -> None:
         """Let the running show go on for longer, tonight only."""

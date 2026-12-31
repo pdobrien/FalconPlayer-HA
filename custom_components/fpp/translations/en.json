@@ -485,6 +485,12 @@
     "nothing_to_play": {
       "message": "Nothing has played yet. Choose a playlist to start"
     },
+    "psa_only_player": {
+      "message": "PSAs only work on the player, not on a remote"
+    },
+    "psa_too_late": {
+      "message": "The show ends before this could play"
+    },
     "remote_falcon_failed": {
       "message": "Could not ask Remote Falcon for the requests: {error}"
     },
@@ -788,6 +794,12 @@
         "rgb_white_cycle": "Red, green, blue, white cycle",
         "white": "White"
       }
+    },
+    "psa_when": {
+      "options": {
+        "after_song": "After this song",
+        "now": "Right now"
+      }
     }
   },
   "services": {
@@ -814,6 +826,20 @@
     "get_commands": {
       "description": "Lists the commands a controller supports, with their arguments.",
       "name": "Get commands"
+    },
+    "play_psa": {
+      "name": "Play PSA",
+      "description": "Plays an announcement between two songs, or right now. It can be one of the PSAs on the card, or any other sequence or playlist.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "The name of the PSA on the card, or of a sequence or playlist in FPP."
+        },
+        "when": {
+          "name": "When",
+          "description": "After the song that plays now, or right now. FPP goes on with an interrupted song afterwards. If nothing plays, it starts at once."
+        }
+      }
     },
     "run_command": {
       "description": "Runs any FPP command, including those added by FPP plugins.",

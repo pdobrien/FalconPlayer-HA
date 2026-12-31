@@ -42,6 +42,7 @@ const PLUGIN_ICONS = { remote_falcon: "mdi:bird", pulsemesh: "mdi:cast-audio", t
 const BLOCKS = {
   show: "Current status",
   play: "Play",
+  psa: "PSAs",
   timing: "Show timing",
   volume: "Volume",
   brightness: "Brightness",
@@ -59,7 +60,7 @@ const BLOCKS = {
 // One tap makes a show so many minutes longer, and one step of a time is so much.
 const EXTEND = [15, 30];
 const STEP = 5;
-const CLOSED = ["volume", "brightness", "check", "alerts", "test", "commands", "history", "logs"]; // until someone opens them
+const CLOSED = ["psa", "volume", "brightness", "check", "alerts", "test", "commands", "history", "logs"]; // until someone opens them
 const OTHER = "other"; // no entity ID
 const NIGHTS = 7; // in the history, before someone asks for more
 const LOG_SOURCES = {
@@ -95,6 +96,7 @@ const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 // Blocks that were a part of others before 0.19.0. They join those in a list that
 // someone made before, unless the setting with their name says that they were taken out.
 const NEWER = [
+  ["psa", ["play"], () => true], // new in 0.30.0
   ["timing", ["play", "show"], () => true],
   ["volume", ["play"], ({ levels }) => levels !== false],
   ["brightness", ["play"], ({ levels }) => levels !== false],
@@ -105,11 +107,11 @@ const NEWER = [
 
 /** The settings, with those of older versions in their new place. */
 function modernize({
-  camera, controllers, services, test, commands, timing, volume, brightness, check, alerts, history, levels,
+  camera, controllers, services, test, commands, psa, timing, volume, brightness, check, alerts, history, levels,
   schedule: _, ...config
 }) {
   const old = {
-    controllers, plugins: services, test, commands, timing, brightness, check, alerts, history,
+    controllers, plugins: services, test, commands, psa, timing, brightness, check, alerts, history,
     volume: levels === false ? false : volume,
   };
   // What these are called since 0.19.0
@@ -728,6 +730,18 @@ const STYLE = `
   button.switch[aria-checked="true"]::before { background: var(--primary-color); }
   button.switch[aria-checked="true"]::after { transform: translateX(18px); }
   .timing { display: flex; flex-wrap: wrap; gap: 8px; }
+  .psatimes { display: flex; padding: 4px; gap: 4px; border-radius: 14px; background: var(--secondary-background-color); }
+  .psatimes button { flex: 1; min-height: 40px; background: none; }
+  .psatimes button[aria-pressed="true"] { background: var(--ha-card-background, var(--card-background-color)); color: var(--primary-text-color);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .25); font-weight: 500; }
+  .psas { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+  .psas:empty { display: none; }
+  .psas button { display: grid; align-content: center; justify-content: start; gap: 2px; min-height: 58px; padding: 8px 12px; text-align: left; line-height: 1.25; }
+  .psas button > span { overflow-wrap: anywhere; }
+  .psas small { font-size: 13px; font-weight: 400; opacity: .8; }
+  .psas button.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .psas button.on small, .psas button.on:disabled { opacity: 1; }
+  .psaname { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
   .timing > .choices { display: flex; gap: 8px; flex: 2 1 240px; }
   .timing button { flex: 1 1 116px; white-space: nowrap; }
   .changed { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px;
@@ -830,7 +844,7 @@ const STYLE = `
   .result { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px;
     overflow-y: auto; color: var(--primary-text-color); }
   .result:empty { display: none; }
-  .result.failed, .longer .failed, .block-timing .failed { color: var(--error-color, #e5383b); }
+  .result.failed, .longer .failed, .block-timing .failed, .block-psa .failed { color: var(--error-color, #e5383b); }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) {
     .head .glow { animation: none; opacity: .8; }
@@ -951,6 +965,7 @@ class FppCard extends HTMLElement {
     this._followForecast(undefined);
     this._followLogs();
     this._followHistory();
+    this._followPsas();
     this._followDaylight();
     this._followAlerts();
     this._followPower();
@@ -1377,6 +1392,7 @@ class FppCard extends HTMLElement {
       ref("errors", el("ul", { className: "errors", "aria-label": "Problems" })),
     );
     block("play", transport, stopChoices, start, presets);
+    this._buildPsas(ref, pick, block);
     block("timing", changed, quick, skipBox, timingText, next, skipped, timesBox);
     this._buildCheck(ref, toggle, block, check);
     // One heading for each kind, with how they are doing next to it
@@ -1670,6 +1686,7 @@ class FppCard extends HTMLElement {
     const heights = {
       show: 160,
       play: 190 + (config.presets && this._main?.presets.length ? 58 : 0),
+      psa: Math.ceil((this._psas?.psas.length ?? 0) / 2) * 66 + 120,
       timing: 150,
       volume: 134,
       brightness: 604,
@@ -1828,7 +1845,8 @@ class FppCard extends HTMLElement {
 
     setText(refs.name, config.name || this._main?.name || "Falcon Player");
     setText(refs.state, this._summary(player, testing));
-    const [title, detail] = this._describe(player, testing);
+    const [title, usual] = this._describe(player, testing);
+    const detail = active && !testing && this._psas?.playing ? "PSA" : usual;
     setText(refs.title, title);
     setText(refs.detail, detail);
     refs.detail.hidden = !detail;
@@ -1883,6 +1901,7 @@ class FppCard extends HTMLElement {
     this._updateCheck();
     this._updateQueue(usable && active && !testing);
     this._updatePresets(usable);
+    this._updatePsas();
     this._updateEntities();
     this._updateCameras();
     this._updateControllers();
@@ -2338,6 +2357,212 @@ class FppCard extends HTMLElement {
         ),
       ),
     );
+  }
+
+  // Announcements between the songs
+
+  _buildPsas(ref, pick, block) {
+    const when = (value, label) =>
+      ref(`psa_${value}`, el("button", { type: "button", "aria-pressed": String(value === "after_song"), onclick: () => this._choosePsaTime(value) }, label));
+    this._psaWhen = "after_song";
+    block(
+      "psa",
+      ref("psaNote", el("p", { className: "muted", hidden: true }, "Short announcements for between the songs, such as the radio station to tune to.")),
+      ref(
+        "psaTimes",
+        el("div", { className: "psatimes", role: "group", "aria-label": "When to play it" }, when("after_song", "After this song"), when("now", "Right now")),
+      ),
+      ref("psaTiles", el("div", { className: "psas" })),
+      ref("psaError", el("p", { className: "failed", role: "alert", hidden: true })),
+      ref(
+        "psaButton",
+        el(
+          "button",
+          { type: "button", className: "expand", "aria-expanded": "false", onclick: () => this._togglePsaForm() },
+          el("span", {}, "Choose PSAs"),
+          el("span"),
+        ),
+      ),
+      ref(
+        "psaForm",
+        el(
+          "div",
+          { className: "fields", hidden: true },
+          ref("psaFields", el("div", { className: "fields" })),
+          pick("psaAdd", "Add a sequence or playlist", () => this._addPsa()),
+          el(
+            "p",
+            { className: "muted" },
+            "Pick short sequences or playlists from FPP, and call them what you like. They do not count as songs in the show history.",
+          ),
+        ),
+      ),
+    );
+  }
+
+  _choosePsaTime(when) {
+    this._psaWhen = when;
+    for (const value of ["after_song", "now"]) this._refs[`psa_${value}`].setAttribute("aria-pressed", String(value === when));
+    if (this._psas) this._showPsas();
+  }
+
+  _updatePsas() {
+    // Only players have announcements, also while they are off.
+    const player = this._main?.ids["sensor.show_check"];
+    const admin = this._hass.user?.is_admin !== false;
+    this._psaPlayer = player && this._config.blocks.includes("psa");
+    this._followPsas();
+    if (this._offer("psa", this._psaPlayer && this._psas && (admin || this._psas.psas.length))) this._showPsas();
+  }
+
+  /** Get the announcements, and again when something happens with them. */
+  _followPsas() {
+    const wanted = this.isConnected && this._psaPlayer ? this._entity : undefined;
+    if (wanted === this._psasOf) return;
+    this._psasOf = wanted;
+    this._stopPsas?.then((stop) => stop()).catch(() => undefined);
+    this._stopPsas = this._psas = undefined;
+    if (!wanted) return;
+    const stop = (this._stopPsas = this._hass.connection.subscribeMessage(
+      (psas) => {
+        if (stop !== this._stopPsas) return;
+        const different = !this._psas || psas.playing !== this._psas.playing;
+        this._psas = psas;
+        if (different) this._update();
+        else this._showPsas();
+      },
+      { type: `${PLATFORM}/psa`, entity_id: wanted },
+    ));
+    stop.catch(() => undefined); // Until Home Assistant restarts, it does not know them.
+  }
+
+  _showPsas() {
+    const { _refs: refs, _psas: { psas, waiting, sent, playing, online } } = this;
+    const player = this._hass.states[this._entity];
+    const active = online && ["playing", "paused"].includes(player?.state);
+    const lengths = new Map((this._library?.sequences ?? []).map(({ name, length }) => [name, length]));
+    setHidden(refs.psaNote, psas.length > 0);
+    setHidden(refs.psaTimes, !active || !psas.length);
+    const now = psas.find(({ file }) => file === playing);
+    const next = psas.filter(({ file }) => waiting.includes(file));
+    setText(this._blocks.psa.summary, now ? `Playing ${now.name}` : next.length ? `${next[0].name} is next` : "");
+
+    const tiles = psas.map(({ file, name, missing: gone }) => {
+      const waits = waiting.indexOf(file);
+      const held = waits === 0 && sent;
+      const length = lengths.get(file);
+      let state = length ? clock(length) : "";
+      if (gone) state = "Not in FPP any more";
+      else if (file === playing) state = "Playing now";
+      else if (held) state = "Plays in a moment";
+      else if (waits >= 0) state = `${waits ? "Waits for its turn" : "Plays after this song"}. Tap to cancel`;
+      return { file, name, state, on: file === playing || waits >= 0, off: !online || gone || held, waits: waits >= 0 };
+    });
+    const key = JSON.stringify([tiles, this._psaWhen, active]);
+    if (refs.psaTiles.dataset.key !== key) {
+      const focused = this.shadowRoot.activeElement?.dataset.file;
+      refs.psaTiles.dataset.key = key;
+      refs.psaTiles.replaceChildren(
+        ...tiles.map(({ file, name, state, on, off, waits }) => {
+          const what = waits ? `Do not play ${name}` : `Play ${name}${active ? (this._psaWhen === "now" ? " right now" : " after this song") : ""}`;
+          const tile = el(
+            "button",
+            { type: "button", className: on ? "on" : "", disabled: off, "aria-label": state ? `${what}. ${state}` : what, onclick: () => this._playPsa(file, waits) },
+            el("span", {}, name),
+            state ? el("small", {}, state) : "",
+          );
+          tile.dataset.file = file;
+          return tile;
+        }),
+      );
+      [...refs.psaTiles.children].find((tile) => tile.dataset.file === focused)?.focus();
+    }
+    setHidden(refs.psaButton, this._hass.user?.is_admin === false);
+    if (!refs.psaForm.hidden) this._showPsaForm();
+  }
+
+  _tellPsa(text = "") {
+    setText(this._refs.psaError, text);
+    setHidden(this._refs.psaError, !text);
+  }
+
+  async _playPsa(file, waits) {
+    this._tellPsa();
+    try {
+      const message = waits ? { type: `${PLATFORM}/psa/cancel` } : { type: `${PLATFORM}/psa/play`, when: this._psaWhen };
+      const { done = true } = (await this._hass.callWS({ ...message, entity_id: this._psasOf, file })) ?? {};
+      if (!done) this._tellPsa("FPP has it already, so it plays in a moment.");
+      // The next tap is a gentle one again.
+      this._choosePsaTime("after_song");
+    } catch (error) {
+      this._tellPsa(`This did not work: ${error?.message || "no answer"}`);
+    }
+  }
+
+  _togglePsaForm() {
+    const { psaForm, psaButton, psaFields } = this._refs;
+    const open = psaForm.hidden;
+    setHidden(psaForm, !open);
+    psaButton.setAttribute("aria-expanded", String(open));
+    delete psaFields.dataset.key;
+    if (open) this._showPsaForm();
+  }
+
+  _showPsaForm() {
+    const { _refs: refs, _psas: { psas, online } } = this;
+    const key = JSON.stringify(psas);
+    if (refs.psaFields.dataset.key !== key) {
+      refs.psaFields.dataset.key = key;
+      refs.psaFields.replaceChildren(
+        ...psas.map(({ file, name }, index) => {
+          const plain = file.replace(/\.fseq$/, "");
+          const input = el("input", { type: "text", maxLength: 100, value: name, "aria-label": `Name of ${plain}` });
+          input.onchange = () => this._savePsas(psas.map((psa, at) => (at === index ? { ...psa, name: input.value.trim() || plain } : psa)));
+          return el(
+            "div",
+            { className: "psaname" },
+            el("label", { className: "field" }, plain, input),
+            el(
+              "button",
+              { type: "button", className: "icon", title: "Remove", "aria-label": `Remove ${name}`, onclick: () => this._savePsas(psas.filter((_, at) => at !== index)) },
+              el("ha-icon", { icon: "mdi:close" }),
+            ),
+          );
+        }),
+      );
+    }
+    const { playlists = [], sequences = [] } = this._library ?? {};
+    const chosen = new Set(psas.map(({ file }) => file));
+    const short = (length) => (length ? ` (${clock(length)})` : "");
+    const options = [
+      // The short ones are what people look for.
+      ...[...sequences]
+        .sort((one, other) => (one.length || 1e6) - (other.length || 1e6))
+        .map(({ name, length }) => [name, `Sequence: ${name.replace(/\.fseq$/, "")}${short(length)}`]),
+      ...playlists.map(({ name }) => [name, `Playlist: ${name}`]),
+    ].filter(([name]) => !chosen.has(name));
+    let title = "Add a sequence or playlist";
+    if (!options.length) title = online ? "Nothing else to add" : "Turn on the player to add more";
+    setOptions(refs.psaAdd, [["", title], ...options], "");
+    refs.psaAdd.disabled = !options.length;
+  }
+
+  _addPsa() {
+    const file = this._refs.psaAdd.value;
+    if (file) this._savePsas([...this._psas.psas, { file, name: file.replace(/\.fseq$/, "") }]);
+  }
+
+  async _savePsas(psas) {
+    this._tellPsa();
+    try {
+      await this._hass.callWS({
+        type: `${PLATFORM}/psa/choose`,
+        entity_id: this._psasOf,
+        psas: psas.map(({ file, name }) => ({ file, name })),
+      });
+    } catch (error) {
+      this._tellPsa(`Could not save this: ${error?.message || "no answer"}`);
+    }
   }
 
   // Things from elsewhere in Home Assistant

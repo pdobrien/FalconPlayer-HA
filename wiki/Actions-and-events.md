@@ -71,6 +71,19 @@ data:
 
 Leave out `time` to end it now. See [Start and end of a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show) for what moves with it, and the limits.
 
+### Play PSA
+
+```yaml
+action: fpp.play_psa
+target:
+  entity_id: media_player.fpp
+data:
+  name: Tune to 88.1 FM
+  when: after_song
+```
+
+`name` is the name of a PSA on the card, or of any sequence or playlist in FPP. With `when: now`, it interrupts the song, and FPP goes on with it afterwards. See [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs).
+
 ### Test lights
 
 ```yaml

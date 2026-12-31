@@ -16,6 +16,7 @@ from .const import DOMAIN
 from .coordinator import FppConfigEntry
 from .history import DATA_HISTORIES
 from .plugins import RemoteFalcon, name_song
+from .psa import psas_of
 
 SAVE_DELAY = 10
 # After this long without requests, the next one starts a new season.
@@ -110,6 +111,10 @@ class FavoritesStore:
             found.last is not None and song.at.timestamp() <= found.last
         ):
             return
+        elif song.sequence in psas_of(entry) or f"{song.sequence}.fseq" in psas_of(
+            entry
+        ):
+            found.last = song.at.timestamp()  # Remote Falcon has its own PSAs, too.
         else:
             found.add(song.sequence, song.at)
             name = name_song(entry, song.sequence)

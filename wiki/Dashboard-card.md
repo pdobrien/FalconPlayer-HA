@@ -17,6 +17,10 @@ It has the song, the string of lights that shows how far it is, and everything t
 - **Stop** asks whether to stop now, after this item, or after this loop.
 - Your command presets, except those that FPP runs by itself, such as *FPPD_STARTED*.
 
+## PSAs
+
+Short announcements between the songs, such as the radio station to tune to. Play one after the current song or right now, with a tap. See [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs).
+
 ## Show timing
 
 - When a show starts or ends at another time than usual, for once, that is at the top.

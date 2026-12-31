@@ -218,6 +218,9 @@
     "get_commands": {
       "service": "mdi:format-list-bulleted"
     },
+    "play_psa": {
+      "service": "mdi:bullhorn"
+    },
     "run_command": {
       "service": "mdi:console-line"
     },

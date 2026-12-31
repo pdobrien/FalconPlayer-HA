@@ -37,6 +37,7 @@ from .const import (
     STATE_PLAYING,
 )
 from .coordinator import FppCoordinator
+from .psa import psas_of
 
 if TYPE_CHECKING:
     from .coordinator import FppConfigEntry, FppStatusCoordinator
@@ -683,6 +684,8 @@ def name_song(
     The sources take turns, beginning with the one that someone chose. Title and
     artist always come from the same one. Artwork is only in Remote Falcon.
     """
+    if sequence and (psa := psas_of(entry).get(sequence)):
+        return SongName(psa)
     file = PurePosixPath(song or sequence or "").stem
     data = entry.runtime_data
     found = _in_remote_falcon(entry, sequence, song) or request

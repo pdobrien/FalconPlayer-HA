@@ -21,6 +21,7 @@ The list of past shows stays, with the songs and problems of each. If a show is 
 
 - **A show** is everything from the first song until the player is idle for a minute. Two playlists that follow each other are one show. Less than two minutes is not a show, but somebody trying something.
 - **A song** counts when it begins, also when someone skips it after a few seconds. Two sequences with the same title and artist count as one song.
+- **[PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs)** do not count, and a song that one interrupts counts once.
 - **A request** counts when Remote Falcon passes it on to FPP. So a song can have more requests than plays, if it was still waiting at the end.
 - **A problem** is what the card shows during the show, for example that a controller cannot be reached, and each error in the [logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs). The same problem is one line that tells how often it was there.
 

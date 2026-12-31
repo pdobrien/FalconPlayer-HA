@@ -57,6 +57,7 @@ from .const import (
     CONF_LINK_VOLUME,
     CONF_NOTIFY,
     CONF_POWER_SWITCH,
+    CONF_PSAS,
     CONF_RECEIVER_POWER,
     CONF_REQUEST_PAUSE,
     CONF_THINGS,
@@ -113,6 +114,7 @@ from .power import (
     async_things,
     outlet_of,
 )
+from .psa import AFTER_SONG, DATA_ANNOUNCERS, NOW
 from .relay import DATA_RELAY
 from .setups import DATA_SETUPS
 from .shutdown import DATA_SHUTDOWNS, controllers_on
@@ -175,6 +177,10 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_count)
     websocket_api.async_register_command(hass, ws_normal)
     websocket_api.async_register_command(hass, ws_usual)
+    websocket_api.async_register_command(hass, ws_psa)
+    websocket_api.async_register_command(hass, ws_psa_choose)
+    websocket_api.async_register_command(hass, ws_psa_play)
+    websocket_api.async_register_command(hass, ws_psa_cancel)
 
 
 @callback
@@ -201,6 +207,12 @@ def _async_get_entry(
         msg["id"], websocket_api.ERR_NOT_FOUND, "This controller is not loaded"
     )
     return None
+
+
+def _no_file_twice(psas: list[dict[str, str]]) -> list[dict[str, str]]:
+    if len({psa["file"] for psa in psas}) != len(psas):
+        raise vol.Invalid("Each one only once")
+    return psas
 
 
 def _arguments(description: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1578,3 +1590,139 @@ def ws_usual(
     if entry := _async_get_controller(hass, connection, msg):
         hass.data[DATA_USUAL].async_reset(entry, msg["port"])
         connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "fpp/psa", vol.Required("entity_id"): cv.entity_id}
+)
+@callback
+def ws_psa(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send the PSAs of a player and what they do, and again when that changes.
+
+    This also works while the controllers are off.
+    """
+    if not (entry := _async_get_entry(hass, connection, msg, loaded=False)):
+        return
+    announcers = hass.data[DATA_ANNOUNCERS]
+    sent: dict[str, Any] | None = None
+    stop_player: CALLBACK_TYPE | None = None
+
+    @callback
+    def send() -> None:
+        nonlocal sent
+        new = announcers.async_describe(entry)
+        if new != sent:
+            sent = new
+            connection.send_event(msg["id"], new)
+
+    @callback
+    def follow() -> None:
+        nonlocal stop_player
+        if stop_player:
+            stop_player()
+        stop_player = None
+        if entry.state is ConfigEntryState.LOADED:
+            data = entry.runtime_data
+            stop_status = data.status.async_add_listener(send)
+            stop_system = data.system.async_add_listener(send)
+
+            @callback
+            def stop_both() -> None:
+                stop_status()
+                stop_system()
+
+            stop_player = stop_both
+
+    @callback
+    def changed(_: ConfigEntryChange, other: ConfigEntry) -> None:
+        if other.entry_id == entry.entry_id:
+            follow()
+            send()
+
+    stops = [
+        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, changed),
+        announcers.get(entry).async_listen(send),
+    ]
+
+    @callback
+    def stop() -> None:
+        for each in stops:
+            each()
+        if stop_player:
+            stop_player()
+
+    connection.subscriptions[msg["id"]] = stop
+    connection.send_result(msg["id"])
+    follow()
+    send()
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/psa/choose",
+        vol.Required("entity_id"): cv.entity_id,
+        # All of them, in the order of the card
+        vol.Required("psas"): vol.All(
+            [
+                {
+                    vol.Required("file"): vol.All(str, vol.Length(1, 255)),
+                    vol.Required("name"): vol.All(str, vol.Strip, vol.Length(1, 100)),
+                }
+            ],
+            vol.Length(max=50),
+            _no_file_twice,
+        ),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_psa_choose(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Choose which sequences and playlists are PSAs, and what to call them."""
+    if not (entry := _async_get_entry(hass, connection, msg, loaded=False)):
+        return
+    options = {key: value for key, value in entry.options.items() if key != CONF_PSAS}
+    if msg["psas"]:
+        options[CONF_PSAS] = msg["psas"]
+    hass.config_entries.async_update_entry(entry, options=options)
+    if entry.state is ConfigEntryState.LOADED:
+        entry.runtime_data.status.async_update_listeners()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/psa/play",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("file"): str,
+        vol.Required("when"): vol.In([AFTER_SONG, NOW]),
+    }
+)
+@websocket_api.async_response
+async def ws_psa_play(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Play a PSA after the current song, or right now."""
+    if entry := _async_get_entry(hass, connection, msg):
+        await hass.data[DATA_ANNOUNCERS].get(entry).async_play(msg["file"], msg["when"])
+        connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/psa/cancel",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("file"): str,
+    }
+)
+@callback
+def ws_psa_cancel(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Take a PSA back that waits."""
+    if entry := _async_get_entry(hass, connection, msg, loaded=False):
+        done = hass.data[DATA_ANNOUNCERS].get(entry).async_cancel(msg["file"])
+        connection.send_result(msg["id"], {"done": done})

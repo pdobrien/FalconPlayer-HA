@@ -10,6 +10,7 @@
 - [Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone)
 - [Start and end of a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show)
 - [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show)
+- [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs)
 - [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness)
 - [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts)
 - [Other controllers](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers)

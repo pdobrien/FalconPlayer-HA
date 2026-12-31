@@ -12,6 +12,7 @@ from homeassistant.helpers import config_validation as cv, service
 import voluptuous as vol
 
 from .const import DOMAIN
+from .psa import AFTER_SONG, NOW
 from .testing import DEFAULT_PATTERN, DEFAULT_SPEED, MAX_SPEED, MIN_SPEED, PATTERNS
 from .times import MAX_MINUTES
 
@@ -99,6 +100,17 @@ def async_setup_services(hass: HomeAssistant) -> None:
             vol.Optional("duration"): cv.positive_time_period,
         },
         func="async_test_lights",
+    )
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        "play_psa",
+        entity_domain=MEDIA_PLAYER_DOMAIN,
+        schema={
+            vol.Required("name"): cv.string,
+            vol.Optional("when", default=AFTER_SONG): vol.In([AFTER_SONG, NOW]),
+        },
+        func="async_play_psa",
     )
     service.async_register_platform_entity_service(
         hass,

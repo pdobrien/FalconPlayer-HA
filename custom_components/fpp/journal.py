@@ -32,7 +32,8 @@ from .coordinator import FppConfigEntry
 from .daylight import STEP
 from .history import DATA_HISTORIES, Histories, History
 from .logs import FILES, FPP, REMOTE_FALCON, parse_log
-from .plugins import name_song
+from .plugins import SongName, name_song
+from .psa import playing_psa, psas_of
 from .relay import is_still_there
 from .watch import out_of_step
 
@@ -368,7 +369,11 @@ class Journals:
         if status.state != STATE_PLAYING or not file or file == "Global Pause":
             return
         song_name = name_song(entry, status.sequence, status.song)
-        if history.play(file, song_name.title, song_name.artist):
+        psa = playing_psa(entry, status)
+        if psa:
+            song_name = SongName(f"{psas_of(entry)[psa]} (PSA)")
+        # PSAs are no songs, and what they interrupt does not play twice.
+        elif history.play(file, song_name.title, song_name.artist):
             self._histories.async_changed(entry)
         text = f"{PLAYING}{song_name.title}"
         if song_name.artist:

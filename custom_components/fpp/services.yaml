@@ -175,6 +175,26 @@ end_show_early:
       selector:
         time:
 
+play_psa:
+  target:
+    entity:
+      integration: fpp
+      domain: media_player
+  fields:
+    name:
+      required: true
+      example: Tune to 88.1 FM
+      selector:
+        text:
+    when:
+      default: after_song
+      selector:
+        select:
+          translation_key: psa_when
+          options:
+            - after_song
+            - now
+
 extend_show:
   target:
     entity:
