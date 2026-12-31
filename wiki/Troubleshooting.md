@@ -45,7 +45,11 @@
 
 **I cannot change the start or the end of a show.** The card tells why. See the [limits](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show#limits).
 
-**A moving head moves when the brightness changes.** The `fpp-brightness` plugin changes every channel. [Exclude its channels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#what-you-need).
+**A moving head moves when the brightness changes.** The `fpp-brightness` plugin changes every channel. [Exclude its channels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#what-you-need), or add it as an [effect](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#dimming), which can do that for you.
+
+**My snow machine or moving head is not in the list of models.** Upload your models from xLights with FPP Connect, and wait a minute. If FPP asks for a restart, it only has the new models after that. See [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#before-you-begin).
+
+**A snow machine does not react, or not enough.** Look at [these points](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#it-does-not-react).
 
 ## Weather alerts
 

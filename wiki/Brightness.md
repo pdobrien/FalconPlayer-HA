@@ -2,7 +2,7 @@
 
 The `fpp-brightness` plugin on each controller that has to join. In FPP, open **Content Setup > Plugin Manager** and install *Brightness Control Plugin for FPP*. Home Assistant finds it within a minute or so, and adds a *Brightness* number from 0 to 200%.
 
-**DMX fixtures: exclude them first.** The plugin changes every output channel, and it does not know which ones are colors. On a moving head, a channel can also be the pan, the tilt or a mode, and those would change with the brightness. Enter such channels under **Exclude Ranges** on the plugin's page in FPP, or choose the models under **Excluded Models**. Do this on every controller with DMX fixtures or servos.
+**DMX fixtures: exclude them first.** The plugin changes every output channel, and it does not know which ones are colors. On a moving head, a channel can also be the pan, the tilt or a mode, and those would change with the brightness. Enter such channels under **Exclude Ranges** on the plugin's page in FPP, or choose the models under **Excluded Models**. Do this on every controller with DMX fixtures or servos. For a device that you add as an [effect](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#dimming), the card can do it for you.
 
 ## All controllers together
 

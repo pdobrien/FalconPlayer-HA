@@ -1,38 +1,86 @@
 Snow machines, fog, bubbles, moving heads and relays: things that your show controls over DMX or with a relay. Here you can keep one off for a while, or run it for some minutes, without changing your sequences.
 
-> **Experimental.** This was tried with real FPP 9.5 and 10.5, by measuring what they send, but not yet with a real snow machine or moving head. [Tell us how it works for you](https://github.com/pdobrien/FalconPlayer-HA/discussions).
+> **Experimental.** This was tried with real FPP 9.5 and 10.5, by measuring what they send. Not tried yet: a real snow machine or moving head, a device on a Falcon or Genius controller, and leaving devices out of the dimming with the real brightness plugin. [Tell us how it works for you](https://github.com/pdobrien/FalconPlayer-HA/discussions).
 
 <img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/effects.png" alt="The block with a snow machine that runs for another five minutes, and moving heads that follow the show" width="374">
 
 ## Set one up
 
-First, the device has to work in your show, as a model in xLights. Upload your models to FPP with **FPP Connect**. Then, on the dashboard card:
+You add each device yourself, once. This takes a minute, and everything happens on the dashboard card.
+
+| By itself | What you tell |
+| --- | --- |
+| The list of your models, read from each FPP in Home Assistant | Which model is the device, and what it is |
+| Where its channels are, and how many it has | Which channel turns it on, if it has several |
+| The way that FPP ends a run | For snow and fog: the values for the least and the most |
+
+FPP does not know which of your models are snow machines or moving heads. It only has their names and channels, so Home Assistant cannot find them by itself.
+
+### Before you begin
+
+- The device works in your show: it is connected, its DMX address is set, and it is a model in xLights, such as **DMX General** or a moving head.
+- Your models are in FPP. In xLights, open **Tools > FPP Connect**, and choose to upload the **Models** too. If FPP asks for a restart afterwards, do that when no show is running.
+- The controller is on, and in Home Assistant.
+- You have the manual of the device at hand, for its channels and values.
+
+### On the card
+
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/effects-setup.png" alt="The form for a new snow machine, with its name, kind, model and values" width="374">
 
 1. Open the **Effects** block, and select **Set up effects**.
 2. Give it a name, and choose what it is.
-3. Under **Model from xLights**, pick its model. DMX devices come first. If the device hangs on a Falcon or Genius controller, pick it at the FPP that sends to that controller.
+3. Under **Model from xLights**, pick its model. DMX devices come first. Spaces in the name are underscores in FPP.
+   - A device on the DMX port or a USB dongle of an FPP: pick it at that FPP.
+   - A device on a Falcon or Genius controller: pick it at the FPP that sends to that controller.
 4. If it has several channels, enter the one that turns it on. For a moving head, that is its dimmer. Count within the device, as its manual does.
-5. For snow and fog, enter the values for the least and the most. They are in the manual too: on many snow machines, everything up to 10 is off, and some only run all the time above 190.
-6. Select **Save**, then **Try it for 3 seconds**.
+5. For snow and fog, enter the values for the least and the most. On many snow machines, everything up to 10 is off, and some only run all the time above 190.
+6. Select **Save**, then **Try it for 3 seconds**. If nothing happens, see [below](#it-does-not-react).
+
+To change or remove one later, open **Set up effects** again and choose it under **Device**.
 
 Only an administrator can set up devices. Everyone who may control the player can use them.
+
+A model that you uploaded a moment ago can take a minute to appear. If you rename a model or change its channels in xLights, upload your models again. When FPP no longer has the model, the card says so, and you pick it again.
+
+### It does not react
+
+- Does it react in your show, or with a [light test](https://github.com/pdobrien/FalconPlayer-HA/wiki/Testing-lights) of that model? If not, look at its cable, its DMX address and the output in FPP first.
+- Is it the right channel? Some machines have one channel for the pump and another one for the fan.
+- Is the value high enough? Enter 255 for the most, and try 100% again.
+- Did you pick it at the right FPP? A remote plays by itself, so a device that hangs on a remote has to be set up there.
+- With FPP 9, the card may say that this version cannot turn on the channel. See [what does not work](#what-does-not-work).
 
 ## Use it
 
 - **With the show** is the usual way: your sequences decide.
-- **Off** keeps it off, also when a sequence turns it on. That stays, also after a restart, until you choose something else. The [check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show) mentions it. A moving head stays dark, but still moves.
-- **Snow for** 30 seconds, 2, 5 or 10 minutes turns it on right away, during a show or without one. The time counts from now, so choosing another one replaces the first: after 2 of 5 minutes, **10 min** means 10 more minutes. **Stop now** ends it. Afterwards, it is off or follows the show, as before.
+- **Off** keeps it off, also when a sequence turns it on. That stays, also after a restart, until you choose something else. The [check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show) mentions it. A moving head stays dark, but still moves. You can also choose this while the controller is off. Then it counts from the moment when the controller is there.
+- **Snow for** 30 seconds, 2, 5 or 10 minutes turns it on right away, during a show or without one. **Stop now** ends it. Afterwards, it is off or follows the show, as before.
 - **Amount** is how much snow or fog a run makes. What the show does stays as it is in your sequences.
 
 The outlet of a machine has to be on for all of this. You can [add it as well](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power), so that the check tells you when it has no power.
+
+### When you change your mind
+
+The last choice always counts, also when it comes from another card, another phone or an automation:
+
+| While it runs | What happens |
+| --- | --- |
+| Another time, longer or shorter | It counts from now, and replaces the end from before. After 2 of 5 minutes, **10 min** means 10 more minutes |
+| Another amount | At once, and the end stays the same |
+| **Stop now** | It stops, and is off or follows the show, as before |
+| **Off** | It is off at once, and does not come back later |
+| **With the show** | The run ends, and your sequences decide again |
+| A run while it is set to **Off** | It runs, and then it is off again |
 
 ## Safe to leave alone
 
 A machine that does not stop is the last thing you want. So a run always has an end before it begins:
 
 - FPP ends it, not Home Assistant. It ends on time even if Home Assistant restarts or stops.
-- Before each run, FPP has to show that it can turn the device off. If that does not work, the device stays off and the card tells you.
+- Before each run, FPP has to show that it can turn the device off. If that does not work, the device stays off and the card tells you. This matters above all with FPP 9, which can miss command presets that are saved shortly after each other.
 - If FPP itself restarts, the run is over.
+
+There is one exception: if you run a device that is set to **Off**, Home Assistant is the one that keeps it off afterwards. If it is gone by then, the device follows the show until Home Assistant is back.
 
 DMX only goes one way. So nobody can tell whether a machine really runs, or whether it is out of fluid. And if the controller loses its power or its network in the middle of a run, it depends on the machine what it does without a signal.
 

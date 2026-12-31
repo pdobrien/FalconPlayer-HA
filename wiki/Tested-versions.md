@@ -18,6 +18,7 @@ Last looked at on December 31, 2026, for version 0.34.0.
 | FPP | 9.5.3 (the oldest supported) and 10.5.1 | Real software, in Docker with virtual capes |
 | Remote Falcon plugin | 2026.10.17.01 | Real |
 | Announcement Assistant | 1.1.5, with FPP 9.5.3 and 10.5.1 | Real software, in Docker without a speaker |
+| [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects) | With FPP 9.5.3 and 10.5.1 | Real software, by measuring what FPP sends over ArtNet. No real device yet |
 | PulseMesh Connector | 1 and 2 | 2 is real, 1 is simulated |
 
 ## Controllers without FPP
