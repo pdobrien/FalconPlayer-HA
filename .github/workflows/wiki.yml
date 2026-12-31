@@ -1,16 +1,20 @@
 name: Wiki
 
-# The pages of the wiki are in the folder wiki. Edits made on the wiki itself are
-# overwritten.
+# The pages of the wiki are in the folder wiki. They can be edited there and on the
+# wiki itself: each side gets the changes of the other.
 on:
   push:
     branches: [main]
     paths:
       - wiki/**
+      - .github/scripts/wiki.sh
       - .github/workflows/wiki.yml
+  # Somebody edited a page on the wiki
+  gollum:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: write
 
 concurrency:
@@ -18,27 +22,35 @@ concurrency:
 
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
         with:
+          # What is there now, also after waiting for another run
+          ref: main
           persist-credentials: false
-      - name: Copy the pages
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Get the wiki
         run: |
           gh auth setup-git
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # Not with actions/checkout, which cannot tell that the wiki uses SHA-256
-          git clone "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.wiki.git" published
-          # Both are new here, so a page of the same size would count as the same
-          rsync --archive --checksum --delete --exclude .git wiki/ published/
-          cd published
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add --all
+          git clone "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.wiki.git" "$RUNNER_TEMP/published"
+      - name: Take over what was edited on the wiki
+        run: |
+          .github/scripts/wiki.sh merge "$RUNNER_TEMP/published"
+          git add --all wiki
           if git diff --cached --quiet; then
-            echo "Nothing changed"
+            echo "Nothing to take over"
             exit
           fi
-          git commit --message "Documentation of ${GITHUB_SHA::7}"
-          git push
+          git commit --message "Take over what was edited on the wiki"
+          git push origin HEAD:main
+          # A push from here does not start them, and a release waits for them
+          gh workflow run tests.yml --ref main
+          gh workflow run validate.yml --ref main
+      - name: Copy the pages
+        run: .github/scripts/wiki.sh publish "$RUNNER_TEMP/published"

@@ -34,6 +34,8 @@ Then [install the integration](https://github.com/pdobrien/FalconPlayer-HA/wiki/
 
 **Does my show depend on Home Assistant now?** No. FPP plays the show from its own storage, independent of Home Assistant. When Home Assistant restarts or stops, the show goes on. What Home Assistant does itself, such as switching your outlets or dimming by daylight, waits until it is back.
 
+**Does it tell me when a controller drops out during the show?** Yes. You get a message on your phone when a controller cannot be reached for more than a minute, and another one when it is back. Short interruptions are ignored, and so is turning everything off after the show. Choose who gets the messages under **Preshow check** on the card. The controller has to be in Home Assistant, and Home Assistant needs the internet to reach your phone. The same goes for tripped fuses and more: see [Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone).
+
 **Does it change my sequences or my setup in FPP?** It never touches your sequences or your string setup. A few things change settings in FPP, but only when you ask for it, such as skipping a show. [What it changes](https://github.com/pdobrien/FalconPlayer-HA/wiki/How-it-works#what-it-changes-on-your-controllers) lists all of them.
 
 **Does it send anything to the internet?** Not by itself. It talks to your controllers on your own network. Only with a Remote Falcon API token, it asks Remote Falcon about your show. A problem report only leaves your network when you put it on GitHub yourself.
