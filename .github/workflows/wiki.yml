@@ -30,7 +30,8 @@ jobs:
           gh auth setup-git
           # Not with actions/checkout, which cannot tell that the wiki uses SHA-256
           git clone "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.wiki.git" published
-          rsync --archive --delete --exclude .git wiki/ published/
+          # Both are new here, so a page of the same size would count as the same
+          rsync --archive --checksum --delete --exclude .git wiki/ published/
           cd published
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
