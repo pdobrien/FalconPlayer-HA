@@ -147,6 +147,7 @@ const LONGEST = 1500; // as much as fits into an address for GitHub, with everyt
 const PULSEMESH_STATS = "https://pulsemesh.io/dashboard";
 const DAY = 864e5;
 const ALWAYS = "always"; // in place of an outlet
+const FIELDS = ["scan_interval", "use_mqtt", "mqtt_topic", "model_lights", "song_names"]; // settings of a controller
 const SETTINGS_ERRORS = {
   unknown_command: "Restart Home Assistant to use this.",
   invalid_format: "Enter 2 to 300 seconds, and a topic without # and +.",
@@ -884,6 +885,37 @@ window.addEventListener("error", ({ message, filename, lineno }) => {
   if (!ERRORS.includes(text)) ERRORS.push(text);
 });
 
+const MEMORIES = 20; // cards that a browser remembers
+
+/** Tells cards of the same player apart: by the page they are on, and by their settings. */
+function markOf(config) {
+  let mark = 5381;
+  for (const letter of `${location.pathname} ${JSON.stringify(config)}`) mark = (mark * 33 + letter.codePointAt(0)) % 4294967296;
+  return mark.toString(36);
+}
+
+/** What this browser remembers of a card. A new or changed one starts like the last one that was used. */
+function recall(key, config) {
+  try {
+    const known = JSON.parse(localStorage.getItem(key)) ?? {};
+    const mark = markOf(config);
+    return known.cards?.find(([one]) => one === mark)?.[1] ?? known;
+  } catch {
+    return {}; // Then everything is as usual.
+  }
+}
+
+function remember(key, config, state) {
+  try {
+    const mark = markOf(config);
+    const others = (JSON.parse(localStorage.getItem(key))?.cards ?? []).filter(([one]) => one !== mark);
+    const cards = [[mark, state], ...others].slice(0, MEMORIES);
+    localStorage.setItem(key, JSON.stringify({ ...state, cards }));
+  } catch {
+    // Private windows can refuse. Then it is only until the page is loaded again.
+  }
+}
+
 /** The browser and the system, without the rest of what browsers say. */
 function browserName() {
   const agent = navigator.userAgent;
@@ -918,11 +950,14 @@ class FppCard extends HTMLElement {
     if (config.entity && !String(config.entity).startsWith("media_player.")) {
       throw new Error("Choose the media player of an FPP controller");
     }
+    const before = this._config && this._memory;
+    this._given = config;
     this._config = modernize(config);
     const { power, automations, cameras, weather } = this._config;
     this._picked = [...power, ...automations, ...cameras, weather].filter(Boolean);
     this._watchExtras();
-    this._opened = this._remembered();
+    // Not while someone changes its settings
+    if (before !== this._memory) this._opened = this._remembered();
     if (!this._refs) this._build();
     this._arrangement = undefined;
     if (this._hass) this._update();
@@ -1645,12 +1680,7 @@ class FppCard extends HTMLElement {
 
   /** Whether each block is open, as this browser remembers it. */
   _remembered() {
-    let saved = {};
-    try {
-      saved = JSON.parse(localStorage.getItem(this._memory)) ?? {};
-    } catch {
-      // Then everything is as usual.
-    }
+    const saved = recall(this._memory, this._given);
     return Object.fromEntries(
       Object.keys(BLOCKS).map((name) => [name, saved[name] ?? !CLOSED.includes(name)]),
     );
@@ -1660,16 +1690,10 @@ class FppCard extends HTMLElement {
     return `fpp-card/${this._config.entity ?? ""}`;
   }
 
-  _open(name, open, remember = true) {
+  _open(name, open, lasting = true) {
     if (this._opened[name] === open) return;
     this._opened[name] = open;
-    if (remember) {
-      try {
-        localStorage.setItem(this._memory, JSON.stringify(this._opened));
-      } catch {
-        // It works, but only until the page is loaded again.
-      }
-    }
+    if (lasting) remember(this._memory, this._given, this._opened);
     this._showOpen(name);
     if (open && name === "commands") this._loadCommands();
     if (open && name === "cameras") this._tick();
@@ -2836,14 +2860,26 @@ class FppCard extends HTMLElement {
     }
     this._stopPower = this._hass.connection.subscribeMessage(
       (power) => {
+        const before = this._power ?? {};
         this._power = power;
         this._watchExtras();
         this._update();
+        // Someone changed settings, maybe on another card.
+        for (const [id, { changed }] of Object.entries(power)) {
+          if (before[id] && before[id].changed !== changed) this._refreshForms(id);
+        }
       },
       { type: `${PLATFORM}/power` },
     );
     // Until Home Assistant restarts after an update, there is no such thing.
     this._stopPower.catch(() => undefined);
+  }
+
+  /** Show the settings of a controller as they are now, where they are open. */
+  _refreshForms(id) {
+    if (id === this._main?.id && this._opened.check && !this._savingCheck) this._askCheckOptions();
+    const row = this._rows.get(id);
+    if (row && !row.set.form.hidden && !row.set.save.disabled) this._refreshSettings(row);
   }
 
   /** Why a controller is expected not to answer: its outlet is off, or just went on. */
@@ -4081,7 +4117,7 @@ class FppCard extends HTMLElement {
   /** Change something in the form. Nothing happens before it is saved. */
   _editCheck(change) {
     this._checkError = "";
-    this._checkDraft = change && { ...(this._checkDraft ?? this._savedCheck()), ...change };
+    this._checkDraft = change && { ...this._checkDraft, ...change };
     this._showCheckForm();
   }
 
@@ -4091,7 +4127,7 @@ class FppCard extends HTMLElement {
     setHidden(refs.checkError, !this._checkError);
     setHidden(refs.checkForm, !this._checkOptions);
     if (!this._checkOptions) return;
-    const form = draft ?? this._savedCheck();
+    const form = { ...this._savedCheck(), ...draft };
     const admin = hass.user?.is_admin !== false;
     refs.checkSwitch.setAttribute("aria-checked", String(form.on));
     refs.checkSwitch.disabled = !admin;
@@ -4137,7 +4173,7 @@ class FppCard extends HTMLElement {
 
   _saveCheck() {
     if (!this._checkDraft || this._refs.checkSave.disabled) return;
-    const { on, minutes, pause, check_notify: notify, check_alerts: alerts } = this._checkDraft;
+    const { on, minutes, pause, check_notify: notify, check_alerts: alerts } = { ...this._savedCheck(), ...this._checkDraft };
     const kinds = Object.keys(this._checkOptions).filter((name) => name.startsWith("alert_"));
     this._askCheckOptions({
       check_minutes: on ? Number(minutes) : 0,
@@ -4380,7 +4416,7 @@ class FppCard extends HTMLElement {
   /** Change something in the form. Nothing happens before it is saved. */
   _editAlerts(change) {
     this._alertsError = "";
-    this._alertsDraft = change && { ...(this._alertsDraft ?? this._savedAlerts()), weather: true, ...change };
+    this._alertsDraft = change && { ...this._alertsDraft, weather: true, ...change };
     this._showAlerts();
   }
 
@@ -4415,7 +4451,7 @@ class FppCard extends HTMLElement {
     const { _refs: refs, _hass: hass, _alerts: now, _alertsDraft: draft } = this;
     setHidden(refs.alertsForm, !now.options.weather && !draft);
     if (refs.alertsForm.hidden) return;
-    const form = draft ?? this._savedAlerts();
+    const form = { ...this._savedAlerts(), ...draft };
     const admin = hass.user?.is_admin !== false;
     for (const name of ["weather_rain", "weather_snow", "weather_wind", "weather_quiet"]) {
       refs[name].setAttribute("aria-checked", String(Boolean(form[name])));
@@ -4495,7 +4531,7 @@ class FppCard extends HTMLElement {
 
   _saveAlerts() {
     if (!this._alertsDraft || this._refs.alertsSave.disabled) return;
-    const form = this._alertsDraft;
+    const form = { ...this._savedAlerts(), ...this._alertsDraft };
     this._chooseAlerts({
       ...form,
       weather_rain_chance: Number(form.weather_rain_chance),
@@ -5368,12 +5404,37 @@ class FppCard extends HTMLElement {
     save.disabled = false;
   }
 
+  /** Take over what was changed elsewhere, and leave what someone is changing here. */
+  async _refreshSettings(row) {
+    const { set } = row;
+    try {
+      const settings = await this._hass.callWS({ type: `${PLATFORM}/settings`, device_id: row.controller.id });
+      if (set.form.hidden || set.save.disabled) return;
+      const edited = FIELDS.filter((name) => this._isEdited(row, name));
+      row.settings = settings;
+      for (const name of FIELDS) if (!edited.includes(name)) this._fillSetting(row, name);
+      this._showSettings(row, edited.some((name) => this._isEdited(row, name)));
+    } catch {
+      // What is there stays.
+    }
+  }
+
+  _isEdited({ set, settings }, name) {
+    const input = set[name];
+    return input.type === "checkbox" ? input.checked !== settings[name] : input.value !== String(settings[name] ?? "");
+  }
+
+  _fillSetting({ set, settings }, name) {
+    const input = set[name];
+    if (input.type === "checkbox") input.checked = settings[name];
+    else input.value = settings[name] ?? "";
+  }
+
   /** Show what is saved, or only what follows from what someone changed. */
   _showSettings(row, changed) {
     const { set, settings } = row;
     if (!changed) {
-      for (const name of ["use_mqtt", "model_lights"]) set[name].checked = settings[name];
-      for (const name of ["scan_interval", "mqtt_topic", "song_names"]) set[name].value = settings[name] ?? "";
+      for (const name of FIELDS) this._fillSetting(row, name);
       setHidden(set.error, true);
     }
     setHidden(set.names, !("song_names" in settings));
@@ -7602,10 +7663,14 @@ class FppPortsCard extends HTMLElement {
 
   setConfig(config) {
     this._config = config;
-    this._memory = `fpp-ports-card/${list(config.controllers).join(",")}`;
-    const { closed, look } = this._recall();
-    this._closed = new Set(closed);
-    this._look = { pattern: "rgb_chase", brightness: 50, ...look };
+    const memory = `fpp-ports-card/${list(config.controllers).join(",")}`;
+    // Not while someone changes its settings
+    if (memory !== this._memory) {
+      this._memory = memory;
+      const { closed, look } = this._recall();
+      this._closed = new Set(closed);
+      this._look = { pattern: "rgb_chase", brightness: 50, ...look };
+    }
     if (!this._tree) this._build();
     this._show();
   }
@@ -8457,20 +8522,12 @@ class FppPortsCard extends HTMLElement {
   }
 
   _recall() {
-    try {
-      const known = JSON.parse(localStorage.getItem(this._memory));
-      return Array.isArray(known) ? { closed: known } : (known ?? {});
-    } catch {
-      return {};
-    }
+    const known = recall(this._memory, this._config);
+    return Array.isArray(known) ? { closed: known } : known;
   }
 
   _remember() {
-    try {
-      localStorage.setItem(this._memory, JSON.stringify({ closed: [...this._closed], look: this._look }));
-    } catch {
-      // Private windows can refuse. Then it is only for now.
-    }
+    remember(this._memory, this._config, { closed: [...this._closed], look: this._look });
   }
 }
 

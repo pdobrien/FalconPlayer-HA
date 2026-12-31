@@ -3,6 +3,7 @@
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 import pytest
 
@@ -126,3 +127,26 @@ async def test_only_administrators(
         ("remote_falcon", {"token": "", "secret": ""}),
     ):
         assert (await ask(kind, entry, **data))["error"]["code"] == "unauthorized"
+
+
+async def test_every_card_hears_about_new_settings(
+    hass: HomeAssistant,
+    fpp: FakeFpp,
+    second: FakeFpp,
+    hass_ws_client,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Two cards can be open at once, on two devices for example."""
+    entry = await add(hass, fpp)
+    remote = await add(hass, second)
+    device, other = device_id(hass, entry), device_id(hass, remote)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "fpp/power"})
+    assert (await client.receive_json())["success"]
+    before = (await client.receive_json())["event"]
+
+    freezer.tick(1)
+    hass.config_entries.async_update_entry(entry, options={"check_minutes": 20})
+    after = (await client.receive_json(timeout=5))["event"]
+    assert after[device]["changed"] != before[device]["changed"]
+    assert after[other]["changed"] == before[other]["changed"]

@@ -2,7 +2,7 @@ Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is no
 
 ![The dashboard card during a show, on a computer and on a phone](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/card.png)
 
-The card is made of blocks. Each has a title that opens and closes it, with a short summary next to it, and your browser remembers which ones you closed.
+The card is made of blocks. Each has a title that opens and closes it, with a short summary next to it, and your browser remembers for each card which ones you closed.
 
 ## Current status
 
@@ -176,6 +176,12 @@ What happened during the show, the newest first: the songs, what visitors asked 
 ## Help
 
 Links to the [questions and answers](https://github.com/pdobrien/FalconPlayer-HA/wiki/FAQ), to suggest a feature and to ask a question. Administrators can also report a problem here: tell what went wrong, and the card makes a file with your versions, the state of your controllers and the logs, and opens GitHub with the rest filled in. Nothing is sent by itself. See [what is in the file](https://github.com/pdobrien/FalconPlayer-HA/wiki/FAQ#help-and-ideas).
+
+## More than one card
+
+You can have as many cards as you like, on the same dashboard or on different ones, each with its own blocks. For example a small one with only the status, and one with everything. They all show the same, and what you do or set on one appears on the others.
+
+What you choose in the settings of a card is only for that card: its blocks, outlets and switches, automations, cameras and weather. When you skip a show, or change its start or end, only the automations of the card that you use move with it. So give those cards the same automations.
 
 ## Width
 

@@ -901,6 +901,8 @@ def ws_power(
                 ],
                 "others": _describe_others(hass, entry, power_ups),
                 "heard": (heard := relay.get(entry)) and heard.as_dict(),
+                # So that every card shows new settings
+                "changed": entry.modified_at.isoformat(),
             }
             for device, entry in _controllers(hass).items()
         }
