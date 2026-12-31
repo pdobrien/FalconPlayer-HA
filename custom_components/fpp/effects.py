@@ -17,6 +17,9 @@ FPP 9 has two habits that would leave a device on (both seen with 9.5.3): it mis
 command presets that are saved twice within a second, and it ignores most channels of
 a model when only one of them is set. So before each run, FPP has to prove that it
 can end it, and that the channel is really set.
+
+A device can also wait for sensors, such as those of a camera that sees people. While
+nobody is there, it is kept off in the same way as by a person.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ import asyncio
 from collections import defaultdict
 from collections.abc import Callable, Iterator
 from contextlib import suppress
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 import uuid
@@ -39,16 +42,26 @@ from homeassistant.config_entries import (
     ConfigEntryChange,
     ConfigEntryState,
 )
-from homeassistant.const import STATE_OFF, Platform
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.const import (
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    Platform,
+)
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import (
     HomeAssistantError,
     ServiceValidationError,
     Unauthorized,
 )
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_time_interval,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
@@ -82,6 +95,11 @@ MACHINES = (SNOW, FOG, BUBBLES, OTHER)
 AMOUNTS = (SNOW, FOG)
 MOST = 30
 LONGEST = 3600
+# What tells that someone is there
+PRESENCE_DOMAINS = ("binary_sensor", "input_boolean")
+# How long it stays as it was without any of its sensors, for example while Home
+# Assistant starts. After that, a broken camera must not spoil the show.
+WITHOUT_SENSORS = 300
 
 SAVE_DELAY = 5
 REMIND_INTERVAL = timedelta(seconds=60)
@@ -114,6 +132,9 @@ class Effect:
     undimmed: str | None = None
     # The entity that powers it, or "always"
     outlet: str | None = None
+    # Only while one of these is on, and for so many minutes after that
+    presence: list[str] = field(default_factory=list)
+    linger: int = 5
 
     @property
     def runs(self) -> bool:
@@ -224,6 +245,12 @@ class Wish:
     amount: int = 100
     # When FPP ends a run
     until: float | None = None
+    # Whether someone is there, or was a moment ago. Only for those with sensors.
+    there: bool = True
+    # When someone was there for the last time
+    seen: float | None = None
+    # Whether FPP was told to keep it off
+    held: bool = False
 
 
 class Effects:
@@ -239,6 +266,9 @@ class Effects:
         self._timers: dict[str, CALLBACK_TYPE] = {}
         # When the presets of each controller were saved
         self._saved: dict[str, float] = {}
+        # Which devices see someone right now, and since when others have no sensors
+        self._sees: set[str] = set()
+        self._blind: dict[str, float] = {}
         self._listeners: list[Callable[[], None]] = []
 
     async def async_load(self) -> None:
@@ -258,14 +288,36 @@ class Effects:
         until = self.wish(entry, key).until
         return until is not None and until > dt_util.utcnow().timestamp()
 
+    def waiting(self, entry: ConfigEntry, effect: Effect) -> bool:
+        """Return whether a device waits until someone is there."""
+        return bool(effect.presence) and not self.wish(entry, effect.key).there
+
+    def _held(self, entry: ConfigEntry, effect: Effect) -> bool:
+        """Return whether a device has to be off, apart from a run."""
+        return self.wish(entry, effect.key).off or self.waiting(entry, effect)
+
+    def _states(self, effect: Effect) -> list[str]:
+        """Return what the sensors tell that are available."""
+        states = [self._hass.states.get(entity) for entity in effect.presence]
+        return [
+            state.state
+            for state in states
+            if state and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+        ]
+
     @callback
     def async_notes(self, entry: FppConfigEntry) -> list[str]:
-        """Tell the check before the show what stays off."""
-        return [
-            f"{effect.name} is off, also during the show"
-            for effect in effects_of(entry)
-            if self.wish(entry, effect.key).off
-        ]
+        """Tell the check before the show what stays off, and what cannot see."""
+        notes = []
+        for effect in effects_of(entry):
+            if self.wish(entry, effect.key).off:
+                notes.append(f"{effect.name} is off, also during the show")
+            elif effect.presence and not self._states(effect):
+                notes.append(
+                    f"{effect.name} follows the show without waiting for anyone, "
+                    "because none of its sensors is available"
+                )
+        return notes
 
     @callback
     def async_problems(self, entry: FppConfigEntry) -> list[str]:
@@ -299,17 +351,18 @@ class Effects:
         """Keep a device off, or let it follow the show. This also ends a run."""
         async with self._locks[entry.entry_id]:
             effect, wish = _find(entry, key), self.wish(entry, key)
-            changed, found = wish.off is not off, _channels(entry, effect)
+            changed = wish.off is not off
+            after = off or self.waiting(entry, effect)
             # Without the controller, it gets this as soon as it is there.
-            if off and found and _ready(entry):
+            if after and _ready(entry):
                 # First of all, because this goes over everything else
-                await self._async_hold(entry, found[2], True)
-            before, wish.off = wish.off, off
+                await self._async_hold(entry, effect, True)
+            wish.off = off
             if _ready(entry):
                 if self.running(entry, key):
                     await self._async_end(entry, effect)
-                if before and not off and found:
-                    await self._async_hold(entry, found[2], False)
+                if wish.held and not after:
+                    await self._async_hold(entry, effect, False)
             wish.until = None
             self._changed(entry, key)
             if changed:
@@ -362,8 +415,8 @@ class Effects:
                 await self._async_set_timers(entry, effect, seconds, later)
                 try:
                     await self._async_turn_on(entry, effect, amount, not running, model)
-                    if wish.off and (found := _channels(entry, effect)):
-                        await self._async_hold(entry, found[2], False)
+                    if wish.held:
+                        await self._async_hold(entry, effect, False)
                 except (HomeAssistantError, FppError):
                     with suppress(HomeAssistantError, FppError):
                         await self._async_end(entry, effect)
@@ -382,8 +435,8 @@ class Effects:
             if not self.running(entry, key):
                 return
             _need(entry)
-            if wish.off and (found := _channels(entry, effect)):
-                await self._async_hold(entry, found[2], True)
+            if self._held(entry, effect):
+                await self._async_hold(entry, effect, True)
             await self._async_end(entry, effect)
             wish.until = None
             self._changed(entry, key)
@@ -415,12 +468,19 @@ class Effects:
                     translation_key="effect_no_channel",
                     translation_placeholders={"name": new.name},
                 )
+            wish = self.wish(entry, new.key)
             if old:
-                before = _channels(entry, old)
                 await self._async_finish(entry, old)
-                if before and before != found and self.wish(entry, old.key).off:
-                    await self._async_hold(entry, before[2], False)
-                    await self._async_hold(entry, found[2], True)
+            if old and old.presence != new.presence:
+                # Who the other sensors saw does not count.
+                self._sees.discard(f"{entry.entry_id} {new.key}")
+                wish.seen = None
+            self._sense(entry, new)
+            holds = self._held(entry, new)
+            if old and wish.held and (not holds or _channels(entry, old) != found):
+                await self._async_hold(entry, old, False)
+            if holds:
+                await self._async_hold(entry, new, True)
             wanted = old.undimmed if old else None
             if self._leaves_out(entry) and undimmed is not None:
                 wanted = _undimmed(entry, new) if undimmed else None
@@ -441,13 +501,14 @@ class Effects:
             _need(entry)
             effect = _find(entry, key)
             await self._async_finish(entry, effect)
-            if self.wish(entry, key).off and (found := _channels(entry, effect)):
-                await self._async_hold(entry, found[2], False)
+            if self.wish(entry, key).held:
+                await self._async_hold(entry, effect, False)
             if effect.undimmed and self._leaves_out(entry):
                 await self._async_command(entry, CMD_DIM, effect.undimmed)
             self._keep(entry, [one for one in effects_of(entry) if one.key != key])
             self._wishes[entry.entry_id].pop(key, None)
             self._forget_timer(entry, key)
+            self._forget_timer(entry, f"{key} there")
             await self._async_tidy_presets(entry)
             async_remove_entities(self._hass, entry, Platform.SELECT, [f"effect_{key}"])
             async_remove_entities(
@@ -478,8 +539,14 @@ class Effects:
         with tell_errors(name):
             await entry.runtime_data.client.run_command(name, *args)
 
-    async def _async_hold(self, entry: FppConfigEntry, channel: int, off: bool) -> None:
-        await entry.runtime_data.status.async_set_dark([(channel, channel)], off)
+    async def _async_hold(
+        self, entry: FppConfigEntry, effect: Effect, off: bool
+    ) -> None:
+        """Keep the channel that turns it on at 0, or let it go again."""
+        if found := _channels(entry, effect):
+            channels = [(found[2], found[2])]
+            await entry.runtime_data.status.async_set_dark(channels, off)
+        self.wish(entry, effect.key).held = off and found is not None
 
     async def _async_model(self, entry: FppConfigEntry, effect: Effect) -> FppModel:
         assert effect.model is not None
@@ -624,6 +691,73 @@ class Effects:
             await client.save_preset_file(file | {"commands": [*others, *ours]})
             self._saved[entry.entry_id] = dt_util.utcnow().timestamp()
 
+    # Whether someone is there
+
+    @callback
+    def _sense(self, entry: FppConfigEntry, effect: Effect) -> bool:
+        """Look at the sensors of a device, and return whether that changes it."""
+        name = f"{entry.entry_id} {effect.key}"
+        self._forget_timer(entry, f"{effect.key} there")
+        wish, now = self.wish(entry, effect.key), dt_util.utcnow().timestamp()
+        before = wish.there
+        if not effect.presence:
+            self._sees.discard(name)
+            self._blind.pop(name, None)
+            wish.there = True
+            return before is not True
+        states = self._states(effect)
+        sees = STATE_ON in states
+        # It counts from the moment when nobody is there any more.
+        if sees or name in self._sees:
+            wish.seen = now
+        (self._sees.add if sees else self._sees.discard)(name)
+        if states:
+            self._blind.pop(name, None)
+            again = (wish.seen or 0) + effect.linger * 60
+            wish.there = sees or now < again
+        else:
+            again = self._blind.setdefault(name, now) + WITHOUT_SENSORS
+            wish.there = wish.there or now >= again
+        if not sees and now < again:
+            self._timers[f"{name} there"] = async_call_later(
+                self._hass,
+                again - now + 0.1,
+                callback(lambda _: self._async_sense(entry)),
+            )
+        return wish.there is not before
+
+    @callback
+    def _async_sense(self, entry: FppConfigEntry) -> None:
+        """Look at the sensors of all devices, and tell FPP what that changes."""
+        changed = [self._sense(entry, effect) for effect in effects_of(entry)]
+        self._save()
+        self.async_tell()
+        if any(changed) and _ready(entry):
+            entry.async_create_background_task(
+                self._hass, self._async_adjust(entry), f"fpp effects {entry.title}"
+            )
+
+    async def _async_adjust(self, entry: FppConfigEntry) -> None:
+        """Hold or let go of the devices that wait for someone."""
+        async with self._locks[entry.entry_id]:
+            for effect in effects_of(entry):
+                # After a run, it is looked at again.
+                if effect.presence and not self.running(entry, effect.key):
+                    await self._async_put_right(entry, effect, always=False)
+            self._save()
+
+    async def _async_put_right(
+        self, entry: FppConfigEntry, effect: Effect, always: bool
+    ) -> None:
+        """Hold a device or let it go. The next reminder tries again."""
+        held, holds = self.wish(entry, effect.key).held, self._held(entry, effect)
+        if held is holds and not (always and holds):
+            return
+        try:
+            await self._async_hold(entry, effect, holds)
+        except HomeAssistantError as err:
+            LOGGER.debug("Could not change %s on %s: %s", effect.name, entry.title, err)
+
     # Keeping up with a controller
 
     @callback
@@ -631,6 +765,27 @@ class Effects:
         """Tell a controller again what stays off, for as long as it is loaded."""
         status = entry.runtime_data.status
         ready = False
+        watched: set[str] = set()
+        stop_watching: CALLBACK_TYPE | None = None
+
+        @callback
+        def sensed(_: Event[Any]) -> None:
+            self._async_sense(entry)
+
+        @callback
+        def watch() -> None:
+            nonlocal watched, stop_watching
+            wanted = {one for effect in effects_of(entry) for one in effect.presence}
+            if wanted == watched:
+                return
+            watched = wanted
+            if stop_watching:
+                stop_watching()
+            stop_watching = (
+                async_track_state_change_event(self._hass, wanted, sensed)
+                if wanted
+                else None
+            )
 
         @callback
         def remind(_: datetime | None = None) -> None:
@@ -642,6 +797,7 @@ class Effects:
         @callback
         def look() -> None:
             nonlocal ready
+            watch()
             was_ready, ready = ready, _ready(entry)
             if ready is not was_ready:
                 remind()
@@ -653,6 +809,10 @@ class Effects:
             async_track_time_interval(self._hass, remind, REMIND_INTERVAL),
         ]
         ready = status.answers and status.data.running
+        watch()
+        # Before the first reminder, so that this is right from the beginning
+        for effect in effects_of(entry):
+            self._sense(entry, effect)
         entry.async_create_background_task(
             self._hass, self._async_remind(entry), f"fpp effects {entry.title}"
         )
@@ -661,8 +821,11 @@ class Effects:
         def stop() -> None:
             for remove in removers:
                 remove()
+            if stop_watching:
+                stop_watching()
             for effect in effects_of(entry):
                 self._forget_timer(entry, effect.key)
+                self._forget_timer(entry, f"{effect.key} there")
             self.async_tell()
 
         return stop
@@ -683,10 +846,8 @@ class Effects:
                     if wish.until is not None:
                         wish.until = None
                         self._changed(entry, effect.key)
-                    if wish.off and (found := _channels(entry, effect)):
-                        await entry.runtime_data.client.set_dark(
-                            [(found[2], found[2])], True
-                        )
+                    # FPP also forgets this when it restarts.
+                    await self._async_put_right(entry, effect, always=True)
                 except FppError as err:
                     LOGGER.debug(
                         "Could not look after %s on %s: %s",
@@ -786,6 +947,7 @@ class Effects:
             for effect in effects_of(entry):
                 wish = self.wish(entry, effect.key)
                 running = self.running(entry, effect.key)
+                states = self._states(effect)
                 effects.append(
                     asdict(effect)
                     | {
@@ -794,6 +956,10 @@ class Effects:
                         "off": wish.off,
                         "amount": wish.amount,
                         "until": wish.until if running else None,
+                        "waiting": self.waiting(entry, effect),
+                        "seen": wish.seen if effect.presence else None,
+                        "sees": STATE_ON in states,
+                        "blind": bool(effect.presence) and not states,
                         "missing": loaded and _channels(entry, effect) is None,
                     }
                 )
@@ -918,6 +1084,12 @@ def _in_order(effect: dict[str, Any]) -> dict[str, Any]:
                 vol.Required("channel"): vol.All(int, vol.Range(min=1, max=8388608)),
                 vol.Optional("low", default=1): _LEVEL,
                 vol.Optional("high", default=255): _LEVEL,
+                vol.Optional("presence", default=list): vol.All(
+                    [cv.entity_domain(PRESENCE_DOMAINS)], vol.Length(max=20)
+                ),
+                vol.Optional("linger", default=5): vol.All(
+                    int, vol.Range(min=1, max=60)
+                ),
             },
             _in_order,
         ),

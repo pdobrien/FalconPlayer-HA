@@ -75,6 +75,7 @@ const EFFECTS = {
 };
 const RUNS = [[30, "30 sec"], [120, "2 min"], [300, "5 min"], [600, "10 min"]];
 const TRY = 3; // seconds
+const LINGER = [1, 2, 5, 10, 15, 30, 60]; // minutes
 const NIGHTS = 7; // in the history, before someone asks for more
 const LOG_SOURCES = {
   fpp: "FPP",
@@ -2601,6 +2602,21 @@ class FppCard extends HTMLElement {
               el("span", {}, "Leave it alone when the lights are dimmed", ref("effectDimHint", el("small"))),
             ),
           ),
+          el(
+            "label",
+            { className: "lasting" },
+            ref("effect_waits", el("input", { type: "checkbox", onchange: edit("waits", ({ checked }) => checked) })),
+            el("span", {}, "Only while someone is there", el("small", {}, "It follows the show while a sensor sees a person or a car, and is off without anyone")),
+          ),
+          ref(
+            "effectWaitsBox",
+            el(
+              "div",
+              { className: "fields", hidden: true },
+              ref("effectPicker", el("div", {})),
+              text("How long after the last one?", choose("effect_linger", edit("linger", ({ value }) => Number(value)))),
+            ),
+          ),
           ref("effectPresets", el("p", { className: "muted" }, "FPP gets two command presets for this device, so that it ends each run by itself, even if Home Assistant is gone by then. Their names begin with \u201cHome Assistant\u201d.")),
           el(
             "div",
@@ -2671,9 +2687,11 @@ class FppCard extends HTMLElement {
     if (!refs.effectForm.hidden) this._showEffectForm();
     const runs = effects.filter((effect) => this._leftOf(effect));
     const off = effects.filter((effect) => effect.off);
+    const waits = effects.filter((effect) => effect.waiting && !effect.off);
     setText(
       this._blocks.effects.summary,
-      runs.length ? `${runs[0].name}, ${clock(this._leftOf(runs[0]))}` : off.length > 1 ? `${off.length} are off` : off.length ? `${off[0].name}: off` : "",
+      runs.length ? `${runs[0].name}, ${clock(this._leftOf(runs[0]))}` : off.length > 1 ? `${off.length} are off` : off.length ? `${off[0].name}: off`
+        : waits.length ? `${waits.length > 1 ? `${waits.length} wait` : `${waits[0].name} waits`} for someone` : "",
     );
   }
 
@@ -2719,7 +2737,7 @@ class FppCard extends HTMLElement {
   }
 
   _showEffect(node, effect) {
-    const { name, kind, off, online, controller, missing: gone, runs, amount } = effect;
+    const { name, kind, off, online, controller, missing: gone, runs, amount, presence = [], waiting, blind, seen, sees } = effect;
     const { icon, verb, amount: hasAmount } = EFFECTS[kind];
     const left = this._leftOf(effect);
     const dark = this._isOff(effect.outlet) ? this._hass.states[effect.outlet].attributes.friendly_name ?? effect.outlet : "";
@@ -2727,7 +2745,10 @@ class FppCard extends HTMLElement {
     if (node.icon.getAttribute("icon") !== icon) node.icon.setAttribute("icon", icon);
     setText(node.name, name);
     let status = off ? "Off, also during the show" : "Follows the show";
-    if (left) status = `On for another ${clock(left)}${off ? ", then off again" : ", then with the show"}`;
+    if (!off && waiting) status = `Off until someone is there${seen ? `, last ${this._lastSeen(new Date(seen * 1000))}` : ""}`;
+    else if (!off && blind) status = "Follows the show, because none of its sensors is available";
+    else if (!off && presence.length) status = `Follows the show, someone ${sees || !seen ? "is there" : `was there ${this._lastSeen(new Date(seen * 1000))}`}`;
+    if (left) status = `On for another ${clock(left)}${off || waiting ? ", then off again" : ", then with the show"}`;
     else if (gone) status = "FPP does not have its channel any more. Upload the models from xLights, or set it up again";
     else if (!online) status = off ? `Off, as soon as ${controller} is on` : `${controller} is not on`;
     else if (dark && !off) status = `No power: ${dark} is off`;
@@ -2807,10 +2828,10 @@ class FppCard extends HTMLElement {
   /** The form as it is now: what is saved, with what someone changed */
   _effectAsForm() {
     const saved = this._listEffects().find(({ id }) => id === this._effectId);
-    const usual = { name: "", kind: "snow", channel: 1, low: 1, high: 255, undimmed: true, place: "" };
+    const usual = { name: "", kind: "snow", channel: 1, low: 1, high: 255, undimmed: true, place: "", waits: false, presence: [], linger: 5 };
     if (!saved) return { form: { ...usual, ...this._effectDraft } };
-    const { name, kind, channel, low, high, undimmed, model, device } = saved;
-    return { saved, form: { name, kind, channel, low, high, undimmed, place: JSON.stringify([device, model]), ...this._effectDraft } };
+    const { name, kind, channel, low, high, undimmed, model, device, presence = [], linger = 5 } = saved;
+    return { saved, form: { name, kind, channel, low, high, undimmed, presence, linger, waits: presence.length > 0, place: JSON.stringify([device, model]), ...this._effectDraft } };
   }
 
   _showEffectForm() {
@@ -2877,10 +2898,15 @@ class FppCard extends HTMLElement {
           : "Dimming would make it weaker, or stop it.",
     );
     setHidden(refs.effectPresets, direct || !form.place);
+    refs.effect_waits.checked = form.waits;
+    setHidden(refs.effectWaitsBox, !form.waits);
+    if (form.waits) this._showEffectPicker(form.presence);
+    const minutes = [...new Set([...LINGER, form.linger])].sort((one, other) => one - other);
+    setOptions(refs.effect_linger, minutes.map((count) => [String(count), `${count} minute${count > 1 ? "s" : ""}`]), String(form.linger));
 
     const valid = (value, most) => Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= most;
     const ready =
-      form.name.trim() && form.place && valid(form.channel, channels ?? 8388608) && valid(form.high, 255) && (!amount || (valid(form.low, 255) && Number(form.low) <= Number(form.high)));
+      form.name.trim() && form.place && (!form.waits || form.presence.length) && valid(form.channel, channels ?? 8388608) && valid(form.high, 255) && (!amount || (valid(form.low, 255) && Number(form.low) <= Number(form.high)));
     const changed = !saved || Object.keys(this._effectDraft).length > 0;
     refs.effectSave.disabled = Boolean(this._savingEffect) || !ready || !changed || !known?.online;
     if (form.place && !known?.online) this._sayEffect(`Turn on ${known?.name ?? "the controller"} to change this.`);
@@ -2888,6 +2914,28 @@ class FppCard extends HTMLElement {
     refs.effectTry.disabled = changed || !saved?.online || this._isOff(saved?.outlet) || this._leftOf(saved ?? {}) > 0;
     setHidden(refs.effectRemove, !saved);
     refs.effectRemove.disabled = Boolean(this._savingEffect) || !saved?.online;
+  }
+
+  /** Home Assistant's own choice of entities, because there can be hundreds */
+  async _showEffectPicker(chosen) {
+    if (!this._effectPicker) {
+      this._effectPicker = el("ha-form");
+      Object.assign(this._effectPicker, {
+        schema: [{ name: "presence", selector: { entity: { multiple: true, filter: { domain: ["binary_sensor", "input_boolean"] } } } }],
+        computeLabel: () => "Sensors",
+        computeHelper: () => "Such as the person and vehicle detections of your cameras. One of them is enough",
+      });
+      this._effectPicker.addEventListener("value-changed", (event) => {
+        event.stopPropagation();
+        this._editEffect({ presence: event.detail.value.presence ?? [] });
+      });
+      await loadForm();
+      this._refs.effectPicker.append(this._effectPicker);
+      chosen = this._effectAsForm().form.presence;
+    }
+    const picker = this._effectPicker;
+    picker.hass = this._hass;
+    if (JSON.stringify(picker.data?.presence) !== JSON.stringify(chosen)) picker.data = { presence: chosen };
   }
 
   async _saveEffect() {
@@ -2906,6 +2954,8 @@ class FppCard extends HTMLElement {
         channel: Number(form.channel),
         low: amount ? Number(form.low) : 1,
         high: Number(form.high),
+        presence: form.waits ? form.presence : [],
+        linger: form.linger,
       },
       ...(this._effects?.[device]?.leaves_out ? { undimmed: Boolean(form.undimmed) } : {}),
     });
@@ -3820,10 +3870,9 @@ class FppCard extends HTMLElement {
     let text = detects ? (on ? "Detected" : "Clear") : hass.formatEntityState(state);
     const seen = on ? new Date(state.last_changed) : this._seen.get(id);
     if (seen) {
-      const today = this._day(seen) === "today" ? "at " : "";
       // A door is closed since then, but a person was there until then.
       const brief = detects || BRIEF.includes(device);
-      text += brief ? `${on ? "" : ", last"} ${today}${this._moment(seen)}` : ` since ${this._moment(seen)}`;
+      text += brief ? `${on ? "" : ", last"} ${this._lastSeen(seen)}` : ` since ${this._moment(seen)}`;
     }
     const danger = DANGERS.includes(device) || (detects && /smoke|\bco\b|glass|trespass|intru/i.test(full));
     const kind = !on || USUAL_ON.includes(device) ? "" : danger ? "alarm" : "on";
@@ -3837,6 +3886,11 @@ class FppCard extends HTMLElement {
     const time = this._time(date).replace(/\s/g, "\u00a0");
     const day = this._day(date);
     return day === "today" ? time : `${day} at ${time}`;
+  }
+
+  /** "at 5:51 PM" or "yesterday at 5:51 PM" */
+  _lastSeen(date) {
+    return `${this._day(date) === "today" ? "at " : ""}${this._moment(date)}`;
   }
 
   /** When each binary sensor was last on. Its own time is that of the last restart of Home Assistant. */

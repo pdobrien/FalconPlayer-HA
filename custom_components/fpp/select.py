@@ -142,6 +142,8 @@ class FppEffectMode(FppEntity[FppStatusCoordinator], SelectEntity):
             "runs_until": dt_util.utc_from_timestamp(until)
             if running and until
             else None,
+            "waiting": bool(self._effect)
+            and effects.waiting(self._entry, self._effect),
         }
 
     async def async_select_option(self, option: str) -> None:

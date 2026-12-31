@@ -56,6 +56,7 @@ TO_REDACT = {
     "host_name",
     "ip",
     "outlet",
+    "presence",
     "uuid",
 }
 

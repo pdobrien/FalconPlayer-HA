@@ -57,6 +57,22 @@ A model that you uploaded a moment ago can take a minute to appear. If you renam
 - **Snow for** 30 seconds, 2, 5 or 10 minutes turns it on right away, during a show or without one. **Stop now** ends it. Afterwards, it is off or follows the show, as before.
 - **Amount** is how much snow or fog a run makes. What the show does stays as it is in your sequences.
 
+### Only while someone is there
+
+Fog for nobody is a waste of fluid. If your cameras detect people or cars, a device can wait for them. Open **Set up effects**, choose the device, and turn on **Only while someone is there**:
+
+- **Sensors:** the detections that count, for example those of Frigate, UniFi Protect or Reolink. One of them is enough. Any binary sensor or toggle helper works, also one for a gate or a button.
+- **How long after the last one?** Detections are often short, and people stand still. So the device goes on for some minutes after the last one, 5 at first. A new detection starts that time again.
+
+Your sequences still decide when there is snow or fog. While nobody is there, the device is kept off, and the card says *Off until someone is there*, with the time of the last visitor.
+
+- **Off** goes over this: then it stays off, whoever comes.
+- You can still run it by hand while nobody is there. Afterwards, it waits again.
+- When none of its sensors has been available for five minutes, the device follows the show as if it had none, because a broken camera must not spoil your show. The card says so, and so does the preshow check.
+- Home Assistant does the waiting. If it is gone while nobody is there, the device stays off until Home Assistant is back, or FPP restarts.
+
+To also see the detections themselves, choose them under [Sensors](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#sensors) on the card.
+
 ### Its outlet
 
 If a smart plug powers the device, tell which one. As soon as you save a device, it is listed under **Outlet assignments** in **Home Assistant entities**, together with your [controllers and receivers](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power). Choose its outlet, or **Permanently powered**. Without a smart plug, you can leave it at *Not known*. While its outlet is off:
@@ -77,7 +93,7 @@ The last choice always counts, also when it comes from another card, another pho
 | **Stop now** | It stops, and is off or follows the show, as before |
 | **Off** | It is off at once, and does not come back later |
 | **With the show** | The run ends, and your sequences decide again |
-| A run while it is set to **Off** | It runs, and then it is off again |
+| A run while it is set to **Off**, or waits for someone | It runs, and then it is off or waits again |
 
 ## Safe to leave alone
 
@@ -87,7 +103,7 @@ A machine that does not stop is the last thing you want. So a run always has an 
 - Before each run, FPP has to show that it can turn the device off. If that does not work, the device stays off and the card tells you. This matters above all with FPP 9, which can miss command presets that are saved shortly after each other.
 - If FPP itself restarts, the run is over.
 
-There is one exception: if you run a device that is set to **Off**, Home Assistant is the one that keeps it off afterwards. If it is gone by then, the device follows the show until Home Assistant is back.
+There is one exception: if you run a device that is set to **Off** or waits for someone, Home Assistant is the one that keeps it off afterwards. If it is gone by then, the device follows the show until Home Assistant is back.
 
 DMX only goes one way. So nobody can tell whether a machine really runs, or whether it is out of fluid. And if the controller loses its power or its network in the middle of a run, it depends on the machine what it does without a signal.
 
@@ -112,31 +128,6 @@ actions:
       option: "off"
 ```
 
-### Only while someone is there
-
-Fog for nobody is a waste of fluid. If a camera detects people or cars, let the machine follow the show only while someone is there. Detections are often short and come from several cameras, so first make one sensor of them: **Settings** > **Devices & services** > **Helpers** > **Create helper** > **Group** > **Binary sensor group**, for example with the name *Visitors*. Then this automation:
-
-```yaml
-triggers:
-  - trigger: state
-    entity_id: binary_sensor.visitors
-    to: "on"
-    id: show
-  - trigger: state
-    entity_id: binary_sensor.visitors
-    to: "off"
-    for: "00:05:00"
-    id: "off"
-actions:
-  - action: select.select_option
-    target:
-      entity_id: select.fpp_fog_machine
-    data:
-      option: "{{ trigger.id }}"
-```
-
-Your sequence still decides when there is fog. After five minutes without anyone, the machine stays off until the next visitor. To run it for each visitor in place of that, use [Run effect](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events#run-and-stop-effect) with the first trigger alone. With the group under [Sensors](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#sensors) on the card, you see why there is fog or not.
-
 ## What does not work
 
 - **A device without a model.** Choose **Enter a channel** for it, for example for a relay that is not in xLights. It can be turned off, but not run.
@@ -146,7 +137,7 @@ Your sequence still decides when there is fog. After five minutes without anyone
 
 ## How it works
 
-**Off** holds the one channel at 0, with `overlays/range/…`, as with the [props that you turn off](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card). FPP forgets that when it restarts, so Home Assistant tells it again, at the latest after a minute.
+**Off** holds the one channel at 0, with `overlays/range/…`, as with the [props that you turn off](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card). FPP forgets that when it restarts, so Home Assistant tells it again, at the latest after a minute. A device that waits for someone is kept off in the same way.
 
 **A run** draws the value into the model of the device with FPP's pixel overlays, and leaves its other channels to the show. FPP's own command `Trigger Command Preset In Future` ends it. Each timer has an identifier, and setting it again replaces the one before, so the last choice counts.
 

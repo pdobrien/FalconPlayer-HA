@@ -22,7 +22,7 @@ Then [install the integration](https://github.com/pdobrien/FalconPlayer-HA/wiki/
 
 **I run my show from xLights, not from FPP. Can I use it?** Not without FPP. The integration talks to FPP. You can keep making your sequences in xLights and let a player with FPP run the show.  As xLights has all but stopped development of xSchedule, consider moving to FPP on a [low-cost board](https://www.falconchristmas.com/wiki/Falcon_FPP) to remove the dependency on your personal computer and unlock additional capabilities.
 
-**Can it control my snow machine or my moving heads?** Yes, if your show already controls them, over DMX or with a relay. You can keep them off for a while, or run a machine for some minutes, and it stops by itself. They are not found automatically: you add each one once on the dashboard card, and pick it from your xLights models. This is experimental. See [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects).
+**Can it control my snow machine or my moving heads?** Yes, if your show already controls them, over DMX or with a relay. You can keep them off for a while, or run a machine for some minutes, and it stops by itself. With cameras that detect people or cars, a machine can also wait until someone is there. They are not found automatically: you add each one once on the dashboard card, and pick it from your xLights models. This is experimental. See [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects).
 
 **Do I have to install something on my controllers?** No. FPP already has everything that is needed. Some features use FPP plugins if you have them, such as Remote Falcon, PulseMesh, Announcement Assistant, or `fpp-brightness` to dim the lights.
 

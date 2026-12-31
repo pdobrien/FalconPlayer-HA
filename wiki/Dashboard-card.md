@@ -132,7 +132,7 @@ What else you like to see next to your show: people and cars that your cameras d
 
 Select one for its graph and history. While the block is closed, its title tells what is active, or else the first two values.
 
-The names are those of Home Assistant. If one is too long, change it there. The block only shows: it sends no messages and changes nothing. To let a detection do something, use an automation, for example [fog only while someone is there](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#only-while-someone-is-there).
+The names are those of Home Assistant. If one is too long, change it there. The block only shows: it sends no messages and changes nothing. A snow or fog machine can [wait until someone is there](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#only-while-someone-is-there). For everything else, use an automation.
 
 ## Cameras
 

@@ -29,6 +29,7 @@ LATER = "Trigger Command Preset In Future"
 LEAVE, DIM = "Brightness Exclude Add", "Brightness Exclude Remove"
 SNOW = {"name": "Snow machine", "kind": "snow", "model": "Snow", "channel": 1}
 HEAD = {"name": "Porch heads", "kind": "light", "model": "Heads", "channel": 6}
+YARD, DRIVE = "binary_sensor.yard_person", "binary_sensor.drive_vehicle"
 MINE = {"name": "Bells", "presetSlot": 3, "command": "Volume Set", "args": ["70"]}
 
 
@@ -696,6 +697,171 @@ async def test_outlet(yard: Yard, hass_ws_client) -> None:
     assert wrong["error"]["code"] == "not_found"
 
 
+FOG = SNOW | {"name": "Fog", "kind": "fog", "presence": [YARD, DRIVE], "linger": 5}
+
+
+async def test_only_while_someone_is_there(yard: Yard) -> None:
+    hass, fpp = yard.hass, yard.fpp
+    fpp.sequenced = {4001: 90}
+
+    async def see(entity: str, state: str) -> None:
+        hass.states.async_set(entity, state)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    await see(YARD, "off")
+    await see(DRIVE, "off")
+    key = await yard.save(FOG)
+    # Nobody is there, so nothing comes, whatever the sequence says.
+    assert fpp.value() == 0
+    assert yard.about(key)["waiting"] and yard.about(key)["seen"] is None
+    select = "select.fpp_fog"
+    assert hass.states.get(select).state == "show"
+    assert hass.states.get(select).attributes["waiting"]
+    # FPP restarts, and is told again.
+    fpp.restart()
+    await yard.go(61)
+    assert fpp.value() == 0
+
+    await see(YARD, "on")
+    assert fpp.value() == 90
+    assert not yard.about(key)["waiting"]
+    await yard.go(900)
+    assert fpp.value() == 90
+    # Short detections one after the other, and the minutes count from the last one.
+    await see(YARD, "off")
+    await yard.go(200)
+    await see(DRIVE, "on")
+    await yard.go(4)
+    await see(DRIVE, "off")
+    await yard.go(295)
+    assert fpp.value() == 90
+    await yard.go(10)
+    assert fpp.value() == 0
+    assert yard.about(key)["waiting"]
+
+    # Someone may want it all the same. Then it waits again.
+    assert (await yard.ask("run", key=key, seconds=30))["success"]
+    assert fpp.value() == 255
+    await yard.go(35)
+    assert fpp.value() == 0
+    # A visitor who comes during a run
+    await yard.ask("run", key=key, seconds=30)
+    await see(YARD, "on")
+    assert fpp.value() == 255
+    await yard.go(35)
+    assert fpp.value() == 90
+    # One who leaves during a run
+    await yard.ask("run", key=key, seconds=600)
+    await see(YARD, "off")
+    await yard.go(400)
+    assert fpp.value() == 255
+    await yard.go(210)
+    assert fpp.value() == 0
+
+
+async def test_someone_there_and_what_people_choose(yard: Yard) -> None:
+    hass, fpp = yard.hass, yard.fpp
+    fpp.sequenced = {4001: 90}
+
+    async def see(entity: str, state: str) -> None:
+        hass.states.async_set(entity, state)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    await see(YARD, "on")
+    await see(DRIVE, "off")
+    key = await yard.save(FOG)
+    assert fpp.value() == 90
+    await see(YARD, "off")
+
+    # Off is off, also with someone there.
+    await yard.ask("set", key=key, off=True)
+    await see(YARD, "on")
+    assert fpp.value() == 0
+    await yard.ask("set", key=key, off=False)
+    assert fpp.value() == 90
+    await see(YARD, "off")
+    await yard.go(301)
+    await yard.ask("set", key=key, off=True)
+    await yard.ask("set", key=key, off=False)
+    assert fpp.value() == 0
+
+    # Without sensors, it follows the show again.
+    await yard.save(FOG | {"presence": []}, key=key)
+    assert fpp.value() == 90
+    assert not fpp.ranges
+    # With other ones, only these count. And removing it leaves nothing behind.
+    await yard.save(FOG, key=key)
+    assert fpp.value() == 0
+    assert (await yard.ask("remove", key=key))["success"]
+    assert not fpp.ranges
+    assert fpp.value() == 90
+
+
+async def test_nobody_there_and_something_goes_wrong(yard: Yard) -> None:
+    hass, fpp, entry = yard.hass, yard.fpp, yard.entry
+    fpp.sequenced = {4001: 90}
+
+    async def see(entity: str, state: str) -> None:
+        hass.states.async_set(entity, state)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    for entity in (YARD, DRIVE):
+        await see(entity, "off")
+    key = await yard.save(FOG)
+    assert fpp.value() == 0
+
+    async def restart() -> None:
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    # Home Assistant restarts, and the cameras come later. That is no visitor.
+    for entity in (YARD, DRIVE):
+        await see(entity, "unavailable")
+    await restart()
+    await yard.go(120)
+    assert fpp.value() == 0
+    await see(YARD, "off")
+    await yard.go(600)
+    assert fpp.value() == 0
+    # Cameras that stay away must not spoil the show.
+    await see(YARD, "unknown")
+    await yard.go(290)
+    assert fpp.value() == 0
+    assert "none of its sensors" in yard.effects.async_notes(entry)[0]
+    assert yard.about(key)["blind"]
+    await yard.go(20)
+    assert fpp.value() == 90
+    await see(YARD, "off")
+    await yard.go(1)
+    assert fpp.value() == 0
+    assert yard.effects.async_notes(entry) == []
+
+    # Someone comes while Home Assistant is away.
+    await hass.config_entries.async_unload(entry.entry_id)
+    await see(YARD, "on")
+    assert fpp.value() == 0
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert fpp.value() == 90
+    await see(YARD, "off")
+    await yard.go(301)
+    assert fpp.value() == 0
+    # FPP does not take it at first.
+    fpp.refuses.add("overlays/range/4001-4001/0")
+    await see(YARD, "on")
+    await yard.go(1)
+    assert fpp.value() == 0
+    fpp.refuses.clear()
+    await yard.go(61)
+    assert fpp.value() == 90
+
+
+async def test_sensors_that_do_not_fit(yard: Yard) -> None:
+    for wrong in ({"presence": ["light.porch"]}, {"linger": 0}, {"linger": 61}):
+        answer = await yard.ask("save", effect=FOG | wrong)
+        assert answer["error"]["code"] == "invalid_format"
+
+
 async def test_card(yard: Yard, hass_ws_client) -> None:
     client = await hass_ws_client(yard.hass)
     await client.send_json_auto_id({"type": "fpp/effects"})
@@ -714,6 +880,7 @@ async def test_card(yard: Yard, hass_ws_client) -> None:
         SNOW
         | {"key": key, "low": 1, "high": 255, "undimmed": False, "runs": True}
         | {"off": False, "amount": 100, "until": None, "missing": False}
-        | {"outlet": None}
+        | {"outlet": None, "presence": [], "linger": 5}
+        | {"waiting": False, "seen": None, "sees": False, "blind": False}
     ]
     json.dumps(event)
