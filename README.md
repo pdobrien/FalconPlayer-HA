@@ -12,6 +12,7 @@ Tired of having to use 4 different apps and 5 websites to run your holiday light
 - **Adjust your pixel brightness** on the fly based on the sun's position or the actual measured luminosity.
 - **Map and test your props** with the included Ports & Props dashboard card - every controller, every port, every prop, individually testable.
 - **Built for automations.**  Everything is an HA entity, the schedule is a calendar, there are actions for playlists, tests, and every FPP command.
+- **PSAs with a tap.**  If you need to remind viewers to turn off their headlights, or just wish them a Merry Christmas, a tap sends it immediately or after the current song is over.
 - **Runs locally on your network.**  Self-contained and clean.
 
 ![The dashboard card during a show, on a computer and on a phone](docs/card.png)
