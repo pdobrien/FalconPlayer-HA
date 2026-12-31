@@ -1,0 +1,76 @@
+name: Publish release
+
+# Actions > Publish release > Run workflow makes a release of what is on main. The
+# version comes from the manifest, title and notes from .github/release-notes.
+# Nothing happens by itself: somebody has to press the button.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  checks: read
+
+concurrency:
+  group: release
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Look at the version and its notes
+        run: |
+          tag="v$(jq --exit-status --raw-output .version custom_components/fpp/manifest.json)"
+          notes=".github/release-notes/$tag.md"
+          if [ ! -f "$notes" ]; then
+            echo "::error::There are no notes for $tag. They belong in $notes"
+            exit 1
+          fi
+          # The first line is the title: "# What is new"
+          headline="$(sed -n '1s/^# *//p' "$notes")"
+          if [ -z "$headline" ]; then
+            echo "::error file=$notes::The first line has to be a title, such as: # What is new"
+            exit 1
+          fi
+          newest="$(gh release list --limit 100 --json tagName --jq '.[].tagName' | sort --version-sort | tail -1)"
+          if [ "$(printf '%s\n%s\n' "$newest" "$tag" | sort --version-sort | tail -1)" != "$tag" ] || [ "$newest" = "$tag" ]; then
+            echo "::error::The newest release is $newest, so $tag cannot be published. Is the new version on main?"
+            exit 1
+          fi
+          tail --lines=+2 "$notes" | sed '/./,$!d' > "$RUNNER_TEMP/notes.md"
+          {
+            echo "TAG=$tag"
+            echo "TITLE=$tag: $headline"
+          } >> "$GITHUB_ENV"
+      - name: Wait for the checks
+        run: |
+          # All others of this commit: tests, hassfest and the Marketplace's own
+          others='[.check_runs[] | select(.name != "release")]'
+          for _ in $(seq 60); do
+            runs="$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/check-runs?per_page=100" --jq "$others")"
+            if [ "$(jq '(length >= 4) and all(.status == "completed")' <<< "$runs")" = true ]; then
+              bad="$(jq --raw-output '[.[] | select(.conclusion | IN("success", "neutral", "skipped") | not) | .name] | join(", ")' <<< "$runs")"
+              if [ -n "$bad" ]; then
+                echo "::error::These checks did not pass: $bad"
+                exit 1
+              fi
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::The checks of this commit did not finish"
+          exit 1
+      - name: Publish
+        run: |
+          git archive --format=zip --output=fpp.zip HEAD:custom_components/fpp
+          # With the file from the start, because the Marketplace cannot install without
+          gh release create "$TAG" fpp.zip --target "$GITHUB_SHA" --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          echo "Published [$TITLE]($GITHUB_SERVER_URL/$GH_REPO/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"
