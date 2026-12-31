@@ -15,7 +15,7 @@ Tired of having to use 4 different apps and 5 websites to run your holiday light
 - **PSAs are a tap away.**  If you need to remind viewers to turn off their headlights, or just wish them a Merry Christmas, a tap sends it immediately or after the current song is over.  Supports sequence-based PSAs as well as Announcement Assistant.
 - **Runs locally on your network.**  Self-contained and clean.
 
-![The dashboard card during a show, on a computer and on a phone](docs/card.png)
+![The dashboard card during a show, on a computer and on a phone: the song, PSAs, a snow and a fog machine, sensors, cameras, controllers and plugins](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/card.png)
 
 ## Requirements
 
@@ -45,7 +45,9 @@ If FPP and Home Assistant share an MQTT broker, changes show up almost at once. 
 
 Open a controller to see its ports, test its lights, or run a command. In the card's settings, you choose the blocks and their order, and your switches, automations, sensors and cameras.
 
-![An opened controller with its ports, a light test, and the form of a command](docs/sections.png)
+![Changing the start and end of a show, outlets and automations, the preshow check, and weather alerts](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/more.png)
+
+![An opened controller with its ports, a light test, and the form of a command](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/sections.png)
 
 [Everything on the dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card)
 
@@ -53,7 +55,7 @@ Open a controller to see its ports, test its lights, or run a command. In the ca
 
 The second card, **Falcon Player ports**, shows what is plugged in where. Test or turn off any prop, port or receiver, see the current, and find out where a string breaks.
 
-![Three controllers with their ports, receivers and props, while one port is tested](docs/ports.png)
+![Three controllers with their ports, receivers and props, while one port is tested](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/ports.png)
 
 [Everything on the ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card)
 
@@ -68,7 +70,7 @@ The second card, **Falcon Player ports**, shows what is plugged in where. Test o
 | <a name="a-longer-show"></a>[Start and end of a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show) | Another start or end, for one evening or for good, with everything around the show |
 | [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show) | One evening without a show, and without what comes before and after it |
 | [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs) | Short announcements between the songs or over the music, with a tap |
-| [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects) | Snow machines, moving heads and relays: off for a while, or on for some minutes (experimental) |
+| [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects) | Snow machines, moving heads and relays: off for a while, on for some minutes, or only while someone is there (experimental) |
 | <a name="brightness-of-all-controllers"></a>[Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness) | Link the brightness and volume of your controllers, and dim the lights when it gets dark |
 | [Other controllers](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers) | Falcon, Genius, Baldrick and others without FPP: whether they are there and fine (experimental) |
 | [WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED) | Boards that FPP sends the show to: whether they are there, their Wi-Fi and their power (experimental) |
@@ -101,7 +103,7 @@ uv run --no-project pytest
 
 The tests run against a small server that answers like FPP does, in `tests/fake_fpp.py`.
 
-The pages of the wiki are in the folder `wiki`, and go to the wiki by themselves with each push to `main`. So change them here, because edits on the wiki itself are overwritten.
+The pages of the wiki are in the folder `wiki`, and go to the wiki by themselves with each push to `main`. Edits on the wiki itself come back into that folder in the same way.
 
 ## License
 
