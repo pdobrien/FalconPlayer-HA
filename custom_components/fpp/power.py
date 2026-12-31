@@ -10,7 +10,7 @@ for things that FPP knows nothing about, such as an FM transmitter.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -30,6 +30,7 @@ from homeassistant.core import (
 )
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
 from .api import FALCON_V5_RECEIVER
@@ -40,6 +41,7 @@ from .const import (
     CONF_RECEIVER_POWER,
     CONF_THINGS,
     DOMAIN,
+    START_TIME,
     STATE_PLAYING,
 )
 from .coordinator import FppConfigEntry
@@ -210,6 +212,27 @@ class PowerUps:
     def since(self, outlet: str | None) -> datetime | None:
         """Return when an outlet went on, if that was seen."""
         return self._since.get(outlet) if outlet else None
+
+    @callback
+    def is_starting(self, outlet: str | None) -> bool:
+        """Return whether what an outlet powers may still be starting."""
+        since = self.since(outlet)
+        return since is not None and dt_util.utcnow() < since + START_TIME
+
+    @callback
+    def ready_at(self, entries: Iterable[FppConfigEntry]) -> datetime | None:
+        """Return when everything had the time to start, if that was seen."""
+        times = [
+            since + START_TIME
+            for entry in entries
+            for outlet in (
+                outlet_of(entry),
+                *(board.outlet for board in async_boards(self._hass, entry)),
+                *(board.outlet for board in async_others(entry)),
+            )
+            if (since := self.since(outlet))
+        ]
+        return max(times, default=None)
 
     @callback
     def _changed(self, _: ConfigEntryChange, entry: ConfigEntry) -> None:

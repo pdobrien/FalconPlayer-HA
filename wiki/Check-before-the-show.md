@@ -17,7 +17,9 @@ FPP's own warnings, weak Wi-Fi, a weak power supply, a needed restart and ports 
 
 ## When
 
-It starts 30 minutes before the show. Change that under **Preshow check** on the dashboard card, for example to 15 if that is when your controllers get power. The same settings are in the options of your player's integration entry, under **Show check and messages**, where 0 turns the check off. Controllers get three minutes to start before they count as a problem. After that, the check goes on every minute until the show starts, so you also hear when something is solved or breaks. A new problem has to last three minutes, because controllers that restart go through several. The last look, a minute and a half before the show, tells anything that is different.
+It starts 30 minutes before the show. Change that under **Preshow check** on the dashboard card, for example to 15 if that is when your controllers get power. The same settings are in the options of your player's integration entry, under **Show check and messages**, where 0 turns the check off. Controllers get five minutes to start. If you chose their [outlets](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power), the check waits until the last one has been on for that long, and only then looks at anything. So outlets that go on at 5:15 mean a check at 5:20. If the show starts before that, it looks a minute and a half before the start. Without outlets, the five minutes begin with the check.
+
+After that, the check goes on every minute until the show starts, so you also hear when something is solved or breaks. A new problem has to last three minutes, because controllers that restart go through several. The last look, a minute and a half before the show, tells anything that is different.
 
 The controllers can be off the rest of the time. Home Assistant remembers the schedule, so it also notices when the player does not turn on. After changing the schedule in FPP, leave the player on for a minute.
 
@@ -37,6 +39,7 @@ The attributes of **Show check**:
 | `times` | The show that runs and the next one, each with `start` and `end` as they are planned now, and `usual_start` and `usual_end`. See [Start and end of a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show) |
 | `skipped` | The shows that you chose to [skip](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show) |
 | `next_check` | When it checks by itself |
+| `waits_until` | Until when it waits for the controllers to start |
 
 The event is described under [events](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events#events).
 

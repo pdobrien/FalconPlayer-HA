@@ -12,12 +12,18 @@ from homeassistant.util import dt as dt_util
 import pytest
 
 from custom_components.fpp import api, check
-from custom_components.fpp.check import DATA_CHECKS, ShowChecks
+from custom_components.fpp.check import (
+    DATA_CHECKS,
+    ShowChecks,
+    controller_problems,
+)
 from custom_components.fpp.const import EVENT_SHOW_CHECK
+from custom_components.fpp.journal import DATA_JOURNALS
+from custom_components.fpp.relay import is_there
 
 from .conftest import add
 from .fake_fpp import FakeFpp
-from .harness import async_fire_time_changed
+from .harness import MockConfigEntry, async_fire_time_changed
 from .test_plugins import connector2, listener, phone  # noqa: F401
 
 CHECK = "sensor.fpp_show_check"
@@ -157,6 +163,111 @@ async def test_power_comes_with_the_check(
     assert [event["ready"] for event in told] == [True]
 
 
+async def set_up_outlets(
+    hass: HomeAssistant, fpp: FakeFpp, second: FakeFpp
+) -> list[MockConfigEntry]:
+    for name in ("one", "two"):
+        hass.states.async_set(f"switch.{name}", "off", {"friendly_name": name})
+    entries = [
+        await add(hass, fpp, options={"power_switch": "switch.one"}),
+        await add(hass, second, options={"power_switch": "switch.two"}),
+    ]
+    fpp.off = second.off = True
+    for entry in entries:
+        for _ in range(3):
+            await entry.runtime_data.status.async_refresh()
+    return entries
+
+
+async def test_time_to_start(
+    hass: HomeAssistant, fpp: FakeFpp, second: FakeFpp, freezer, told
+) -> None:
+    """The check waits until the outlets have been on for five minutes."""
+    entry, garage = await set_up_outlets(hass, fpp, second)
+    hass.config_entries.async_update_entry(
+        entry, options=entry.options | {"check_minutes": 15}
+    )
+    await move(hass, freezer, before(15))
+    hass.states.async_set("switch.one", "on")
+    await move(hass, freezer, before(14.5))
+    hass.states.async_set("switch.two", "on")
+    await move(hass, freezer, before(13))
+    state = hass.states.get(CHECK)
+    assert (state.state, state.attributes["problems"]) == ("checking", [])
+    until = (before(14.5) + timedelta(minutes=5)).isoformat()
+    assert state.attributes["waits_until"] == until
+    # Nobody hears about it in the meantime, and the logs do not have it either.
+    journals = hass.data[DATA_JOURNALS]
+    fpp.off = False
+    await entry.runtime_data.status.async_refresh()
+    assert is_there(entry) and not is_there(garage)
+    assert controller_problems(hass, [garage])[0] == ["Garage is still starting"]
+    assert journals._problems(entry, True) == {}
+    await move(hass, freezer, before(9.6))
+    assert hass.states.get(CHECK).state == "checking" and told == []
+    second.off = False
+    await move(hass, freezer, before(9.4))
+    assert [event["ready"] for event in told] == [True]
+    assert hass.states.get(CHECK).state == "ready"
+    assert hass.states.get(CHECK).attributes["waits_until"] is None
+
+
+async def test_does_not_start(
+    hass: HomeAssistant, fpp: FakeFpp, second: FakeFpp, freezer, told
+) -> None:
+    """After that time, it is a problem at once."""
+    await set_up_outlets(hass, fpp, second)
+    for name in ("one", "two"):
+        hass.states.async_set(f"switch.{name}", "on")
+    fpp.off = False
+    freezer.move_to(before(30))
+    hass.states.async_set("switch.two", "off")
+    hass.states.async_set("switch.two", "on")
+    await move(hass, freezer, before(30))
+    await move(hass, freezer, before(25.1))
+    assert told == []
+    await move(hass, freezer, before(24.9))
+    (event,) = told
+    assert event["problems"] == ["Garage cannot be reached"]
+
+
+async def test_power_just_before_the_show(
+    hass: HomeAssistant, fpp: FakeFpp, second: FakeFpp, freezer, told, hass_admin_user
+) -> None:
+    """The last look does not wait."""
+    await set_up_outlets(hass, fpp, second)
+    await move(hass, freezer, before(30))
+    await move(hass, freezer, before(24.9))
+    assert not told.pop()["ready"]
+    await move(hass, freezer, before(4))
+    for name in ("one", "two"):
+        hass.states.async_set(f"switch.{name}", "on")
+    fpp.off = False
+    for minutes in (3, 2):
+        await move(hass, freezer, before(minutes))
+        assert hass.states.get(CHECK).state == "checking"
+    assert not told
+    # Someone who asks in the meantime sees the result, and keeps it.
+    user = Context(user_id=hass_admin_user.id)
+    await hass.services.async_call(
+        "button",
+        "press",
+        {"entity_id": "button.fpp_check_show_now"},
+        blocking=True,
+        context=user,
+    )
+    await move(hass, freezer, before(1.8))
+    state = hass.states.get(CHECK)
+    assert (state.state, state.attributes["problems"]) == (
+        "not_ready",
+        ["Garage is still starting"],
+    )
+    assert not told
+    await move(hass, freezer, before(1.4))
+    (event,) = told
+    assert event["problems"] == ["Garage is still starting"]
+
+
 async def test_everything_restarts(
     hass: HomeAssistant, fpp: FakeFpp, second: FakeFpp, freezer, told, hass_admin_user
 ) -> None:
@@ -227,6 +338,8 @@ async def test_player_stays_off(
     assert entry.state.value == "setup_retry"
     await move(hass, freezer, before(30))
     await move(hass, freezer, before(26))
+    assert told == []
+    await move(hass, freezer, before(24.9))
     (event,) = told
     assert event["problems"] == ["FPP cannot be reached"]
     assert event["start"] == START.isoformat()
@@ -283,7 +396,7 @@ async def test_schedule_turned_off(
     await entry.runtime_data.status.async_refresh()
     await entry.runtime_data.system.async_refresh()
     await move(hass, freezer, before(30))
-    await move(hass, freezer, before(26))
+    await move(hass, freezer, before(24.9))
     assert told[0]["problems"] == [
         "The schedule is turned off in FPP, so nothing will start"
     ]
@@ -469,7 +582,7 @@ async def test_outlet_is_off(hass: HomeAssistant, fpp: FakeFpp, freezer, told) -
     hass.states.async_set("switch.outlet", "off", {"friendly_name": "Porch outlet"})
     fpp.off = True
     await move(hass, freezer, before(29.9))
-    await move(hass, freezer, before(26.4))
+    await move(hass, freezer, before(24.9))
     assert told[-1]["problems"] == ["FPP has no power: Porch outlet is off"]
     # An outlet that does not answer may well be on.
     hass.states.async_set("switch.outlet", "unavailable")
@@ -494,7 +607,7 @@ async def test_receivers(hass: HomeAssistant, fpp: FakeFpp, freezer, told) -> No
     await hass.async_block_till_done()
     assert hass.states.get(first).state == hass.states.get(second).state == "off"
     await move(hass, freezer, before(29.9))
-    await move(hass, freezer, before(26.4))
+    await move(hass, freezer, before(24.9))
     assert told[-1]["problems"] == [
         "Receivers 45-48 A, 45-48 B of FPP have no power: Yard is off"
     ]

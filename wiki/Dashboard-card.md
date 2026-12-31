@@ -66,7 +66,7 @@ If smart plugs power your controllers, tell which one powers what: open **Outlet
 
 Then a controller without power is no longer a surprise:
 
-- While its outlet is off, the controller is *Off*, and that is not a problem. For three minutes after the outlet goes on, it is *Starting*. After that, a controller that does not answer is *Not reachable*. A restart of Home Assistant does not count as going on.
+- While its outlet is off, the controller is *Off*, and that is not a problem. For five minutes after the outlet goes on, it is *Starting*. After that, a controller that does not answer is *Not reachable*. A restart of Home Assistant does not count as going on.
 - The [preshow check](#preshow-check) tells that a controller has no power, and which outlet is off.
 - During a show, you still hear about a remote whose outlet is off, because its lights stay dark. When the outlet of the player goes off, the show is over, and you hear nothing.
 - When you turn an outlet off while a controller on it still runs, the card asks first. FPP writes to its SD card, and cutting the power can damage that. See [below](#shut-down-first).

@@ -32,6 +32,8 @@ from .const import (
     DOMAIN,
     EVENT_SHOW_CHECK,
     LOGGER,
+    START_TIME,
+    STILL_STARTING,
     WIFI_WEAK,
 )
 from .coordinator import FppConfigEntry
@@ -39,9 +41,11 @@ from .entity import device_id, is_remote
 from .moves import describe, is_skipped, moved_show, second_of_day
 from .pixels import DATA_PIXELS
 from .power import (
+    DATA_POWER_UPS,
     async_receiver_problems,
     async_silent_receivers,
     async_thing_problems,
+    outlet_of,
     outlet_that_is_off,
 )
 from .relay import is_there, out_of_reach, stalled
@@ -95,6 +99,8 @@ class Known:
     # The problems that the automatic check told last, and before which show
     told: list[str] | None = None
     told_for: datetime | None = None
+    # Until when the controllers have to start, before the check looks at them
+    waits_until: datetime | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return what goes to disk."""
@@ -204,6 +210,7 @@ def controller_problems(
     entries: Iterable[FppConfigEntry],
 ) -> tuple[list[str], list[str], list[FppConfigEntry]]:
     """Return the problems, what else is worth knowing, and who runs FPP."""
+    is_starting = hass.data[DATA_POWER_UPS].is_starting
     problems: list[str] = []
     notes: list[str] = []
     there: list[FppConfigEntry] = []
@@ -212,6 +219,8 @@ def controller_problems(
         if not is_there(entry):
             if outlet := outlet_that_is_off(hass, entry):
                 problems.append(f"{name} has no power: {outlet} is off")
+            elif is_starting(outlet_of(entry)):
+                problems.append(f"{name}{STILL_STARTING}")
             else:
                 problems += out_of_reach(hass, entry)
             continue
@@ -225,8 +234,8 @@ def controller_problems(
         problems += async_receiver_problems(hass, entry)
         problems += async_thing_problems(hass, entry)
         problems += async_silent_receivers(entry)
-        problems += async_board_problems(hass, entry)
-        problems += async_other_problems(hass, entry)
+        problems += async_board_problems(hass, entry, is_starting)
+        problems += async_other_problems(hass, entry, is_starting)
         if status.testing:
             problems.append(f"A light test is still running on {name}")
         tripped = [
@@ -552,6 +561,7 @@ class ShowChecks:
             "next_show": following and following.name.removesuffix(".fseq"),
             "next_start": following and following.start.isoformat(),
             "next_check": next_check and next_check.isoformat(),
+            "waits_until": known.waits_until and known.waits_until.isoformat(),
         }
         for tell in self.also:
             found |= tell(entry)
@@ -568,6 +578,8 @@ class ShowChecks:
             cancel()
         if run := self._runs.pop(entry_id, None):
             run[1].cancel()
+        if known := self._known.get(entry_id):
+            known.waits_until = None
 
     @callback
     def _schedule(self, entry_id: str) -> None:
@@ -614,7 +626,7 @@ class ShowChecks:
         known = self.get(entry)
         begun = dt_util.utcnow()
         time_left = show.start - begun
-        patient_until = min(begun + PATIENCE, begun + time_left / 2)
+        patient_until = min(begun + START_TIME, begun + time_left / 2)
         last_look = max(show.start - LAST_LOOK, begun + time_left * 0.75)
         news = News(begun)
         # After a restart of Home Assistant, do not tell the same again.
@@ -622,6 +634,9 @@ class ShowChecks:
             news.told = _keys(known.told)
         last = done = content_ok = False
         while not last and dt_util.utcnow() < show.start:
+            if wait := self._wait(entry, show, last_look):
+                await _pause(min(wait, PAUSES[0]).total_seconds())
+                continue
             problems, notes, content_ok = await self._async_look(
                 entry, show, content_ok
             )
@@ -647,6 +662,25 @@ class ShowChecks:
             await _pause(max(pause.total_seconds(), 0))
         self._runs.pop(entry_id, None)
         self._schedule(entry_id)
+
+    @callback
+    def _wait(
+        self, entry: FppConfigEntry, show: FppShow, last_look: datetime
+    ) -> timedelta | None:
+        """Return how long the controllers still have to start, if at all.
+
+        Their outlets may go on one after the other, also during the check.
+        """
+        known, now = self.get(entry), dt_util.utcnow()
+        ready_at = self._hass.data[DATA_POWER_UPS].ready_at(self.controllers(entry))
+        until = min(ready_at, last_look) if ready_at else now
+        if until <= now:
+            known.waits_until = None
+            return None
+        if known.waits_until != until:  # leaves the result of someone who asked
+            known.waits_until = until
+            self._set(entry, show, CHECKING, [], [])
+        return until - now
 
     async def async_check_now(self, entry: FppConfigEntry, by_person: bool) -> None:
         """Check because someone asks for it.

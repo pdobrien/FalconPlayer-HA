@@ -7,6 +7,7 @@ this one never talks to the boards: it goes by the entities that are there.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -19,7 +20,7 @@ from homeassistant.core import CoreState, HomeAssistant, State, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_WLED
+from .const import CONF_WLED, STILL_STARTING
 from .coordinator import FppConfigEntry
 
 WLED = "wled"
@@ -125,7 +126,11 @@ def async_enable_signal(hass: HomeAssistant, device_id: str) -> None:
 
 
 @callback
-def async_board_problems(hass: HomeAssistant, entry: FppConfigEntry) -> list[str]:
+def async_board_problems(
+    hass: HomeAssistant,
+    entry: FppConfigEntry,
+    is_starting: Callable[[str | None], bool],
+) -> list[str]:
     """Return which boards do not show what FPP sends them."""
     if hass.state is not CoreState.running:
         return []  # They may still be on their way.
@@ -136,7 +141,10 @@ def async_board_problems(hass: HomeAssistant, entry: FppConfigEntry) -> list[str
         if outlet and outlet.state == STATE_OFF:
             problems.append(f"{name} has no power: {outlet.name} is off")
         elif async_is_gone(hass, board.device):
-            problems.append(f"{name} cannot be reached")
+            if is_starting(board.outlet):
+                problems.append(f"{name}{STILL_STARTING}")
+            else:
+                problems.append(f"{name} cannot be reached")
         elif (
             override := _async_state(hass, board.device, OVERRIDE)
         ) and override.state != NO_OVERRIDE:

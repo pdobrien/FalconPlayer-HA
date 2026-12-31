@@ -711,7 +711,7 @@
         "data_description": {
           "alert_problems": "Such as a tripped fuse, a controller that drops out or does not play along, or a lost connection to Remote Falcon or PulseMesh. Only what lasts a minute",
           "alert_requests": "With a Remote Falcon API token right when a visitor asks, and otherwise when the song is about to play",
-          "check_minutes": "How long before a scheduled show to check that everything is ready. Your controllers need power by then, and get three minutes to start. 0 turns the check off",
+          "check_minutes": "How long before a scheduled show to check that everything is ready. Your controllers need power by then, and get five minutes to start. 0 turns the check off",
           "notify": "For example phones with the Home Assistant app. Leave empty for no messages",
           "request_pause": "A busy evening can bring dozens. Those in between are left out. 0 tells about every one"
         },

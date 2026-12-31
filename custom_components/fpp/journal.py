@@ -27,7 +27,14 @@ from .check import (
     is_there,
     without_minutes,
 )
-from .const import ACTIVE_STATES, DOMAIN, LOGGER, STATE_PAUSED, STATE_PLAYING
+from .const import (
+    ACTIVE_STATES,
+    DOMAIN,
+    LOGGER,
+    STATE_PAUSED,
+    STATE_PLAYING,
+    STILL_STARTING,
+)
 from .coordinator import FppConfigEntry
 from .daylight import STEP
 from .history import DATA_HISTORIES, Histories, History
@@ -389,7 +396,11 @@ class Journals:
     def _problems(self, entry: FppConfigEntry, there: bool) -> dict[str, str]:
         """Return the problems that are not in the logs."""
         entries = self._hass.data[DATA_CHECKS].controllers(entry)
-        problems = controller_problems(self._hass, entries)[0]
+        problems = [
+            text
+            for text in controller_problems(self._hass, entries)[0]
+            if not text.endswith(STILL_STARTING)
+        ]
         if there:
             problems += out_of_step(self._hass, entry, entries)
             if show := entry.runtime_data.show:

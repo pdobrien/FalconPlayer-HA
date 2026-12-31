@@ -48,6 +48,9 @@ CONF_NOTIFY: Final = "notify"
 CONF_POWER_SWITCH: Final = "power_switch"
 CONF_RECEIVER_POWER: Final = "receiver_power"
 CONF_THINGS: Final = "things"
+# How long a controller may take to start after its outlet went on
+START_TIME: Final = timedelta(minutes=5)
+STILL_STARTING: Final = " is still starting"
 CONF_PSAS: Final = "psas"
 CONF_REQUEST_PAUSE: Final = "request_pause"
 CONF_WEATHER: Final = "weather"

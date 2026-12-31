@@ -137,6 +137,8 @@ async def test_board(
     hass.states.async_set("switch.arch", "on", {"friendly_name": "Arch outlet"})
     await hass.async_block_till_done()
     assert hass.data[DATA_POWER_UPS].since("switch.arch")
+    assert look()[0] == ["Big arch is still starting"]
+    freezer.tick(301)
     assert look()[0] == ["Big arch cannot be reached"]
     assert (await ask("power/choose", **board, outlet="always"))["success"]
     assert look()[0] == ["Big arch cannot be reached"]

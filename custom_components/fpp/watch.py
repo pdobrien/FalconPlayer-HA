@@ -26,6 +26,7 @@ from .const import (
     STATE_PAUSED,
     STATE_PLAYING,
     STATE_TESTING,
+    STILL_STARTING,
 )
 from .coordinator import FppConfigEntry
 from .entity import base_id, device_id
@@ -173,7 +174,11 @@ class ShowWatch:
 
     def _problems(self, there: bool) -> list[str]:
         entries = self._hass.data[DATA_CHECKS].controllers(self._entry)
-        problems = controller_problems(self._hass, entries)[0]
+        problems = [
+            text
+            for text in controller_problems(self._hass, entries)[0]
+            if not text.endswith(STILL_STARTING)
+        ]
         if not there:
             return problems
         problems += out_of_step(self._hass, self._entry, entries)

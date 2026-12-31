@@ -153,7 +153,7 @@ const ACCOUNT_ERRORS = {
   remote_falcon_connect: "Could not reach Remote Falcon.",
 };
 const STALLED = /main loop is stalled/; // a warning of FPP while the lights stand still
-const START_TIME = 18e4; // for a controller that just got power
+const START_TIME = 3e5; // for a controller that just got power
 const WIFI = { excellent: 4, good: 3, fair: 2, weak: 1 }; // bars
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -2181,7 +2181,7 @@ class FppCard extends HTMLElement {
     const check = this._showCheck();
     this._offer("check", check);
     if (!check) return;
-    const { problems = [], notes = [], checked, next_start: coming, next_check: planned } = check.attributes;
+    const { problems = [], notes = [], checked, next_start: coming, next_check: planned, waits_until: waits } = check.attributes;
     const busy = check.state === "checking";
     const current = this._isChecked(check);
     const ready = current && check.state === "ready";
@@ -2193,13 +2193,14 @@ class FppCard extends HTMLElement {
     const when = planned ? this._when(new Date(planned)) : "";
     this._summarize(
       "check",
-      busy ? "Checking" : current ? (ready ? "Ready" : "Not ready")
+      busy ? (waits ? `Checks at ${this._time(new Date(waits))}` : "Checking") : current ? (ready ? "Ready" : "Not ready")
         : when ? when[0].toUpperCase() + when.slice(1) : coming ? "Off" : "",
       current && !ready,
       { brief: true },
     );
     if (this._opened.check && this._checkOf !== this._entity) this._askCheckOptions();
-    if (busy) this._say(refs.checkText, "Checking the controllers");
+    if (busy && waits) this._say(refs.checkText, "The controllers just got power. Checks them ", `at ${this._time(new Date(waits))}`);
+    else if (busy) this._say(refs.checkText, "Checking the controllers");
     else if (current) {
       const day = this._day(new Date(checked));
       const when = `${day === "today" ? "" : `${day} `}at ${this._time(new Date(checked))}`;
@@ -3739,7 +3740,7 @@ class FppCard extends HTMLElement {
             ),
             ref(
               "checkPower",
-              el("small", {}, "Your controllers need power by then, and get three minutes to start."),
+              el("small", {}, "Your controllers need power by then, and get five minutes to start after their outlets go on."),
             ),
             ref("check_notify", el("fieldset", { className: "tick" })),
             ref("check_alerts", el("fieldset", { className: "tick" })),

@@ -49,6 +49,7 @@ from .const import (
     LOGGER,
     MODE_REMOTE,
     STATE_PLAYING,
+    STILL_STARTING,
 )
 from .coordinator import find_device
 from .setups import DATA_SETUPS
@@ -1085,7 +1086,11 @@ def _dark_receivers(
 
 
 @callback
-def async_other_problems(hass: HomeAssistant, entry: FppConfigEntry) -> list[str]:
+def async_other_problems(
+    hass: HomeAssistant,
+    entry: FppConfigEntry,
+    is_starting: Callable[[str | None], bool],
+) -> list[str]:
     """Return which boards do not show what FPP sends them."""
     problems = []
     readings = entry.runtime_data.boards.data
@@ -1107,7 +1112,10 @@ def async_other_problems(hass: HomeAssistant, entry: FppConfigEntry) -> list[str
         if reading is None or reading.there is None:
             continue
         if not reading.there:
-            problems.append(f"{name} cannot be reached")
+            if is_starting(board.outlet):
+                problems.append(f"{name}{STILL_STARTING}")
+            else:
+                problems.append(f"{name} cannot be reached")
             continue
         if reading.testing:
             problems.append(f"{name} is in its test mode")
