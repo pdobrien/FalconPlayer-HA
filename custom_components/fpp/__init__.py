@@ -41,6 +41,7 @@ from .coordinator import (
     FppSystemCoordinator,
 )
 from .daylight import DATA_DAYLIGHT, DaylightStore
+from .effects import DATA_EFFECTS, async_setup_effects
 from .entity import base_id, is_port_used, is_remote
 from .favorites import DATA_FAVORITES, FavoritesStore
 from .history import DATA_HISTORIES
@@ -106,6 +107,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await daylight.async_load()
     levels.on_by_hand.append(daylight.async_by_hand)
     await async_setup_skips(hass)
+    await async_setup_effects(hass)
+    hass.data[DATA_CHECKS].notes_about.append(hass.data[DATA_EFFECTS].async_notes)
     await async_setup_outlooks(hass)
     return True
 
@@ -191,6 +194,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     entry.async_on_unload(plugins.async_add_listener(count_requests))
     entry.async_on_unload(hass.data[DATA_WIRING].async_follow(entry))
     entry.async_on_unload(hass.data[DATA_USUAL].async_follow(entry))
+    entry.async_on_unload(hass.data[DATA_EFFECTS].async_follow(entry))
     entry.async_on_unload(hass.data[DATA_LEVELS].async_follow(entry))
     entry.async_on_unload(hass.data[DATA_VOLUMES].async_follow(entry))
     if not is_remote(entry):
@@ -294,6 +298,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         wiring.async_forget(entry)
     if setups := hass.data.get(DATA_SETUPS):
         setups.async_forget(entry)
+    if effects := hass.data.get(DATA_EFFECTS):
+        effects.async_forget(entry)
     if usual := hass.data.get(DATA_USUAL):
         usual.async_forget(entry)
     if announcers := hass.data.get(DATA_ANNOUNCERS):

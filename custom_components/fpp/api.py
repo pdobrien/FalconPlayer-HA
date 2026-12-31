@@ -22,6 +22,8 @@ from .const import (
     CMD_START,
     FPP_TYPE_IDS,
     NEWER_BOARDS,
+    OUR_PRESET,
+    OUR_PRESET_ENDS,
     PULSEMESH_PORT,
     STATE_IDLE,
     STATE_NOT_RUNNING,
@@ -218,6 +220,50 @@ class FppModelState:
 
     active: bool = False
     effect: str | None = None
+
+
+def is_our_preset(name: str) -> bool:
+    """Return whether a command preset is one of those that end a run."""
+    return name.startswith(OUR_PRESET) and name.endswith(OUR_PRESET_ENDS)
+
+
+@dataclass(frozen=True, slots=True)
+class FppModel:
+    """How FPP draws on one model."""
+
+    name: str
+    channels: int
+    channels_per_node: int
+    # FPP counts its columns from the first channel, or from the last one.
+    from_the_left: bool
+    # Whether it is a single row, as DMX devices are
+    plain: bool
+    active: bool = False
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> FppModel:
+        """Read what FPP tells."""
+        corner = _str(data.get("StartCorner")) or "TL"
+        direction = _str(data.get("Orientation")) or "horizontal"
+        rows = (_int(data.get("StringCount")) or 1) * (
+            _int(data.get("StrandsPerString")) or 1
+        )
+        return cls(
+            name=_str(data.get("Name")) or "",
+            channels=_int(data.get("ChannelCount")) or 0,
+            channels_per_node=_int(data.get("ChannelCountPerNode")) or 3,
+            from_the_left=not corner.upper().endswith("R"),
+            plain=rows == 1 and direction.lower() in ("horizontal", "h"),
+            active=bool(_int(data.get("isActive"))),
+        )
+
+    def place(self, channel: int) -> tuple[int, int] | None:
+        """Return the column of a channel, and which of its colors that is."""
+        nodes = self.channels // self.channels_per_node
+        node, part = divmod(channel - 1, self.channels_per_node)
+        if not self.plain or part > 2 or not 0 <= node < nodes:
+            return None
+        return (node if self.from_the_left else nodes - 1 - node), part
 
 
 @dataclass(frozen=True, slots=True)
@@ -1311,11 +1357,27 @@ class FppClient:
         ]
 
     async def get_presets(self) -> list[str]:
-        """List command preset names."""
+        """List command preset names, without those that we made for FPP itself."""
         data = _dict(await self._get("commandPresets"))
         presets = data.get("commands") or []
         names = _names([_dict(item).get("name") for item in presets])
-        return list(dict.fromkeys(names))
+        return list(dict.fromkeys(n for n in names if not is_our_preset(n)))
+
+    async def get_preset_file(self) -> dict[str, Any]:
+        """Read all command presets, to write them back with a change."""
+        data = await self._get("commandPresets")
+        if not isinstance(data, dict) or not isinstance(data.get("commands"), list):
+            # Never replace what cannot be read.
+            raise FppResponseError("The command presets cannot be read")
+        return data
+
+    async def save_preset_file(self, data: dict[str, Any]) -> None:
+        """Write all command presets. FPP reads them again by itself."""
+        status, text = await self._request(
+            "POST", "configfile/commandPresets.json", data
+        )
+        if status != HTTPStatus.OK:
+            raise FppCommandError(text.strip()[:200] or f"HTTP {status}")
 
     async def get_commands(self) -> list[dict[str, Any]]:
         """List the commands this controller supports."""
@@ -1522,6 +1584,27 @@ class FppClient:
                     )
                 )
         return models, states
+
+    async def get_model(self, name: str) -> FppModel | None:
+        """Read one model, and whether something is drawn on it."""
+        data = _dict(await self._get(f"overlays/model/{quote(name, safe='')}"))
+        return FppModel.from_json(data) if data.get("Name") else None
+
+    async def get_drawn(self, name: str, column: int) -> list[int]:
+        """Read the three colors in one column of a model with a single row."""
+        path = f"overlays/model/{quote(name, safe='')}/data"
+        data = _dict(await self._get(path)).get("data")
+        data = data if isinstance(data, list) else []
+        return data[column * 3 : column * 3 + 3]
+
+    async def change_model(self, name: str, what: str, body: dict[str, Any]) -> None:
+        """Draw on a model, or show and hide that."""
+        path = f"overlays/model/{quote(name, safe='')}/{what}"
+        status, text = await self._request("PUT", path, body)
+        if status in (HTTPStatus.BAD_GATEWAY, HTTPStatus.SERVICE_UNAVAILABLE):
+            raise FppNotRunningError("fppd is not running")
+        if status != HTTPStatus.OK:
+            raise FppCommandError(text.strip()[:200] or f"HTTP {status}")
 
     async def set_dark(self, ranges: list[tuple[int, int]], dark: bool) -> None:
         """Keep channels at 0, whatever the show does, or let them go again.

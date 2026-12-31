@@ -68,12 +68,15 @@ Nothing, until you or an automation asks for it. Then it uses these:
 | Brightness | `Brightness`, for each controller by itself |
 | Switch the power of a port, or reset fuses | `Set Port Status` |
 | Turn off a port or prop | `overlays/range/…`, and `Set Port Status` for a whole port with an electronic fuse |
+| Turn off an effect | `overlays/range/…` for one channel |
+| Run an effect | The model of the device: `overlays/model/…`, `Overlay Model Fill` and `Overlay Model State`, `Trigger Command Preset` and `Trigger Command Preset In Future` |
+| Set up an effect | Two command presets for each device, in `commandPresets.json`. With a newer brightness plugin also `Brightness Exclude Add` and `Brightness Exclude Remove` |
 | Models as lights | `Overlay Model Fill`, `Overlay Model Effect`, `Overlay Model Clear` and `Overlay Model State` |
 | Skip a show | The start date of its entries in the schedule, `schedule` and `schedule/reload`, until the show is over. `Stop Now` if it plays already |
 | Another end for a show that plays | `Extend Schedule` with the difference in seconds, and 0 for the rest of the schedule |
 | Restart, reboot, shut down | FPP's own addresses for these |
 
-It never writes settings, playlists or files. In the schedule, it only changes the start date of entries while you [skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show), and puts it back afterwards. The brightness plugin remembers its level, and FPP forgets the rest when it restarts.
+It never writes playlists or sequences. The only settings it writes are the command presets of your [effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects), and it leaves yours as they are. In the schedule, it only changes the start date of entries while you [skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show), and puts it back afterwards. The brightness plugin remembers its level, and FPP forgets the rest when it restarts.
 
 A few things happen by themselves, but only after you turned something on: brightness by daylight sends levels during a show, and props that you turned off are held at 0 again every minute, because FPP forgets that when it restarts.
 

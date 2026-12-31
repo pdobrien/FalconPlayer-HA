@@ -96,6 +96,20 @@ data:
 
 Plays a recording over the music, which gets quieter for that time. This needs the FPP plugin Announcement Assistant. `name` is the label in the plugin, or its number from 1 to 6. The action fails if another one still plays, or if FPP does not play it. `fpp.stop_announcement` stops it, with FPP 10. See [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs#over-the-music).
 
+### Run and stop effect
+
+```yaml
+action: fpp.run_effect
+target:
+  entity_id: media_player.fpp
+data:
+  name: Snow machine
+  duration: "00:02:00"
+  amount: 60
+```
+
+Runs a device from the [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects) block for some time from now, at most an hour. If it runs already, this replaces its end. Without `amount`, it takes the one from the card. `fpp.stop_effect` with the same `name` ends it at once. To keep a device off, use its select entity.
+
 ### Test lights
 
 ```yaml

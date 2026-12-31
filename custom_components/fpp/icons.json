@@ -126,6 +126,9 @@
       },
       "volume_all": {
         "default": "mdi:volume-high"
+      },
+      "effect_amount": {
+        "default": "mdi:creation"
       }
     },
     "select": {
@@ -134,6 +137,12 @@
       },
       "test_pattern": {
         "default": "mdi:palette"
+      },
+      "effect": {
+        "default": "mdi:creation",
+        "state": {
+          "off": "mdi:creation-outline"
+        }
       }
     },
     "sensor": {
@@ -244,6 +253,12 @@
     },
     "test_lights": {
       "service": "mdi:lightbulb-question-outline"
+    },
+    "run_effect": {
+      "service": "mdi:creation"
+    },
+    "stop_effect": {
+      "service": "mdi:creation-outline"
     }
   }
 }

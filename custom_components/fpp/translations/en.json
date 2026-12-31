@@ -265,6 +265,12 @@
           "rgb_white_cycle": "Red, green, blue, white cycle",
           "white": "White"
         }
+      },
+      "effect": {
+        "state": {
+          "off": "Off",
+          "show": "With the show"
+        }
       }
     },
     "sensor": {
@@ -589,6 +595,27 @@
     },
     "weather_same_time": {
       "message": "Choose two different times"
+    },
+    "effect_unknown": {
+      "message": "There is no effect called {name}"
+    },
+    "effect_unreachable": {
+      "message": "Turn on {name} first. It has to be there for this"
+    },
+    "effect_no_model": {
+      "message": "{name} has no model in FPP, so FPP could not end a run by itself"
+    },
+    "effect_no_channel": {
+      "message": "FPP does not have this channel of {name}. Upload the models from xLights again, or choose another one"
+    },
+    "effect_name_taken": {
+      "message": "There is another effect called {name} on this controller"
+    },
+    "effect_old_fpp": {
+      "message": "This version of FPP cannot turn on this channel of {name}. FPP 10 can. Turning it off works"
+    },
+    "effect_no_end": {
+      "message": "FPP did not turn {name} off again in a test, so it is not turned on. Try again in a minute"
     }
   },
   "options": {
@@ -974,6 +1001,34 @@
         }
       },
       "name": "Test lights"
+    },
+    "run_effect": {
+      "name": "Run effect",
+      "description": "Runs a device such as a snow machine for some time from now. If it runs already, this replaces its end. FPP ends it by itself.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "What the device is called in the block Effects of the dashboard card."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long from now, at most one hour."
+        },
+        "amount": {
+          "name": "Amount",
+          "description": "How much, for example of snow. Without it, the amount set on the card."
+        }
+      }
+    },
+    "stop_effect": {
+      "name": "Stop effect",
+      "description": "Ends a run before its time. The device is then off or follows the show, as before.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "What the device is called in the block Effects of the dashboard card."
+        }
+      }
     }
   },
   "issues": {

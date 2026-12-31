@@ -43,6 +43,7 @@ const BLOCKS = {
   show: "Current status",
   play: "Play",
   psa: "PSAs",
+  effects: "Effects",
   timing: "Show timing",
   volume: "Volume",
   brightness: "Brightness",
@@ -61,8 +62,18 @@ const BLOCKS = {
 // One tap makes a show so many minutes longer, and one step of a time is so much.
 const EXTEND = [15, 30];
 const STEP = 5;
-const CLOSED = ["psa", "volume", "brightness", "check", "alerts", "test", "commands", "history", "logs", "help"]; // until someone opens them
+const CLOSED = ["psa", "effects", "volume", "brightness", "check", "alerts", "test", "commands", "history", "logs", "help"]; // until someone opens them
 const OTHER = "other"; // no entity ID
+// Devices that the show controls over DMX or a relay
+const EFFECTS = {
+  snow: { label: "Snow machine", icon: "mdi:snowflake", verb: "Snow", amount: true },
+  fog: { label: "Fog or haze machine", icon: "mdi:weather-fog", verb: "Fog", amount: true },
+  bubbles: { label: "Bubble machine", icon: "mdi:chart-bubble", verb: "Bubbles" },
+  light: { label: "Moving head or other DMX light", icon: "mdi:spotlight-beam" },
+  other: { label: "Relay or something else", icon: "mdi:power-plug", verb: "On" },
+};
+const RUNS = [[30, "30 sec"], [120, "2 min"], [300, "5 min"], [600, "10 min"]];
+const TRY = 3; // seconds
 const NIGHTS = 7; // in the history, before someone asks for more
 const LOG_SOURCES = {
   fpp: "FPP",
@@ -98,6 +109,7 @@ const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 // someone made before, unless the setting with their name says that they were taken out.
 const NEWER = [
   ["psa", ["play"], () => true], // new in 0.30.0
+  ["effects", ["play"], () => true], // new in 0.34.0
   ["timing", ["play", "show"], () => true],
   ["volume", ["play"], ({ levels }) => levels !== false],
   ["brightness", ["play"], ({ levels }) => levels !== false],
@@ -109,11 +121,11 @@ const NEWER = [
 
 /** The settings, with those of older versions in their new place. */
 function modernize({
-  camera, controllers, services, test, commands, psa, timing, volume, brightness, check, alerts, history, help, levels,
+  camera, controllers, services, test, commands, psa, effects, timing, volume, brightness, check, alerts, history, help, levels,
   schedule: _, ...config
 }) {
   const old = {
-    controllers, plugins: services, test, commands, psa, timing, brightness, check, alerts, history, help,
+    controllers, plugins: services, test, commands, psa, effects, timing, brightness, check, alerts, history, help,
     volume: levels === false ? false : volume,
   };
   // What these are called since 0.19.0
@@ -763,6 +775,19 @@ const STYLE = `
   .steps a { font-weight: 500; }
   .block-help pre { margin: 0; padding: 10px; font-size: 12px; line-height: 1.4; white-space: pre-wrap;
     overflow-wrap: anywhere; border: 1px solid var(--divider-color); border-radius: 12px; }
+  .block-effects .fields p { margin: 0; }
+  .device { display: grid; gap: 10px; padding: 14px 0; border-top: 1px solid var(--divider-color); }
+  .device:first-child { padding-top: 0; border-top: 0; }
+  .device .head { display: flex; gap: 12px; align-items: center; }
+  .device .head ha-icon { flex: none; color: var(--secondary-text-color); }
+  .device.running .head ha-icon { color: var(--primary-color); }
+  .device .head span { display: block; font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
+  .device .head small { display: block; font-size: 13px; line-height: 1.4; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .device .head small.bad { color: var(--error-color, #e5383b); }
+  .device .runs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .device .runs > span { font-size: 14px; color: var(--secondary-text-color); }
+  .device .runs button { flex: 1 1 60px; padding: 0 6px; white-space: nowrap; }
+  .device .runs .stop { flex-basis: 100%; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .psaname { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
   .timing > .choices { display: flex; gap: 8px; flex: 2 1 240px; }
   .timing button { flex: 1 1 116px; white-space: nowrap; }
@@ -866,7 +891,7 @@ const STYLE = `
   .result { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px;
     overflow-y: auto; color: var(--primary-text-color); }
   .result:empty { display: none; }
-  .result.failed, .longer .failed, .block-timing .failed, .block-psa .failed, .block-help .failed { color: var(--error-color, #e5383b); }
+  .result.failed, .longer .failed, .block-timing .failed, .block-psa .failed, .block-effects .failed, .block-help .failed { color: var(--error-color, #e5383b); }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) {
     .head .glow { animation: none; opacity: .8; }
@@ -1045,6 +1070,7 @@ class FppCard extends HTMLElement {
     this._followLogs();
     this._followHistory();
     this._followPsas();
+    this._followEffects();
     this._followDaylight();
     this._followAlerts();
     this._followPower();
@@ -1472,6 +1498,7 @@ class FppCard extends HTMLElement {
     );
     block("play", transport, stopChoices, start, presets);
     this._buildPsas(ref, pick, block);
+    this._buildEffects(ref, block);
     this._buildHelp(ref, block);
     block("timing", changed, quick, skipBox, timingText, next, skipped, timesBox);
     this._buildCheck(ref, toggle, block, check);
@@ -1756,6 +1783,7 @@ class FppCard extends HTMLElement {
       show: 160,
       play: 190 + (config.presets && this._main?.presets.length ? 58 : 0),
       psa: Math.ceil((this._psas?.psas.length ?? 0) / 2) * 66 + 120,
+      effects: this._listEffects().length * 190 + 60,
       timing: 150,
       volume: 134,
       brightness: 604,
@@ -1972,6 +2000,7 @@ class FppCard extends HTMLElement {
     this._updateQueue(usable && active && !testing);
     this._updatePresets(usable);
     this._updatePsas();
+    this._updateEffects();
     this._updateEntities();
     this._updateCameras();
     this._updateControllers();
@@ -2483,6 +2512,396 @@ class FppCard extends HTMLElement {
         ),
       ),
     );
+  }
+
+  // Snow machines, moving heads and relays
+
+  _buildEffects(ref, block) {
+    const text = (label, node) => el("label", { className: "field" }, label, node);
+    const choose = (name, onchange) => el("span", { className: "pick" }, ref(name, el("select", { onchange })));
+    const edit = (name, read) => (event) => this._editEffect({ [name]: read(event.target) });
+    const number = (name, max) =>
+      ref(`effect_${name}`, el("input", { type: "number", inputMode: "numeric", min: 1, max, step: 1, oninput: edit(name, ({ value }) => value) }));
+    block(
+      "effects",
+      ref(
+        "effectNote",
+        el("p", { className: "muted", hidden: true }, "Snow machines, moving heads and other things that the show controls over DMX or a relay. Turn one off for a while, or run it for some minutes."),
+      ),
+      ref("effectRows", el("div", {})),
+      ref("effectError", el("p", { className: "failed", role: "alert", hidden: true })),
+      ref(
+        "effectButton",
+        el(
+          "button",
+          { type: "button", className: "expand", "aria-expanded": "false", onclick: () => this._toggleEffectForm() },
+          el("span", {}, "Set up effects"),
+          el("span"),
+        ),
+      ),
+      ref(
+        "effectForm",
+        el(
+          "form",
+          {
+            className: "fields",
+            hidden: true,
+            noValidate: true,
+            onsubmit: (event) => {
+              event.preventDefault();
+              this._saveEffect();
+            },
+          },
+          ref("effectWhichField", text("Device", choose("effectWhich", ({ target }) => this._chooseEffect(target.value)))),
+          text("Name", ref("effect_name", el("input", { type: "text", maxLength: 60, autocomplete: "off", oninput: edit("name", ({ value }) => value) }))),
+          text("What is it?", choose("effect_kind", edit("kind", ({ value }) => value))),
+          el(
+            "label",
+            { className: "field" },
+            "Model from xLights",
+            choose("effect_place", ({ target }) => this._editEffect({ place: target.value, channel: 1 })),
+            ref("effectPlaceHint", el("small")),
+          ),
+          ref("effectChannelField", el("label", { className: "field" }, ref("effectChannelLabel", el("span")), number("channel", 8388608), ref("effectChannelHint", el("small")))),
+          ref("effectLowField", el("label", { className: "field" }, "Value for the least", number("low", 255))),
+          el("label", { className: "field" }, ref("effectHighLabel", el("span")), number("high", 255), ref("effectValueHint", el("small"))),
+          ref(
+            "effectDimField",
+            el(
+              "label",
+              { className: "lasting" },
+              ref("effect_undimmed", el("input", { type: "checkbox", onchange: edit("undimmed", ({ checked }) => checked) })),
+              el("span", {}, "Leave it alone when the lights are dimmed", ref("effectDimHint", el("small"))),
+            ),
+          ),
+          ref("effectPresets", el("p", { className: "muted" }, "FPP gets two command presets for this device, so that it ends each run by itself, even if Home Assistant is gone by then. Their names begin with \u201cHome Assistant\u201d.")),
+          el(
+            "div",
+            { className: "row" },
+            ref("effectSave", el("button", { className: "grow main" }, "Save")),
+            ref("effectTry", el("button", { type: "button", className: "grow", onclick: () => this._tryEffect() }, `Try it for ${TRY} seconds`)),
+            ref("effectRemove", el("button", { type: "button", className: "grow", onclick: () => this._removeEffect() }, "Remove")),
+          ),
+          ref("effectSaid", el("p", { className: "muted", role: "status", hidden: true })),
+        ),
+      ),
+    );
+    this._effectNodes = new Map();
+  }
+
+  _updateEffects() {
+    const player = this._main?.ids["sensor.show_check"];
+    this._effectsWanted = Boolean(player) && this._config.blocks.includes("effects");
+    this._followEffects();
+    const admin = this._hass.user?.is_admin !== false;
+    if (this._offer("effects", this._effectsWanted && this._effects && (admin || this._listEffects().length))) this._showEffects();
+  }
+
+  /** Get the devices of all controllers, and again when something happens with them. */
+  _followEffects() {
+    const wanted = this.isConnected && Boolean(this._effectsWanted);
+    if (wanted === Boolean(this._stopEffects)) return;
+    this._stopEffects?.then((stop) => stop()).catch(() => undefined);
+    this._stopEffects = this._effects = undefined;
+    if (!wanted) return;
+    const stop = (this._stopEffects = this._hass.connection.subscribeMessage(
+      (effects) => {
+        if (stop !== this._stopEffects) return;
+        this._effects = effects;
+        this._update();
+      },
+      { type: `${PLATFORM}/effects` },
+    ));
+    stop.catch(() => undefined); // Until Home Assistant restarts, it does not know them.
+  }
+
+  /** The devices of the controllers on this card */
+  _listEffects() {
+    return (this._controllers ?? []).flatMap(({ id }) => {
+      const { effects = [], online, name: controller } = this._effects?.[id] ?? {};
+      return effects.map((effect) => ({ ...effect, id: `${id}/${effect.key}`, device: id, online, controller }));
+    });
+  }
+
+  _showEffects() {
+    const { _refs: refs } = this;
+    const effects = this._listEffects();
+    const admin = this._hass.user?.is_admin !== false;
+    for (const [id, node] of this._effectNodes) {
+      if (effects.some((effect) => effect.id === id)) continue;
+      node.item.remove();
+      this._effectNodes.delete(id);
+    }
+    effects.forEach((effect, index) => {
+      let node = this._effectNodes.get(effect.id);
+      if (!node) this._effectNodes.set(effect.id, (node = this._buildEffect()));
+      if (refs.effectRows.children[index] !== node.item) refs.effectRows.insertBefore(node.item, refs.effectRows.children[index] ?? null);
+      this._showEffect(node, effect);
+    });
+    setHidden(refs.effectRows, !effects.length);
+    setHidden(refs.effectNote, effects.length > 0);
+    setHidden(refs.effectButton, !admin);
+    if (!refs.effectForm.hidden) this._showEffectForm();
+    const runs = effects.filter((effect) => this._leftOf(effect));
+    const off = effects.filter((effect) => effect.off);
+    setText(
+      this._blocks.effects.summary,
+      runs.length ? `${runs[0].name}, ${clock(this._leftOf(runs[0]))}` : off.length > 1 ? `${off.length} are off` : off.length ? `${off[0].name}: off` : "",
+    );
+  }
+
+  /** How many seconds a run still takes */
+  _leftOf({ until }) {
+    return until ? Math.max(Math.ceil(until - Date.now() / 1000), 0) : 0;
+  }
+
+  _buildEffect() {
+    const node = {};
+    const mode = (off, label) => el("button", { type: "button", onclick: () => this._setEffect(node, { off }) }, label);
+    const output = el("output");
+    const input = el("input", {
+      type: "range",
+      min: 5,
+      max: 100,
+      step: 5,
+      oninput: () => showLevel(input, output),
+      onchange: () => {
+        this._held = undefined;
+        this._setEffect(node, { amount: Number(input.value) });
+      },
+      onpointerdown: () => (this._held = input),
+      onpointerup: () => (this._held = undefined),
+    });
+    Object.assign(node, {
+      icon: el("ha-icon", {}),
+      name: el("span"),
+      status: el("small"),
+      show: mode(false, "With the show"),
+      off: mode(true, "Off"),
+      input,
+      output,
+      amount: el("div", { className: "level" }, el("span", {}, "Amount"), output, input),
+      verb: el("span"),
+      times: RUNS.map(([seconds, label]) => el("button", { type: "button", onclick: () => this._runEffect(node, seconds) }, label)),
+      stop: el("button", { type: "button", className: "stop", onclick: () => this._runEffect(node, 0) }, "Stop now"),
+    });
+    node.runs = el("div", { className: "runs", role: "group" }, node.stop, node.verb, ...node.times);
+    node.modes = el("div", { className: "psatimes", role: "group" }, node.show, node.off);
+    node.item = el("div", { className: "device" }, el("div", { className: "head" }, node.icon, el("div", {}, node.name, node.status)), node.modes, node.amount, node.runs);
+    return node;
+  }
+
+  _showEffect(node, effect) {
+    const { name, kind, off, online, controller, missing: gone, runs, amount } = effect;
+    const { icon, verb, amount: hasAmount } = EFFECTS[kind];
+    const left = this._leftOf(effect);
+    node.effect = effect;
+    if (node.icon.getAttribute("icon") !== icon) node.icon.setAttribute("icon", icon);
+    setText(node.name, name);
+    let status = off ? "Off, also during the show" : "Follows the show";
+    if (left) status = `On for another ${clock(left)}${off ? ", then off again" : ", then with the show"}`;
+    else if (gone) status = "FPP does not have its channel any more. Upload the models from xLights, or set it up again";
+    else if (!online) status = off ? `Off, as soon as ${controller} is on` : `${controller} is not on`;
+    setText(node.status, status);
+    node.status.classList.toggle("bad", Boolean(gone) && !left);
+    node.item.classList.toggle("running", left > 0);
+    node.modes.setAttribute("aria-label", name);
+    // While it runs, neither of them is what it does.
+    node.show.setAttribute("aria-pressed", String(!left && !off));
+    node.off.setAttribute("aria-pressed", String(!left && off));
+    setHidden(node.amount, !hasAmount || !runs);
+    if (this._held !== node.input) {
+      node.input.value = amount;
+      node.input.setAttribute("aria-label", `Amount of ${name}`);
+      showLevel(node.input, node.output);
+    }
+    setHidden(node.runs, !runs);
+    setText(node.verb, left ? "From now on" : `${verb} for`);
+    node.runs.setAttribute("aria-label", `Run ${name} for`);
+    setHidden(node.stop, !left);
+    for (const button of [...node.times, node.stop]) button.disabled = !online || Boolean(gone);
+  }
+
+  async _askEffects(kind, device, data) {
+    this._tellEffect();
+    try {
+      return (await this._hass.callWS({ type: `${PLATFORM}/effects/${kind}`, device_id: device, ...data })) ?? {};
+    } catch (error) {
+      this._tellEffect(error?.message || "This did not work: no answer");
+      return undefined;
+    }
+  }
+
+  _tellEffect(text = "") {
+    setText(this._refs.effectError, text);
+    setHidden(this._refs.effectError, !text);
+  }
+
+  _setEffect({ effect }, change) {
+    return this._askEffects("set", effect.device, { key: effect.key, ...change });
+  }
+
+  _runEffect({ effect }, seconds) {
+    return this._askEffects("run", effect.device, { key: effect.key, seconds });
+  }
+
+  _toggleEffectForm() {
+    const { effectForm: form, effectButton: button } = this._refs;
+    const open = form.hidden;
+    setHidden(form, !open);
+    button.setAttribute("aria-expanded", String(open));
+    this._chooseEffect("");
+  }
+
+  /** Set up another one, or the first one if there is none. */
+  _chooseEffect(id) {
+    this._effectId = id;
+    this._effectDraft = {};
+    this._sayEffect();
+    this._tellEffect();
+    if (!this._refs.effectForm.hidden) this._showEffectForm();
+  }
+
+  _sayEffect(text = "") {
+    setText(this._refs.effectSaid, text);
+    setHidden(this._refs.effectSaid, !text);
+  }
+
+  _editEffect(change) {
+    this._sayEffect();
+    this._effectDraft = { ...this._effectDraft, ...change };
+    this._showEffectForm();
+  }
+
+  /** The form as it is now: what is saved, with what someone changed */
+  _effectAsForm() {
+    const saved = this._listEffects().find(({ id }) => id === this._effectId);
+    const usual = { name: "", kind: "snow", channel: 1, low: 1, high: 255, undimmed: true, place: "" };
+    if (!saved) return { form: { ...usual, ...this._effectDraft } };
+    const { name, kind, channel, low, high, undimmed, model, device } = saved;
+    return { saved, form: { name, kind, channel, low, high, undimmed, place: JSON.stringify([device, model]), ...this._effectDraft } };
+  }
+
+  _showEffectForm() {
+    const { _refs: refs } = this;
+    const { form, saved } = this._effectAsForm();
+    const effects = this._listEffects();
+    const several = this._controllers.length > 1;
+    setHidden(refs.effectWhichField, !effects.length);
+    setOptions(refs.effectWhich, [["", "Add another one"], ...effects.map(({ id, name }) => [id, name])], saved ? this._effectId : "");
+    const active = this.shadowRoot.activeElement;
+    for (const name of ["name", "channel", "low", "high"]) {
+      const input = refs[`effect_${name}`];
+      if (input !== active && input.value !== String(form[name])) input.value = form[name];
+    }
+    setOptions(refs.effect_kind, Object.entries(EFFECTS).map(([kind, { label }]) => [kind, label]), form.kind);
+
+    // DMX devices have single channels in xLights, so these are first.
+    const at = (name) => (several ? `, ${name}` : "");
+    const places = this._controllers.flatMap(({ id }) => {
+      const { name, models = [] } = this._effects?.[id] ?? {};
+      if (!name || (saved && saved.device !== id)) return [];
+      return [
+        ...models.map(({ name: model, channels, single }) => ({ id: [id, model], order: single ? 0 : 1, label: `${model}, ${channels} channel${channels > 1 ? "s" : ""}${at(name)}` })),
+        { id: [id, null], order: 2, label: `Enter a channel of ${name}` },
+      ];
+    });
+    const options = places.sort((one, other) => one.order - other.order).map(({ id, label }) => [JSON.stringify(id), label]);
+    if (form.place && !options.some(([id]) => id === form.place)) options.push([form.place, JSON.parse(form.place)[1] ?? "Not there"]);
+    setOptions(refs.effect_place, [["", "Choose one"], ...options], form.place);
+    const [device, model] = form.place ? JSON.parse(form.place) : [];
+    const known = this._effects?.[device];
+    const channels = known?.models.find(({ name }) => name === model)?.channels;
+    const direct = Boolean(form.place) && model === null;
+    setText(
+      refs.effectPlaceHint,
+      direct
+        ? "Without a model, it can only be turned off. Runs need one."
+        : "It is not there? Upload the models with FPP Connect in xLights. For a device on a Falcon or Genius controller, take the FPP that sends to it.",
+    );
+
+    const light = form.kind === "light";
+    const { amount } = EFFECTS[form.kind];
+    setHidden(refs.effectChannelField, !form.place || channels === 1);
+    setText(refs.effectChannelLabel, light ? "Channel of its dimmer" : "Channel that turns it on");
+    setText(
+      refs.effectChannelHint,
+      direct ? "The number of the channel in FPP, not in DMX." : `${channels ? `From 1 to ${channels}, counted` : "Counted"} within the device, as in its manual.`,
+    );
+    setHidden(refs.effectLowField, !amount);
+    setText(refs.effectHighLabel, amount ? "Value for the most" : light ? "Value for full brightness" : "Value for on");
+    setText(
+      refs.effectValueHint,
+      amount ? "From 1 to 255, see the manual of the device. Many begin above 10, and some need more than 190 to run all the time." : "From 1 to 255. Usually 255 is right.",
+    );
+    setHidden(refs.effectDimField, !known?.dims);
+    refs.effect_undimmed.disabled = !known?.leaves_out;
+    refs.effect_undimmed.checked = Boolean(known?.leaves_out && form.undimmed);
+    setText(
+      refs.effectDimHint,
+      !known?.leaves_out
+        ? "This version of FPP's brightness plugin cannot do that. So dimming the lights also changes this device."
+        : light
+          ? "Dimming would also move it. Only its dimmer still dims."
+          : "Dimming would make it weaker, or stop it.",
+    );
+    setHidden(refs.effectPresets, direct || !form.place);
+
+    const valid = (value, most) => Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= most;
+    const ready =
+      form.name.trim() && form.place && valid(form.channel, channels ?? 8388608) && valid(form.high, 255) && (!amount || (valid(form.low, 255) && Number(form.low) <= Number(form.high)));
+    const changed = !saved || Object.keys(this._effectDraft).length > 0;
+    refs.effectSave.disabled = Boolean(this._savingEffect) || !ready || !changed || !known?.online;
+    if (form.place && !known?.online) this._sayEffect(`Turn on ${known?.name ?? "the controller"} to change this.`);
+    setHidden(refs.effectTry, !saved || !saved.model);
+    refs.effectTry.disabled = changed || !saved?.online || this._leftOf(saved ?? {}) > 0;
+    setHidden(refs.effectRemove, !saved);
+    refs.effectRemove.disabled = Boolean(this._savingEffect) || !saved?.online;
+  }
+
+  async _saveEffect() {
+    if (this._refs.effectSave.disabled) return;
+    const { form, saved } = this._effectAsForm();
+    const [device, model] = JSON.parse(form.place);
+    const { amount } = EFFECTS[form.kind];
+    this._savingEffect = true;
+    this._showEffectForm();
+    const done = await this._askEffects("save", device, {
+      ...(saved ? { key: saved.key } : {}),
+      effect: {
+        name: form.name.trim(),
+        kind: form.kind,
+        model,
+        channel: Number(form.channel),
+        low: amount ? Number(form.low) : 1,
+        high: Number(form.high),
+      },
+      ...(this._effects?.[device]?.leaves_out ? { undimmed: Boolean(form.undimmed) } : {}),
+    });
+    this._savingEffect = false;
+    if (done) {
+      this._effectId = `${device}/${done.key}`;
+      this._effectDraft = {};
+      this._sayEffect(model === null ? "Saved." : "Saved. Try it to see whether everything is right.");
+    }
+    this._showEffectForm();
+  }
+
+  async _tryEffect() {
+    const { saved } = this._effectAsForm();
+    if (saved && (await this._askEffects("run", saved.device, { key: saved.key, seconds: TRY }))) {
+      this._sayEffect(`${saved.name} is on for ${TRY} seconds. If nothing happens, check the channel and the values.`);
+    }
+  }
+
+  async _removeEffect() {
+    const { saved } = this._effectAsForm();
+    this._savingEffect = true;
+    this._showEffectForm();
+    const done = saved && (await this._askEffects("remove", saved.device, { key: saved.key }));
+    this._savingEffect = false;
+    if (done) this._chooseEffect("");
+    else this._showEffectForm();
   }
 
   _buildHelp(ref, block) {
@@ -6954,6 +7373,7 @@ class FppCard extends HTMLElement {
       setText(refs.elapsed, clock(elapsed));
       setText(refs.length, clock(duration));
     }
+    if (this._listEffects().some(({ until }) => until)) this._showEffects();
     const box = refs.strandBox;
     box.setAttribute("aria-label", "Progress of the current item");
     box.setAttribute("aria-valuenow", String(Math.round(progress * 100)));

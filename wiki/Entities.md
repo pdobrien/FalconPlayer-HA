@@ -34,6 +34,7 @@ Titles and artists come from Remote Falcon, from the tags of your media files, o
 | Brightness of all controllers | On a player: one level for the player and its remotes, unless you chose not to link them, see [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness) |
 | Volume of all controllers | The same for the volume, if you [chose to link it](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#volume) |
 | Brightness by daylight | A switch, if you chose that in the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#brightness-by-daylight). It is off while someone chose another brightness for the show, and the `paused` attribute is then `true`. The `goal` attribute has the brightness for the light outside |
+| Effects, such as Snow machine | A select with "With the show" and "Off" for each device that you [set up](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects), with the attributes `running` and `runs_until`. For snow and fog also a number, how much a run makes |
 | Check pixels, Pixels | On boards that measure the current: counts the pixels that respond, and turns on when some do not. See [Check pixels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-pixels) |
 
 ## Health

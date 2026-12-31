@@ -12,6 +12,7 @@
 - [Start and end of a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show)
 - [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show)
 - [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs)
+- [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects)
 - [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness)
 - [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts)
 - [Other controllers](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers)

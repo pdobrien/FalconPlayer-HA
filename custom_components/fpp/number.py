@@ -19,6 +19,7 @@ from .coordinator import (
     FppStatusCoordinator,
 )
 from .daylight import DATA_DAYLIGHT
+from .effects import AMOUNTS, DATA_EFFECTS, Effect, effects_of
 from .entity import FppEntity, async_add_as_found, async_remove_entities, is_remote
 from .levels import BRIGHTNESS, DATA_LEVELS, DATA_VOLUMES, LevelStore
 
@@ -39,6 +40,13 @@ async def async_setup_entry(
         async_add_entities,
         lambda: ["brightness"] if hardware.data.brightness is not None else [],
         lambda _: [FppShowBrightness(entry)],
+    )
+    async_add_as_found(
+        entry,
+        entry.runtime_data.status,
+        async_add_entities,
+        lambda: [e.key for e in effects_of(entry) if e.kind in AMOUNTS],
+        lambda key: [FppEffectAmount(entry, key)],
     )
     for store in (hass.data[DATA_LEVELS], hass.data[DATA_VOLUMES]):
         if is_remote(entry) or store.mode(entry) == LINK_OFF:
@@ -98,6 +106,47 @@ class FppTestBrightness(FppEntity[FppStatusCoordinator], NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         """Set the brightness, also of a running test."""
         await self._tester.async_set_brightness(round(value))
+
+
+class FppEffectAmount(FppEntity[FppStatusCoordinator], NumberEntity):
+    """How much snow a machine makes when somebody runs it."""
+
+    _attr_mode = NumberMode.SLIDER
+    _attr_native_max_value = 100
+    _attr_native_min_value = 1
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_translation_key = "effect_amount"
+
+    def __init__(self, entry: FppConfigEntry, key: str) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.status, f"effect_{key}_amount")
+        self._entry, self._key = entry, key
+
+    async def async_added_to_hass(self) -> None:
+        """Follow what people want."""
+        await super().async_added_to_hass()
+        effects = self.hass.data[DATA_EFFECTS]
+        self.async_on_remove(effects.async_listen(self.async_write_ha_state))
+
+    @property
+    def _effect(self) -> Effect | None:
+        """Return the device. It may be removed at any moment."""
+        return next((e for e in effects_of(self._entry) if e.key == self._key), None)
+
+    @property
+    def name(self) -> str | None:
+        """Return what people call it."""
+        return f"{self._effect.name} amount" if self._effect else None
+
+    @property
+    def native_value(self) -> int:
+        """Return the amount."""
+        return self.hass.data[DATA_EFFECTS].wish(self._entry, self._key).amount
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Set the amount, also while it runs."""
+        effects = self.hass.data[DATA_EFFECTS]
+        await effects.async_set_amount(self._entry, self._key, round(value))
 
 
 class FppShowBrightness(FppEntity[FppHardwareCoordinator], NumberEntity):

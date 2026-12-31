@@ -21,6 +21,10 @@ It has the song, the string of lights that shows how far it is, and everything t
 
 Short announcements between the songs, such as the radio station to tune to. Play one after the current song or right now, with a tap. With the FPP plugin Announcement Assistant, also over the music. See [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs).
 
+## Effects
+
+Snow machines, fog, bubbles, moving heads and relays that your show controls. Keep one off, or run it for some minutes. FPP ends that by itself. See [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects).
+
 ## Show timing
 
 - When a show starts or ends at another time than usual, for once, that is at the top.
@@ -227,4 +231,4 @@ playlists: true  # start playlists and sequences
 presets: true
 ```
 
-Version 0.19.0 divided `show` and `play` into more blocks. So a list from before gets the new ones by itself: `check` with `show`, `volume` and `brightness` with `play`, `timing` with either, and `alerts` with `show` if there is a weather entity. Version 0.22.0 added `history`, which joins `logs` in the same way. Version 0.33.0 added `help`, at the end of each list with both `show` and `play`. To leave one out, add for example `timing: false`. The settings of the card do that by themselves. The old names `switches`, `automations` and `daylight` still work, for `entities` and `brightness`.
+Version 0.19.0 divided `show` and `play` into more blocks. So a list from before gets the new ones by itself: `check` with `show`, `volume` and `brightness` with `play`, `timing` with either, and `alerts` with `show` if there is a weather entity. Version 0.22.0 added `history`, which joins `logs` in the same way. Version 0.33.0 added `help`, at the end of each list with both `show` and `play`. Version 0.34.0 added `effects`, which comes with `play`. To leave one out, add for example `timing: false`. The settings of the card do that by themselves. The old names `switches`, `automations` and `daylight` still work, for `entities` and `brightness`.

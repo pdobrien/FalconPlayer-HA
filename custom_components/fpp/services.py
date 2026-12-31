@@ -6,12 +6,15 @@ controllers, a whole area, or a label.
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from homeassistant.components.media_player import DOMAIN as MEDIA_PLAYER_DOMAIN
 from homeassistant.core import HomeAssistant, SupportsResponse, callback
 from homeassistant.helpers import config_validation as cv, service
 import voluptuous as vol
 
 from .const import DOMAIN
+from .effects import LONGEST
 from .psa import AFTER_SONG, NOW
 from .testing import DEFAULT_PATTERN, DEFAULT_SPEED, MAX_SPEED, MIN_SPEED, PATTERNS
 from .times import MAX_MINUTES
@@ -127,6 +130,29 @@ def async_setup_services(hass: HomeAssistant) -> None:
         entity_domain=MEDIA_PLAYER_DOMAIN,
         schema=None,
         func="async_stop_announcement",
+    )
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        "run_effect",
+        entity_domain=MEDIA_PLAYER_DOMAIN,
+        schema={
+            vol.Required("name"): cv.string,
+            vol.Required("duration"): vol.All(
+                cv.positive_time_period,
+                vol.Range(min=timedelta(seconds=1), max=timedelta(seconds=LONGEST)),
+            ),
+            vol.Optional("amount"): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+        },
+        func="async_run_effect",
+    )
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        "stop_effect",
+        entity_domain=MEDIA_PLAYER_DOMAIN,
+        schema={vol.Required("name"): cv.string},
+        func="async_stop_effect",
     )
     service.async_register_platform_entity_service(
         hass,

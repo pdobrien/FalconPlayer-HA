@@ -51,6 +51,7 @@ CONF_THINGS: Final = "things"
 # How long a controller may take to start after its outlet went on
 START_TIME: Final = timedelta(minutes=5)
 STILL_STARTING: Final = " is still starting"
+CONF_EFFECTS: Final = "effects"
 CONF_PSAS: Final = "psas"
 # Those that someone took out, so that Remote Falcon does not bring them back
 CONF_PSAS_LEFT_OUT: Final = "psas_left_out"
@@ -201,6 +202,10 @@ CMD_PREV: Final = "Prev Playlist Item"
 CMD_VOLUME: Final = "Volume Set"
 CMD_REPEAT: Final = "Set Playlist Repeat"
 CMD_PRESET: Final = "Trigger Command Preset"
+# Our own command presets, which are for FPP and not for people
+OUR_PRESET: Final = "Home Assistant: "
+OUR_PRESET_ENDS: Final = (" stops", " follows the show")
+CMD_PRESET_LATER: Final = "Trigger Command Preset In Future"
 CMD_NEXT_SCHEDULED: Final = "Start Next Scheduled Item"
 CMD_EXTEND: Final = "Extend Schedule"
 CMD_TEST_START: Final = "Test Start"
@@ -211,6 +216,9 @@ CMD_PORT: Final = "Set Port Status"
 CMD_COUNT_PIXELS: Final = "Check Pixel Count"
 CMD_BRIGHTNESS: Final = "Brightness"  # from the fpp-brightness plugin
 MAX_BRIGHTNESS: Final = 200
+# Its newer versions can leave channels alone, such as those that move a head.
+CMD_DO_NOT_DIM: Final = "Brightness Exclude Add"
+CMD_DIM: Final = "Brightness Exclude Remove"
 CMD_MODEL_FILL: Final = "Overlay Model Fill"
 CMD_MODEL_CLEAR: Final = "Overlay Model Clear"
 CMD_MODEL_STATE: Final = "Overlay Model State"

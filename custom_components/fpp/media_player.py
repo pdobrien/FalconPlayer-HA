@@ -43,6 +43,7 @@ from .const import (
     STATE_PAUSED,
 )
 from .coordinator import FppConfigEntry, FppStatusCoordinator
+from .effects import DATA_EFFECTS
 from .entity import FppEntity, is_remote
 from .levels import DATA_VOLUMES
 from .plugins import SongName, name_song
@@ -434,6 +435,21 @@ class FppMediaPlayer(FppEntity[FppStatusCoordinator], MediaPlayerEntity):
         """Play an announcement over the music."""
         voices = self.hass.data[DATA_VOICES]
         await voices.get(self.coordinator.config_entry).async_play(name)
+
+    async def async_run_effect(
+        self, name: str, duration: timedelta, amount: int | None = None
+    ) -> None:
+        """Run a device such as a snow machine for some time."""
+        effects = self.hass.data[DATA_EFFECTS]
+        entry, key = effects.async_find(self.coordinator.config_entry, name)
+        await effects.async_run(entry, key, duration.total_seconds(), amount)
+
+    async def async_stop_effect(self, name: str) -> None:
+        """End that before its time."""
+        effects = self.hass.data[DATA_EFFECTS]
+        await effects.async_stop(
+            *effects.async_find(self.coordinator.config_entry, name)
+        )
 
     async def async_stop_announcement(self) -> None:
         """Stop the announcement that plays over the music."""

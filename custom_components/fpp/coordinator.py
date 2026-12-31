@@ -152,7 +152,7 @@ class FppHardwareData:
 
 
 @contextmanager
-def _tell_errors(command: str) -> Iterator[None]:
+def tell_errors(command: str) -> Iterator[None]:
     """Turn errors into messages for the person who wanted this."""
     try:
         yield
@@ -339,14 +339,14 @@ class FppStatusCoordinator(FppCoordinator[FppStatus]):
 
     async def async_command(self, command: str, *args: Any) -> str:
         """Run an FPP command, then refresh."""
-        with _tell_errors(command):
+        with tell_errors(command):
             result = await self.client.run_command(command, *args)
         await self.async_request_refresh()
         return result
 
     async def async_set_dark(self, ranges: list[tuple[int, int]], dark: bool) -> None:
         """Keep channels dark, or let them go again."""
-        with _tell_errors("Overlay range"):
+        with tell_errors("Overlay range"):
             await self.client.set_dark(ranges, dark)
 
     async def async_system_action(self, path: str) -> None:
