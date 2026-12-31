@@ -13,6 +13,17 @@ published="$2"
 bot="github-actions[bot]"
 last="$(git -C "$published" log --max-count=1 --fixed-strings --author="$bot" --format=%H)"
 
+# Whether the folder had exactly this text at some point since the last run
+is_known() {
+  local since page="$1" text="$2"
+  since="$(git -C "$published" log --max-count=1 --format=%s "$last")"
+  since="${since##* }"
+  if ! git merge-base --is-ancestor "$since" HEAD 2> /dev/null; then
+    return 1
+  fi
+  git rev-list --objects "$since..HEAD" -- "$page" | cut --delimiter=" " --fields=1 | grep --line-regexp "$(git hash-object "$text")" > /dev/null
+}
+
 merge() {
   if [ -z "$last" ]; then
     echo "::error::The wiki has no commit of $bot to compare with"
@@ -35,6 +46,8 @@ merge() {
         echo "::error::$page was deleted on the wiki, and changed in the folder"
         failed=1
       fi
+    elif is_known "$ours" "$theirs"; then
+      echo "Already in the folder: $page"
     elif [ ! -e "$ours" ] && [ -s "$base" ]; then
       echo "::error::$page was changed on the wiki, and deleted in the folder"
       failed=1
@@ -51,7 +64,7 @@ merge() {
   done < <(git -C "$published" diff --name-only --no-renames -z "$last" HEAD)
   rm "$base" "$theirs"
   if [ "$failed" = 1 ]; then
-    echo "Nothing was changed. Put both changes into the folder wiki, and copy the page to the wiki."
+    echo "Nothing was changed. Commit the page from the wiki to the folder first, and then the page with both changes."
     exit 1
   fi
 }

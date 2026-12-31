@@ -31,6 +31,7 @@ jobs:
         with:
           # What is there now, also after waiting for another run
           ref: main
+          fetch-depth: 0
           persist-credentials: false
       - name: Get the wiki
         run: |
