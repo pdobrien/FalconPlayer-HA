@@ -151,6 +151,14 @@ class FppHardwareData:
         return [port.name for port in self.ports.values() if port.fuse_ok is False]
 
 
+def has_restarted(before: float | None, now: float | None) -> bool:
+    """Return whether FPP started again, by when it says that it did.
+
+    That can take less time than between two questions. It tells whole seconds.
+    """
+    return before is not None and now is not None and now - before > 5
+
+
 @contextmanager
 def tell_errors(command: str) -> Iterator[None]:
     """Turn errors into messages for the person who wanted this."""

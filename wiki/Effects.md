@@ -137,7 +137,7 @@ actions:
 
 ## How it works
 
-**Off** holds the one channel at 0, with `overlays/range/…`, as with the [props that you turn off](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card). FPP forgets that when it restarts, so Home Assistant tells it again, at the latest after a minute. A device that waits for someone is kept off in the same way.
+**Off** holds the one channel at 0, with `overlays/range/…`, as with the [props that you turn off](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card). FPP forgets that when it restarts, so Home Assistant tells it again as soon as it notices the restart, usually within seconds. A device that waits for someone is kept off in the same way.
 
 **A run** draws the value into the model of the device with FPP's pixel overlays, and leaves its other channels to the show. FPP's own command `Trigger Command Preset In Future` ends it. Each timer has an identifier, and setting it again replaces the one before, so the last choice counts.
 

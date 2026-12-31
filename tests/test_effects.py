@@ -12,6 +12,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 import pytest
 
 from custom_components.fpp import effects as module
@@ -62,6 +63,19 @@ class Dmx(FakeFpp):
         self.known: Any = self.file_of_presets
         self.saved_at = -1
         self.extra_commands = [LATER, LEAVE, DIM]
+        # Since when it runs, if it tells
+        self.up_at: float | None = None
+
+    def status(self) -> dict[str, Any]:
+        """Return the status, with how long it runs."""
+        up = {} if self.up_at is None else {"uptimeTotalSeconds": int(self.up)}
+        return super().status() | up
+
+    @property
+    def up(self) -> float:
+        """Return how long it runs."""
+        assert self.up_at is not None
+        return dt_util.utcnow().timestamp() - self.up_at
 
     def frame(self) -> dict[int, int]:
         """Return what goes to the devices now."""
@@ -463,6 +477,21 @@ async def test_restarts(yard: Yard) -> None:
     assert yard.about(snow)["until"] is None
     assert fpp.value() == 0
     assert fpp.ranges == {"4106-4106": 0}
+
+
+async def test_restart_between_two_questions(yard: Yard) -> None:
+    """FPP starts again within seconds, and nobody sees it away."""
+    fpp = yard.fpp
+    fpp.state, fpp.up_at = "playing", dt_util.utcnow().timestamp() - 900
+    key = await yard.save(SNOW)
+    await yard.ask("set", key=key, off=True)
+    await yard.go(10)
+    fpp.restart()
+    assert not fpp.ranges
+    # Its answer after that is another one than before.
+    fpp.state, fpp.up_at = "idle", dt_util.utcnow().timestamp()
+    await yard.go(10)
+    assert fpp.ranges == {"4001-4001": 0}
 
 
 async def test_wishes_while_the_controller_is_off(yard: Yard) -> None:

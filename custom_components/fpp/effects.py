@@ -82,7 +82,7 @@ from .const import (
     OUR_PRESET,
     OUR_PRESET_ENDS,
 )
-from .coordinator import FppConfigEntry, tell_errors
+from .coordinator import FppConfigEntry, has_restarted, tell_errors
 from .entity import async_remove_entities, base_id, device_id, is_remote
 from .journal import DATA_JOURNALS
 from .logs import FPP
@@ -765,6 +765,7 @@ class Effects:
         """Tell a controller again what stays off, for as long as it is loaded."""
         status = entry.runtime_data.status
         ready = False
+        up_since = status.data.up_since
         watched: set[str] = set()
         stop_watching: CALLBACK_TYPE | None = None
 
@@ -796,12 +797,16 @@ class Effects:
 
         @callback
         def look() -> None:
-            nonlocal ready
+            nonlocal ready, up_since
             watch()
             was_ready, ready = ready, _ready(entry)
+            was_up, up_since = up_since, status.data.up_since or up_since
             if ready is not was_ready:
                 remind()
                 self.async_tell()
+            elif has_restarted(was_up, up_since):
+                # It forgot everything.
+                remind()
 
         removers = [
             status.async_add_listener(look),

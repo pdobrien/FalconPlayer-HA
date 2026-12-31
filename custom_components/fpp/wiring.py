@@ -17,7 +17,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from .api import FppError, FppLights, FppPort
 from .const import CMD_PORT, DOMAIN, LOGGER
-from .coordinator import FppConfigEntry, find_device
+from .coordinator import FppConfigEntry, find_device, has_restarted
 
 SAVE_DELAY = 10
 # FPP forgets what is turned off when it restarts, so tell it again.
@@ -147,6 +147,7 @@ class WiringStore:
         tester = entry.runtime_data.tester
         key = entry.entry_id
         ready = testing = False
+        up_since: float | None = None
         shown: Any = None
 
         @callback
@@ -182,9 +183,10 @@ class WiringStore:
 
         @callback
         def watch() -> None:
-            nonlocal ready, testing, shown
+            nonlocal ready, testing, shown, up_since
             was_ready, ready = ready, status.answers and status.data.running
-            if ready and not was_ready:
+            was_up, up_since = up_since, status.data.up_since or up_since
+            if ready and (not was_ready or has_restarted(was_up, up_since)):
                 remind()
             if testing and not status.data.testing:
                 tester.wired = None  # Someone may have stopped it in FPP.
