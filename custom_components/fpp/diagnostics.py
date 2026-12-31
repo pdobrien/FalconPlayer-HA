@@ -55,6 +55,7 @@ TO_REDACT = {
     "dns_name",
     "host_name",
     "ip",
+    "outlet",
     "uuid",
 }
 

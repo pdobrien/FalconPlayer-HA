@@ -57,7 +57,14 @@ A model that you uploaded a moment ago can take a minute to appear. If you renam
 - **Snow for** 30 seconds, 2, 5 or 10 minutes turns it on right away, during a show or without one. **Stop now** ends it. Afterwards, it is off or follows the show, as before.
 - **Amount** is how much snow or fog a run makes. What the show does stays as it is in your sequences.
 
-The outlet of a machine has to be on for all of this. You can [add it as well](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power), so that the check tells you when it has no power.
+### Its outlet
+
+If a smart plug powers the device, tell which one. As soon as you save a device, it is listed under **Outlet assignments** in **Home Assistant entities**, together with your [controllers and receivers](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power). Choose its outlet, or **Permanently powered**. Without a smart plug, you can leave it at *Not known*. While its outlet is off:
+
+- The device on the card tells that it has no power, and you cannot run it. The action `fpp.run_effect` fails and names the outlet.
+- The preshow check tells it, and so does a message during a show. If you set the device to **Off**, it needs no power, and nobody tells you.
+
+The integration never turns the outlet on or off for a device. Your automations do that, as for the controllers. Changing the device later keeps its outlet.
 
 ### When you change your mind
 

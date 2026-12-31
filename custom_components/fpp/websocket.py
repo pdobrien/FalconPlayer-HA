@@ -89,6 +89,7 @@ from .const import (
 )
 from .coordinator import FppConfigEntry, find_device
 from .daylight import DATA_DAYLIGHT
+from .effects import async_choose_outlet, effects_of
 from .entity import device_id
 from .favorites import DATA_FAVORITES
 from .history import DATA_HISTORIES
@@ -891,6 +892,15 @@ def ws_power(
                     for receiver in async_receivers(hass, entry)
                 ],
                 "things": [asdict(thing) for thing in async_things(entry)],
+                "effects": [
+                    {
+                        "key": effect.key,
+                        "name": effect.name,
+                        "kind": effect.kind,
+                        "outlet": effect.outlet,
+                    }
+                    for effect in effects_of(entry)
+                ],
                 "boards": [
                     {
                         **asdict(board),
@@ -974,7 +984,9 @@ def ws_power(
         vol.Optional("receiver"): str,
         # A WLED board or one of another maker in the show of this player. With a
         # receiver as well, this is about that receiver of the board.
-        vol.Optional("board"): str,
+        vol.Exclusive("board", "what"): str,
+        # A device such as a snow machine
+        vol.Exclusive("effect", "what"): str,
         # None when nobody has to know
         vol.Required("outlet"): vol.Any(None, ALWAYS, cv.entity_domain(POWER_DOMAINS)),
     }
@@ -984,8 +996,12 @@ def ws_power(
 def ws_choose_power(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Choose the outlet of a controller, a receiver or a WLED board."""
+    """Choose the outlet of a controller, a receiver, a board or an effect."""
     entry = _controllers(hass).get(msg["device_id"])
+    if entry and any(one.key == msg.get("effect") for one in effects_of(entry)):
+        async_choose_outlet(hass, entry, msg["effect"], msg["outlet"])
+        connection.send_result(msg["id"])
+        return
     receiver, board = msg.get("receiver"), msg.get("board")
     boards = {item.device: item for item in async_boards(hass, entry)} if entry else {}
     others = {item.key: asdict(item) for item in async_others(entry)} if entry else {}
@@ -996,6 +1012,7 @@ def ws_choose_power(
         known = set(async_board_receivers(hass, entry, OtherBoard(**others[board])))
     if (
         entry is None
+        or "effect" in msg
         or (receiver is not None and receiver not in known)
         or (board is not None and board not in boards | others)
     ):

@@ -15,7 +15,8 @@ from homeassistant.helpers import entity_registry as er
 import pytest
 
 from custom_components.fpp import effects as module
-from custom_components.fpp.check import DATA_CHECKS
+from custom_components.fpp.check import DATA_CHECKS, controller_problems
+from custom_components.fpp.diagnostics import async_get_config_entry_diagnostics
 from custom_components.fpp.effects import DATA_EFFECTS, Effects
 from custom_components.fpp.entity import device_id
 from custom_components.fpp.journal import DATA_JOURNALS
@@ -643,6 +644,58 @@ async def test_automations(yard: Yard) -> None:
     ]
 
 
+async def test_outlet(yard: Yard, hass_ws_client) -> None:
+    """It is assigned in the same place as those of the controllers."""
+    hass, fpp, entry = yard.hass, yard.fpp, yard.entry
+    key = await yard.save(SNOW)
+    hass.states.async_set("switch.snow", "off", {"friendly_name": "Snow outlet"})
+
+    async def ask(kind: str, **data: Any) -> dict[str, Any]:
+        client = await hass_ws_client(hass)
+        await client.send_json_auto_id({"type": f"fpp/{kind}", **data})
+        answer = await client.receive_json()
+        if kind == "power":
+            answer = (await client.receive_json())["event"][yard.device]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        return answer
+
+    device = {"device_id": yard.device, "effect": key}
+    about = {"key": key, "name": "Snow machine", "kind": "snow"}
+    assert (await ask("power"))["effects"] == [about | {"outlet": None}]
+    assert (await ask("power/choose", **device, outlet="switch.snow"))["success"]
+    assert (await ask("power"))["effects"] == [about | {"outlet": "switch.snow"}]
+    assert yard.about(key)["outlet"] == "switch.snow"
+
+    # Without power, a run makes no sense, and the show misses something.
+    problem = "Snow machine has no power: Snow outlet is off"
+    answer = await yard.ask("run", key=key, seconds=30)
+    assert answer["error"]["message"] == problem
+    assert fpp.value() == 0
+    assert problem in controller_problems(hass, [entry])[0]
+    # Not if it is to stay off anyway, or if nobody knows
+    await yard.ask("set", key=key, off=True)
+    assert problem not in controller_problems(hass, [entry])[0]
+    await yard.ask("set", key=key, off=False)
+    hass.states.async_set("switch.snow", "unavailable")
+    assert problem not in controller_problems(hass, [entry])[0]
+    assert (await yard.ask("run", key=key, seconds=30))["success"]
+    # Changing the device keeps the outlet.
+    await yard.save(SNOW | {"name": "Blizzard"}, key=key)
+    assert yard.about(key)["outlet"] == "switch.snow"
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    (found,) = diagnostics["entry"]["options"]["effects"]
+    assert found["outlet"] == "**REDACTED**"
+
+    # Also while the controller is off, and for what always has power
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert (await ask("power/choose", **device, outlet="always"))["success"]
+    assert (await ask("power"))["effects"][0]["outlet"] == "always"
+    assert (await ask("power/choose", **device, outlet=None))["success"]
+    assert yard.about(key)["outlet"] is None
+    wrong = await ask("power/choose", **device | {"effect": "gone"}, outlet=None)
+    assert wrong["error"]["code"] == "not_found"
+
+
 async def test_card(yard: Yard, hass_ws_client) -> None:
     client = await hass_ws_client(yard.hass)
     await client.send_json_auto_id({"type": "fpp/effects"})
@@ -661,5 +714,6 @@ async def test_card(yard: Yard, hass_ws_client) -> None:
         SNOW
         | {"key": key, "low": 1, "high": 255, "undimmed": False, "runs": True}
         | {"off": False, "amount": 100, "until": None, "missing": False}
+        | {"outlet": None}
     ]
     json.dumps(event)

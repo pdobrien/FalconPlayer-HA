@@ -995,6 +995,7 @@ class FppCard extends HTMLElement {
         one,
         ...one.receivers,
         ...(one.things ?? []),
+        ...(one.effects ?? []),
         ...(one.boards ?? []),
         ...(one.others ?? []).flatMap((other) => [other, ...(other.receivers ?? [])]),
       ].map(({ outlet }) => outlet),
@@ -1563,7 +1564,7 @@ class FppCard extends HTMLElement {
                   "p",
                   { className: "muted" },
                   "While its outlet is off, a controller is off on purpose, and not a problem. A receiver cannot tell " +
-                    "whether it has power, so its outlet does. Something else is what FPP knows nothing about, such as an FM transmitter or moving heads. " +
+                    "whether it has power, so its outlet does. The same goes for what you set up under Effects. Something else is what FPP knows nothing about, such as an FM transmitter. " +
                     "An outlet that is not listed: add it under Outlets and switches in the settings of this card.",
                 ),
                 ref("outletError", el("p", { className: "failed", role: "alert", hidden: true })),
@@ -1880,7 +1881,9 @@ class FppCard extends HTMLElement {
       );
     }
     if (this._isRunning(this._main)) {
-      for (const { name, outlet, needed } of this._things()) {
+      const wishes = this._listEffects();
+      const effects = this._poweredEffects().map((one) => ({ ...one, needed: !wishes.find(({ id }) => id === `${one.id}/${one.key}`)?.off }));
+      for (const { name, outlet, needed } of [...this._things(), ...effects]) {
         const state = needed && this._hass.states[outlet];
         if (state?.state !== "off") continue;
         errors.push({ level: "bad", text: `${name} has no power: ${state.attributes.friendly_name ?? outlet} is off`, block: "entities" });
@@ -2695,6 +2698,7 @@ class FppCard extends HTMLElement {
     const { name, kind, off, online, controller, missing: gone, runs, amount } = effect;
     const { icon, verb, amount: hasAmount } = EFFECTS[kind];
     const left = this._leftOf(effect);
+    const dark = this._isOff(effect.outlet) ? this._hass.states[effect.outlet].attributes.friendly_name ?? effect.outlet : "";
     node.effect = effect;
     if (node.icon.getAttribute("icon") !== icon) node.icon.setAttribute("icon", icon);
     setText(node.name, name);
@@ -2702,8 +2706,9 @@ class FppCard extends HTMLElement {
     if (left) status = `On for another ${clock(left)}${off ? ", then off again" : ", then with the show"}`;
     else if (gone) status = "FPP does not have its channel any more. Upload the models from xLights, or set it up again";
     else if (!online) status = off ? `Off, as soon as ${controller} is on` : `${controller} is not on`;
+    else if (dark && !off) status = `No power: ${dark} is off`;
     setText(node.status, status);
-    node.status.classList.toggle("bad", Boolean(gone) && !left);
+    node.status.classList.toggle("bad", Boolean(gone || (dark && !off && online)) && !left);
     node.item.classList.toggle("running", left > 0);
     node.modes.setAttribute("aria-label", name);
     // While it runs, neither of them is what it does.
@@ -2719,7 +2724,9 @@ class FppCard extends HTMLElement {
     setText(node.verb, left ? "From now on" : `${verb} for`);
     node.runs.setAttribute("aria-label", `Run ${name} for`);
     setHidden(node.stop, !left);
-    for (const button of [...node.times, node.stop]) button.disabled = !online || Boolean(gone);
+    for (const button of node.times) button.disabled = !online || Boolean(gone || dark);
+    node.stop.disabled = !online;
+    node.runs.title = dark ? `${dark} is off` : "";
   }
 
   async _askEffects(kind, device, data) {
@@ -2854,7 +2861,7 @@ class FppCard extends HTMLElement {
     refs.effectSave.disabled = Boolean(this._savingEffect) || !ready || !changed || !known?.online;
     if (form.place && !known?.online) this._sayEffect(`Turn on ${known?.name ?? "the controller"} to change this.`);
     setHidden(refs.effectTry, !saved || !saved.model);
-    refs.effectTry.disabled = changed || !saved?.online || this._leftOf(saved ?? {}) > 0;
+    refs.effectTry.disabled = changed || !saved?.online || this._isOff(saved?.outlet) || this._leftOf(saved ?? {}) > 0;
     setHidden(refs.effectRemove, !saved);
     refs.effectRemove.disabled = Boolean(this._savingEffect) || !saved?.online;
   }
@@ -2882,7 +2889,9 @@ class FppCard extends HTMLElement {
     if (done) {
       this._effectId = `${device}/${done.key}`;
       this._effectDraft = {};
-      this._sayEffect(model === null ? "Saved." : "Saved. Try it to see whether everything is right.");
+      // Only for a new one
+      const power = saved ? "" : " Is it on a smart plug? Choose that under Outlet assignments, in Home Assistant entities.";
+      this._sayEffect(`Saved.${model === null ? "" : " Try it to see whether everything is right."}${power}`);
     }
     this._showEffectForm();
   }
@@ -3333,6 +3342,13 @@ class FppCard extends HTMLElement {
     return this._controllers.flatMap(({ id }) => (this._power?.[id]?.things ?? []).map((thing) => ({ ...thing, id })));
   }
 
+  /** The devices that someone set up as effects, with their outlets */
+  _poweredEffects() {
+    return this._controllers.flatMap(({ id, name: controller }) =>
+      (this._power?.[id]?.effects ?? []).map((effect) => ({ ...effect, id, controller })),
+    );
+  }
+
   /** The WLED boards that someone added to the show. */
   _findBoards() {
     return (this._controllers ?? []).flatMap(({ id: player }) =>
@@ -3401,8 +3417,8 @@ class FppCard extends HTMLElement {
       if (outlet && outlet !== ALWAYS) of(outlet).names.push(board.name);
       addReceivers(board, board.receivers);
     }
-    const things = this._things();
-    for (const { name, outlet } of things) if (outlet) of(outlet).names.push(name);
+    const things = [...this._things(), ...this._poweredEffects()];
+    for (const { name, outlet } of things) if (outlet && outlet !== ALWAYS) of(outlet).names.push(name);
     const outlets = [...powered.keys()];
     const others = config.power.filter((id) => !powered.has(id));
     // A list from before keeps working until Home Assistant has the new version.
@@ -3627,18 +3643,19 @@ class FppCard extends HTMLElement {
         { id, name, board, props: model ? [model] : [] },
         ...receivers.map(({ key, name: ports, props }) => ({ id, name, board, key, ports, props })),
       ]),
+      ...this._poweredEffects().map(({ id, key: effect, name, kind }) => ({ id, name, effect, props: [EFFECTS[kind].label].filter((label) => label !== name) })),
     ];
     const things = this._things();
     const key = JSON.stringify([lines, things]);
     if (refs.outletFields.dataset.key !== key) {
       refs.outletFields.dataset.key = key;
       refs.outletFields.replaceChildren(
-        ...lines.map(({ id, name, key: receiver, board, ports, props = [] }) => {
+        ...lines.map(({ id, name, key: receiver, board, effect, ports, props = [] }) => {
           const label = receiver === undefined ? name : `Receiver ${ports}`;
           const select = el("select", {
             "aria-label": `Outlet of ${receiver === undefined ? name : `receiver ${ports} of ${name}`}`,
             onchange: () =>
-              this._chooseOutlet(id, { ...(board ? { board } : {}), ...(receiver === undefined ? {} : { receiver }) }, select),
+              this._chooseOutlet(id, { ...(board ? { board } : {}), ...(effect ? { effect } : {}), ...(receiver === undefined ? {} : { receiver }) }, select),
           });
           const more = props.length > 3 ? ` and ${props.length - 2} more` : "";
           const what = props.slice(0, more ? 2 : 3).join(", ") + more;
@@ -3662,8 +3679,9 @@ class FppCard extends HTMLElement {
       );
     }
     const selects = refs.outletFields.querySelectorAll("select");
-    lines.forEach(({ id, key: receiver, board }, index) => {
+    lines.forEach(({ id, key: receiver, board, effect }, index) => {
       let part = this._power[id];
+      if (effect) part = part?.effects?.find(({ key }) => key === effect);
       if (board) part = part?.boards?.find(({ device }) => device === board) ?? part?.others?.find(({ key }) => key === board);
       if (receiver !== undefined) part = part?.receivers?.find(({ key }) => key === receiver);
       const chosen = part?.outlet ?? "";

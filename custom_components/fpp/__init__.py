@@ -108,7 +108,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     levels.on_by_hand.append(daylight.async_by_hand)
     await async_setup_skips(hass)
     await async_setup_effects(hass)
-    hass.data[DATA_CHECKS].notes_about.append(hass.data[DATA_EFFECTS].async_notes)
+    checks, effects = hass.data[DATA_CHECKS], hass.data[DATA_EFFECTS]
+    checks.notes_about.append(effects.async_notes)
+    checks.problems_about.append(effects.async_problems)
     await async_setup_outlooks(hass)
     return True
 

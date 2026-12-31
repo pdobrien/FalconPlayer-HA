@@ -81,11 +81,13 @@ Then a controller without power is no longer a surprise:
 - Receivers of a Falcon V4, Falcon V5 or Genius that you [added to the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers) are listed below it in the same way.
 - Each receiver of a controller with FPP is a binary sensor, such as *Receiver 33-36*, that is on when its outlet is on. Its attributes have the ports and props. Without an outlet, it is unknown.
 
+**Effects,** such as a snow machine or moving heads, are listed here as well, once you [set them up](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects). The check and the messages work in the same way, except for a device that you set to **Off**: it needs no power.
+
 An outlet that is not available says nothing about what is on it. A controller is then not reachable, as without an outlet.
 
 #### Other things on an outlet
 
-An FM transmitter, moving heads or static light strings are connected to no controller, but they belong to the show. Select **Add something else** below the controllers, give it a name, and choose its outlet. The name is then on the button of that outlet, next to the controllers on it, and in the question before the outlet goes off.
+An FM transmitter or static light strings are connected to no controller, but they belong to the show. Select **Add something else** below the controllers, give it a name, and choose its outlet. The name is then on the button of that outlet, next to the controllers on it, and in the question before the outlet goes off.
 
 **The show needs it** is on at first. Then the preshow check tells when its outlet is off, and so does a message during a show. Turn it off for things that may be dark while the show plays.
 

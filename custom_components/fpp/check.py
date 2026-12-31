@@ -233,6 +233,8 @@ def controller_problems(
         problems += stalled(entry, status)
         problems += async_receiver_problems(hass, entry)
         problems += async_thing_problems(hass, entry)
+        for tell in hass.data[DATA_CHECKS].problems_about:
+            problems += tell(entry)
         problems += async_silent_receivers(entry)
         problems += async_board_problems(hass, entry, is_starting)
         problems += async_other_problems(hass, entry, is_starting)
@@ -315,6 +317,7 @@ class ShowChecks:
         self.also: list[Callable[[FppConfigEntry], dict[str, Any]]] = []
         # What else is worth knowing about a controller before a show
         self.notes_about: list[Callable[[FppConfigEntry], list[str]]] = []
+        self.problems_about: list[Callable[[FppConfigEntry], list[str]]] = []
         # Who wants to know each result that is worth a message
         self.on_result: list[Callable[[FppConfigEntry, Known], None]] = []
 

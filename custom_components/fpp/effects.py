@@ -39,7 +39,7 @@ from homeassistant.config_entries import (
     ConfigEntryChange,
     ConfigEntryState,
 )
-from homeassistant.const import Platform
+from homeassistant.const import STATE_OFF, Platform
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import (
     HomeAssistantError,
@@ -112,6 +112,8 @@ class Effect:
     high: int = 255
     # The channels that the brightness plugin leaves alone because of us
     undimmed: str | None = None
+    # The entity that powers it, or "always"
+    outlet: str | None = None
 
     @property
     def runs(self) -> bool:
@@ -190,6 +192,30 @@ def _undimmed(entry: FppConfigEntry, effect: Effect) -> str | None:
     return ",".join(f"{a}-{b}" for a, b in parts if a <= b) or None
 
 
+@callback
+def outlet_off(hass: HomeAssistant, effect: Effect) -> str | None:
+    """Return the name of its outlet, if that is off.
+
+    An outlet that is not available says nothing: it may well be on.
+    """
+    state = hass.states.get(effect.outlet) if effect.outlet else None
+    return state.name if state and state.state == STATE_OFF else None
+
+
+@callback
+def async_choose_outlet(
+    hass: HomeAssistant, entry: FppConfigEntry, key: str, outlet: str | None
+) -> None:
+    """Choose what powers a device. This works while the controller is off."""
+    effects = [
+        replace(effect, outlet=outlet) if effect.key == key else effect
+        for effect in effects_of(entry)
+    ]
+    options = dict(entry.options)
+    options[CONF_EFFECTS] = [asdict(effect) for effect in effects]
+    hass.config_entries.async_update_entry(entry, options=options)
+
+
 @dataclass(slots=True)
 class Wish:
     """What someone wants from a device. This stays over restarts."""
@@ -239,6 +265,16 @@ class Effects:
             f"{effect.name} is off, also during the show"
             for effect in effects_of(entry)
             if self.wish(entry, effect.key).off
+        ]
+
+    @callback
+    def async_problems(self, entry: FppConfigEntry) -> list[str]:
+        """Return which have no power for the show. What is off needs none."""
+        return [
+            f"{effect.name} has no power: {outlet} is off"
+            for effect in effects_of(entry)
+            if not self.wish(entry, effect.key).off
+            and (outlet := outlet_off(self._hass, effect))
         ]
 
     @callback
@@ -305,6 +341,12 @@ class Effects:
                     translation_domain=DOMAIN,
                     translation_key="effect_no_model",
                     translation_placeholders={"name": effect.name},
+                )
+            if outlet := outlet_off(self._hass, effect):
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="effect_no_power",
+                    translation_placeholders={"name": effect.name, "outlet": outlet},
                 )
             if amount is None:
                 amount = wish.amount
@@ -386,7 +428,8 @@ class Effects:
                     await self._async_command(entry, CMD_DIM, old.undimmed)
                 if wanted and (not old or old.undimmed != wanted):
                     await self._async_command(entry, CMD_DO_NOT_DIM, wanted)
-            known[new.key] = replace(new, undimmed=wanted)
+            outlet = old.outlet if old else None
+            known[new.key] = replace(new, undimmed=wanted, outlet=outlet)
             self._keep(entry, list(known.values()))
             await self._async_tidy_presets(entry)
             self._changed(entry, new.key)

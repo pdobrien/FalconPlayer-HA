@@ -616,6 +616,9 @@
     },
     "effect_no_end": {
       "message": "FPP did not turn {name} off again in a test, so it is not turned on. Try again in a minute"
+    },
+    "effect_no_power": {
+      "message": "{name} has no power: {outlet} is off"
     }
   },
   "options": {
