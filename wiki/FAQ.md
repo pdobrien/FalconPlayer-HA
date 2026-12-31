@@ -10,7 +10,7 @@
 
 Then [install the integration](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation).
 
-**Can I run Home Assistant on the same Raspberry Pi as FPP?** Better not. Both come as a complete system for the whole device, and your show should not have to share its computer. Use another device on the same network.
+**Can I run Home Assistant on the same Raspberry Pi as FPP?** Technically yes, but not recommended. Both come as a complete system for the whole device, and your show should not have to share its computer. Use another device on the same network.  Home Assistant has many more features for full smart home management and is best run on its own hardware or a dedicated VM.
 
 **I am new to Home Assistant. Is this too much for me?** Your controllers appear by themselves, the dashboard card finds your player, and nearly everything is set on the card. You do not have to write anything. Start with the [dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card), and look at the rest when you need it.
 
@@ -20,23 +20,23 @@ Then [install the integration](https://github.com/pdobrien/FalconPlayer-HA/wiki/
 
 **Which controllers work?** Everything that runs FPP 9.5 or later: a Raspberry Pi, a BeagleBone or a PocketBeagle, also inside controllers from Kulp and others. Falcon, Genius, Baldrick and WLED boards that get their data from FPP can be watched too, but that is [experimental](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers).
 
-**I run my show from xLights, not from FPP. Can I use it?** Not without FPP. The integration talks to FPP. You can keep making your sequences in xLights and let a player with FPP run the show.
+**I run my show from xLights, not from FPP. Can I use it?** Not without FPP. The integration talks to FPP. You can keep making your sequences in xLights and let a player with FPP run the show.  As xLights has all but stopped development of xSchedule, consider moving to FPP on a [low-cost board](https://www.falconchristmas.com/wiki/Falcon_FPP) to remove the dependency on your personal computer and unlock additional capabilities.
 
 **Do I have to install something on my controllers?** No. FPP already has everything that is needed. Some features use FPP plugins if you have them, such as Remote Falcon, PulseMesh, Announcement Assistant, or `fpp-brightness` to dim the lights.
 
-**Do I need MQTT?** No. Without it, changes show up within about 10 seconds. With it, they show up at once. See [MQTT](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation#instant-updates-with-mqtt-optional).
+**Do I need MQTT?** No. Without it, changes show up within about 10 seconds. With it, they appear almost instantly. See [MQTT](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation#instant-updates-with-mqtt-optional).
 
-**Do I need Remote Falcon or PulseMesh?** No. If you have them, you see them on the card. If not, the card leaves them out.
+**Do I need Remote Falcon, PulseMesh, or Announcement Assistant?** No. If you have them, you see them on the card. If not, the card leaves them out.
 
-**There is another FPP integration. What is the difference?** They are separate projects by different people, and neither is an official part of FPP or Home Assistant. This one is called **Falcon Player (FPP) Show Control**. It does not need the other one, and does not use anything of it.
+**There is another FPP integration. What is the difference?** They are separate projects by different people, and neither is an official part of FPP or Home Assistant. This one is called **Falcon Player (FPP) Show Control**. It does not need the other one, and does not use anything from it.
 
 ## Your show and your data
 
-**Does my show depend on Home Assistant now?** No. FPP plays the show from its own storage. When Home Assistant restarts or stops, the lights go on. What Home Assistant does itself, such as switching your outlets or dimming by daylight, waits until it is back.
+**Does my show depend on Home Assistant now?** No. FPP plays the show from its own storage, independent of Home Assistant. When Home Assistant restarts or stops, the show goes on. What Home Assistant does itself, such as switching your outlets or dimming by daylight, waits until it is back.
 
-**Does it change my sequences or my setup in FPP?** It never touches your sequences or your string setup. A few things change something in FPP, and only when you ask for it, such as skipping a show. [What it changes](https://github.com/pdobrien/FalconPlayer-HA/wiki/How-it-works#what-it-changes-on-your-controllers) lists all of them.
+**Does it change my sequences or my setup in FPP?** It never touches your sequences or your string setup. A few things change settings in FPP, but only when you ask for it, such as skipping a show. [What it changes](https://github.com/pdobrien/FalconPlayer-HA/wiki/How-it-works#what-it-changes-on-your-controllers) lists all of them.
 
-**Does it send anything to the internet?** Not by itself. It talks to your controllers on your own network. Only with a Remote Falcon API token, it asks Remote Falcon about your show. A problem report only leaves your house when you put it on GitHub yourself.
+**Does it send anything to the internet?** Not by itself. It talks to your controllers on your own network. Only with a Remote Falcon API token, it asks Remote Falcon about your show. A problem report only leaves your network when you put it on GitHub yourself.
 
 **Can I use it away from home?** Yes, wherever you can open Home Assistant. See its page about [remote access](https://www.home-assistant.io/docs/configuration/remote/).
 
