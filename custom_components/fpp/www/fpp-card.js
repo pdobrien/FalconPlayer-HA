@@ -49,6 +49,7 @@ const BLOCKS = {
   brightness: "Brightness",
   check: "Preshow check",
   alerts: "Weather alerts",
+  sensors: "Sensors",
   entities: "Home Assistant entities",
   cameras: "Cameras",
   controllers: "Controllers",
@@ -87,6 +88,10 @@ const PARTS = {
   playlists: "Start playlists and sequences",
   presets: "Command presets",
 };
+// Kinds of binary sensors that tell of a danger, and those where "on" is nothing special
+const DANGERS = ["carbon_monoxide", "gas", "moisture", "problem", "safety", "smoke", "tamper"];
+const BRIEF = ["motion", "moving", "occupancy", "presence", "sound", "vibration"]; // clear again soon
+const USUAL_ON = ["battery_charging", "connectivity", "plug", "power", "running", "update"];
 const ICONS = { light: "mdi:lightbulb", switch: "mdi:power-plug", input_boolean: "mdi:toggle-switch" };
 
 /** Open Home Assistant's own dialog of an entity, with its graph. */
@@ -115,6 +120,7 @@ const NEWER = [
   ["brightness", ["play"], ({ levels }) => levels !== false],
   ["check", ["show"], () => true],
   ["alerts", ["show"], ({ weather }) => Boolean(weather)],
+  ["sensors", ["alerts", "check", "timing", "show", "play"], ({ sensors }) => list(sensors).length > 0], // new in 0.34.0
   ["history", ["logs"], () => true], // new in 0.22.0
   ["help", [], () => true], // new in 0.33.0, always the last one
 ];
@@ -152,6 +158,7 @@ function modernize({
     power: list(config.power),
     automations: list(config.automations),
     cameras: list(config.cameras ?? camera),
+    sensors: list(config.sensors),
   };
 }
 const PROJECT = "https://github.com/pdobrien/FalconPlayer-HA";
@@ -466,6 +473,16 @@ const STYLE = `
   .linked .failed { color: var(--error-color, #e5383b); }
   button.tile > div { display: grid; min-width: 0; }
   button.tile small { font-size: 12px; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+  button.tile.sensor.on { background: color-mix(in srgb, var(--primary-color) 20%, transparent); }
+  button.tile.sensor.on ha-state-icon { color: var(--primary-color); }
+  button.tile.sensor.alarm { background: color-mix(in srgb, var(--error-color, #e5383b) 18%, transparent); }
+  button.tile.sensor.alarm ha-state-icon { color: var(--error-color, #e5383b); }
+  button.tile.sensor:is(.on, .alarm) small { color: var(--primary-text-color); font-weight: 500; }
+  button.tile.sensor.value small { font-size: 16px; font-weight: 600; color: var(--primary-text-color);
+    font-variant-numeric: tabular-nums; }
+  button.tile.sensor.value span { font-size: 12px; color: var(--secondary-text-color); }
+  button.tile.sensor.gone small { font-style: italic; }
+  .tiles.sensors { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   button.tile.asked { outline: 2px solid var(--error-color, #e5383b); outline-offset: -2px; }
   .cut { display: grid; gap: 10px; padding: 12px; border-radius: 12px;
     background: color-mix(in srgb, var(--error-color, #e5383b) 10%, transparent); }
@@ -475,7 +492,7 @@ const STYLE = `
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; }
   button.tile { justify-content: flex-start; gap: 10px; padding: 6px 12px; font-size: 14px; font-weight: 400;
     line-height: 1.25; text-align: left; }
-  button.tile ha-icon { flex: none; --mdc-icon-size: 20px; color: var(--secondary-text-color); }
+  button.tile :is(ha-icon, ha-state-icon) { flex: none; --mdc-icon-size: 20px; color: var(--secondary-text-color); }
   button.tile span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2;
     -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   button.tile[aria-checked="true"] { background: color-mix(in srgb, var(--primary-color) 20%, transparent); }
@@ -978,8 +995,8 @@ class FppCard extends HTMLElement {
     const before = this._config && this._memory;
     this._given = config;
     this._config = modernize(config);
-    const { power, automations, cameras, weather } = this._config;
-    this._picked = [...power, ...automations, ...cameras, weather].filter(Boolean);
+    const { power, automations, cameras, sensors, weather } = this._config;
+    this._picked = [...power, ...automations, ...cameras, ...sensors, weather].filter(Boolean);
     this._watchExtras();
     // Not while someone changes its settings
     if (before !== this._memory) this._opened = this._remembered();
@@ -1609,6 +1626,7 @@ class FppCard extends HTMLElement {
       section("switches", "Outlets and switches", ref("switches", el("div", { className: "tiles" }))),
       section("automations", "Automations", ref("automations", el("ul", { className: "automations" }))),
     );
+    block("sensors", ref("sensors", el("div", { className: "tiles sensors" })));
     block("cameras", ref("cameras", el("div", { className: "cameras" })));
     block(
       "controllers",
@@ -1794,6 +1812,7 @@ class FppCard extends HTMLElement {
         (config.power.length ? rows(config.power.length, 144, 52) + 90 : 0) +
         (config.automations.length ? config.automations.length * 48 + 40 : 0),
       cameras: pictures(config.cameras.length),
+      sensors: rows(config.sensors.length, 158, 66),
       controllers: refs.controllers.children.length * 44,
       plugins: refs.services.children.length * 44,
       test: 290,
@@ -1888,6 +1907,10 @@ class FppCard extends HTMLElement {
         if (state?.state !== "off") continue;
         errors.push({ level: "bad", text: `${name} has no power: ${state.attributes.friendly_name ?? outlet} is off`, block: "entities" });
       }
+    }
+    for (const id of this._blocks.sensors.shown ? this._config.sensors : []) {
+      const { kind, full } = this._describeSensor(id);
+      if (kind === "alarm") errors.push({ level: "bad", text: full, block: "sensors" });
     }
     const check = this._showCheck();
     if (check?.state === "not_ready" && this._isChecked(check)) {
@@ -2005,6 +2028,7 @@ class FppCard extends HTMLElement {
     this._updatePsas();
     this._updateEffects();
     this._updateEntities();
+    this._updateSensors();
     this._updateCameras();
     this._updateControllers();
     this._updateServices();
@@ -3765,6 +3789,129 @@ class FppCard extends HTMLElement {
       }, 6000);
     } else this._call("automation", "trigger", row.id);
     this._updateAutomations();
+  }
+
+  /** What a sensor tells, in words, and whether that is something to notice. */
+  _describeSensor(id) {
+    const { _hass: hass } = this;
+    const state = hass.states[id];
+    const full = state?.attributes.friendly_name ?? id;
+    if (!state) return { name: id, full, text: "Not found", kind: "gone" };
+    // "Pool Person detected" with "Clear" below it would be odd.
+    const name = full.replace(/(.)\s+detected$/i, "$1");
+    if (state.state === "unavailable") return { name, full, text: "Not available", kind: "gone" };
+    const domain = id.split(".")[0];
+    const { device_class: device } = state.attributes;
+    if (domain === "event") {
+      if (state.state === "unknown") return { name, full, text: "Nothing yet", kind: "" };
+      const what = hass.formatEntityAttributeValue?.(state, "event_type") ?? state.attributes.event_type;
+      const at = this._moment(new Date(state.state));
+      return { name, full, text: what ? `${what}, ${at}` : at, kind: "" };
+    }
+    if (state.state === "unknown") return { name, full, text: "Not known", kind: "gone" };
+    if (device === "timestamp") return { name, full, text: this._moment(new Date(state.state)), kind: "" };
+    if (domain !== "binary_sensor") {
+      const value = domain === "sensor" && state.state.trim() !== "" && Number.isFinite(Number(state.state));
+      return { name, full, text: hass.formatEntityState(state), kind: value ? "value" : "" };
+    }
+    const on = state.state === "on";
+    // Those of cameras often have no kind, and Home Assistant would say "On".
+    const detects = !device && /detect|person|people|vehicle|\bcar\b|animal|trespass|intru|presence/i.test(`${full} ${id.replaceAll("_", " ")}`);
+    let text = detects ? (on ? "Detected" : "Clear") : hass.formatEntityState(state);
+    const seen = on ? new Date(state.last_changed) : this._seen.get(id);
+    if (seen) {
+      const today = this._day(seen) === "today" ? "at " : "";
+      // A door is closed since then, but a person was there until then.
+      const brief = detects || BRIEF.includes(device);
+      text += brief ? `${on ? "" : ", last"} ${today}${this._moment(seen)}` : ` since ${this._moment(seen)}`;
+    }
+    const danger = DANGERS.includes(device) || (detects && /smoke|\bco\b|glass|trespass|intru/i.test(full));
+    const kind = !on || USUAL_ON.includes(device) ? "" : danger ? "alarm" : "on";
+    return { name, full: detects ? full : `${name}: ${hass.formatEntityState(state)}`, text, kind, watched: true };
+  }
+
+  /** "5:51 PM" or "yesterday at 5:51 PM" */
+  _moment(date) {
+    if (Number.isNaN(+date)) return "";
+    // "5:51 PM" stays on one line.
+    const time = this._time(date).replace(/\s/g, "\u00a0");
+    const day = this._day(date);
+    return day === "today" ? time : `${day} at ${time}`;
+  }
+
+  /** When each binary sensor was last on. Its own time is that of the last restart of Home Assistant. */
+  async _askSeen(ids) {
+    const key = JSON.stringify(ids);
+    if (key === this._askedSeen) return;
+    this._askedSeen = key;
+    if (!ids.length) return;
+    try {
+      const found = await this._hass.callWS({
+        type: "history/history_during_period",
+        start_time: new Date(Date.now() - DAY).toISOString(),
+        entity_ids: ids,
+        minimal_response: true,
+        no_attributes: true,
+        significant_changes_only: false,
+      });
+      for (const [id, states] of Object.entries(found)) {
+        const last = states.findLastIndex(({ s }) => s === "on");
+        // It was on until the next one.
+        const end = states[last + 1]?.lu ?? states[last + 1]?.lc;
+        if (last >= 0 && end && !(this._seen.get(id) > end * 1000)) this._seen.set(id, new Date(end * 1000));
+      }
+    } catch {
+      return; // Without the history, only from now on
+    }
+    if (this._config) this._updateSensors();
+  }
+
+  /** The sensors that someone chose: detections of cameras, a weather station and so on. */
+  _updateSensors() {
+    const { _refs: refs, _config: config, _hass: hass } = this;
+    this._seen ??= new Map();
+    if (!this._offer("sensors", config.sensors.length)) return;
+    const key = JSON.stringify(config.sensors);
+    if (key !== refs.sensors.dataset.key) {
+      refs.sensors.dataset.key = key;
+      this._sensorTiles = config.sensors.map((id) => {
+        const tile = { id, icon: el("ha-state-icon"), name: el("span"), text: el("small") };
+        tile.node = el(
+          "button",
+          { className: "tile sensor", type: "button", onclick: () => openEntity(this, id) },
+          tile.icon,
+          el("div", {}, tile.name, tile.text),
+        );
+        return tile;
+      });
+      refs.sensors.replaceChildren(...this._sensorTiles.map(({ node }) => node));
+    }
+    const all = this._sensorTiles.map((tile) => {
+      const state = hass.states[tile.id];
+      if (tile.was === "on" && state?.state !== "on" && state) this._seen.set(tile.id, new Date(state.last_changed));
+      tile.was = state?.state;
+      const about = this._describeSensor(tile.id);
+      tile.icon.hass = hass;
+      tile.icon.stateObj = state;
+      setText(tile.name, about.name);
+      setText(tile.text, about.text);
+      tile.node.className = `tile sensor ${about.kind}`.trim();
+      return about;
+    });
+    this._askSeen(config.sensors.filter((id) => id.startsWith("binary_sensor.")));
+    const active = all.filter(({ kind }) => ["on", "alarm"].includes(kind));
+    const gone = all.filter(({ kind }) => kind === "gone").length;
+    const values = all.filter(({ kind }) => kind === "value").slice(0, 2);
+    this._summarize(
+      "sensors",
+      active.length === 1 ? active[0].full
+        : active.length ? `${active.length} of ${all.length} active`
+          : gone ? `${gone} not available`
+            : values.length ? values.map(({ text }) => text).join(", ")
+              : all.every(({ watched }) => watched) ? "All clear" : "",
+      active.some(({ kind }) => kind === "alarm"),
+      { brief: true },
+    );
   }
 
   /** Cameras and image entities, or the address of a picture. */
@@ -7869,6 +8016,7 @@ class FppCardEditor extends HTMLElement {
         blocks: "Blocks",
         power: "Outlets and switches",
         automations: "Automations",
+        sensors: "Sensors",
         cameras: "Cameras and pictures",
         weather: "Weather",
       };
@@ -7880,6 +8028,8 @@ class FppCardEditor extends HTMLElement {
           "Choose on the card itself which outlet powers which controller",
         automations:
           "To turn them on and off, and see when they last ran. Those that run around a show move with it when you change its start or its end, and stay off when you skip it",
+        sensors:
+          "What you like to see next to your show, such as people and cars that a camera detects, or the values of a weather station",
         weather: "Shows the weather now and during the show",
       };
       this._form = el("ha-form");
@@ -7902,6 +8052,16 @@ class FppCardEditor extends HTMLElement {
           },
           { name: "power", selector: entities(["switch", "light", "input_boolean"]) },
           { name: "automations", selector: entities("automation") },
+          {
+            name: "sensors",
+            selector: {
+              entity: {
+                multiple: true,
+                reorder: true,
+                filter: { domain: ["binary_sensor", "sensor", "event", "input_boolean", "person", "device_tracker", "alarm_control_panel"] },
+              },
+            },
+          },
           { name: "cameras", selector: entities(["camera", "image"]) },
           { name: "weather", selector: { entity: { filter: { domain: "weather" } } } },
           {
@@ -7926,7 +8086,9 @@ class FppCardEditor extends HTMLElement {
   /** Only keep what differs from the usual. */
   _change(data) {
     const usual = modernize({});
-    const gone = NEWER.map(([name]) => name).filter((name) => data.blocks && !data.blocks.includes(name));
+    const gone = NEWER.map(([name]) => name).filter((name) => data.blocks && !data.blocks.includes(name) && name !== "sensors");
+    // This block has a list with its name, and comes with the first sensor. So taking it out empties the list.
+    if (data.blocks && !data.blocks.includes("sensors") && modernize(this._config).blocks.includes("sensors")) data = { ...data, sensors: [] };
     data = { ...data, ...Object.fromEntries(gone.map((name) => [name, false])) };
     const config = Object.fromEntries(
       Object.entries(data).filter(

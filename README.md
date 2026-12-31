@@ -43,7 +43,7 @@ If FPP and Home Assistant share an MQTT broker, changes show up almost at once. 
 
 ## Dashboard card
 
-Open a controller to see its ports, test its lights, or run a command. In the card's settings, you choose the blocks and their order, and your switches, automations and cameras.
+Open a controller to see its ports, test its lights, or run a command. In the card's settings, you choose the blocks and their order, and your switches, automations, sensors and cameras.
 
 ![An opened controller with its ports, a light test, and the form of a command](docs/sections.png)
 

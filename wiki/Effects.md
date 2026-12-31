@@ -112,6 +112,31 @@ actions:
       option: "off"
 ```
 
+### Only while someone is there
+
+Fog for nobody is a waste of fluid. If a camera detects people or cars, let the machine follow the show only while someone is there. Detections are often short and come from several cameras, so first make one sensor of them: **Settings** > **Devices & services** > **Helpers** > **Create helper** > **Group** > **Binary sensor group**, for example with the name *Visitors*. Then this automation:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.visitors
+    to: "on"
+    id: show
+  - trigger: state
+    entity_id: binary_sensor.visitors
+    to: "off"
+    for: "00:05:00"
+    id: "off"
+actions:
+  - action: select.select_option
+    target:
+      entity_id: select.fpp_fog_machine
+    data:
+      option: "{{ trigger.id }}"
+```
+
+Your sequence still decides when there is fog. After five minutes without anyone, the machine stays off until the next visitor. To run it for each visitor in place of that, use [Run effect](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events#run-and-stop-effect) with the first trigger alone. With the group under [Sensors](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#sensors) on the card, you see why there is fog or not.
+
 ## What does not work
 
 - **A device without a model.** Choose **Enter a channel** for it, for example for a relay that is not in xLights. It can be turned off, but not run.

@@ -119,6 +119,21 @@ The ones you choose. Turn them on or off, and see when they last ran. **Run now*
 
 Those that run at a fixed time around the show move with it when you [change its start or end](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show#which-automations-move). So only choose automations that belong to your show.
 
+## Sensors
+
+What else you like to see next to your show: people and cars that your cameras detect, someone where nobody should be, a weather station, the door of the shed. Choose them under **Sensors** in the settings of the card, in the order you like. The block appears with the first one.
+
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/sensors.png" alt="A person detected in the yard, an open shed door, and the values of a weather station" width="390">
+
+- **Detections,** such as those of Frigate, UniFi Protect or Reolink, light up while someone is there. After that, you see when it last happened. That comes from the history of Home Assistant, the last 24 hours, so a restart does not change it.
+- **Values,** such as temperature, wind gusts or rain, with their unit.
+- **Dangers** are red and also in **Current status**: smoke, gas, carbon monoxide, water, tampering, the kinds *Safety* and *Problem*, and detections with *trespasser*, *intruder* or *glass* in their name.
+- **Events,** such as a doorbell, with what happened and when.
+
+Select one for its graph and history. While the block is closed, its title tells what is active, or else the first two values.
+
+The names are those of Home Assistant. If one is too long, change it there. The block only shows: it sends no messages and changes nothing. To let a detection do something, use an automation, for example [fog only while someone is there](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#only-while-someone-is-there).
+
 ## Cameras
 
 As many cameras and image entities as you like. The pictures are new every 10 seconds, or every 3 seconds while lights are on. Select one for the live view. With an odd number, the first one is large.
@@ -187,7 +202,7 @@ Links to the [questions and answers](https://github.com/pdobrien/FalconPlayer-HA
 
 You can have as many cards as you like, on the same dashboard or on different ones, each with its own blocks. For example a small one with only the status, and one with everything. They all show the same, and what you do or set on one appears on the others.
 
-What you choose in the settings of a card is only for that card: its blocks, outlets and switches, automations, cameras and weather. When you skip a show, or change its start or end, only the automations of the card that you use move with it. So give those cards the same automations.
+What you choose in the settings of a card is only for that card: its blocks, outlets and switches, automations, sensors, cameras and weather. When you skip a show, or change its start or end, only the automations of the card that you use move with it. So give those cards the same automations.
 
 ## Width
 
@@ -195,7 +210,7 @@ The blocks fill up to four columns when the card has the room. In a dashboard wi
 
 ## Settings
 
-In the card's settings, choose the switches, automations and cameras, and drag the blocks into the order you like or take some out. You can also add the card more than once, each with other blocks, to put them anywhere on your dashboard. With a weather entity, **Weather alerts** tells the weather, and with hourly forecasts also the chance of rain or snow and the wind during the show.
+In the card's settings, choose the switches, automations, sensors and cameras, and drag the blocks into the order you like or take some out. You can also add the card more than once, each with other blocks, to put them anywhere on your dashboard. With a weather entity, **Weather alerts** tells the weather, and with hourly forecasts also the chance of rain or snow and the wind during the show.
 
 In YAML, everything is optional:
 
@@ -211,6 +226,7 @@ blocks:  # in this order; all of them when left out. New blocks do not appear by
   - brightness
   - check
   - alerts
+  - sensors
   - entities
   - cameras
   - controllers
@@ -225,6 +241,9 @@ power:  # the outlets of your controllers, and other switches and lights
   - switch.porch_lights
 automations:
   - automation.turn_on_the_power_supplies
+sensors:
+  - binary_sensor.yard_person_detected
+  - sensor.outdoor_temperature
 cameras:  # also image entities, or an address such as /local/yard.jpg
   - camera.front_yard
 weather: weather.home
