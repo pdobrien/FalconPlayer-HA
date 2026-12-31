@@ -48,7 +48,7 @@ The same for the brightness, if the player has the `fpp-brightness` plugin. Insi
 Next to the title is when the next [check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show) is, and after that whether everything is **Ready**. Open it to see what is wrong, or to look right away with **Check now**. There you also choose:
 
 - whether to check before each show, and how many minutes before it
-- who gets [messages](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone), and about what: the result of the check, problems during the show, and song requests, with the least time between those
+- who gets [messages](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone), and about what: the result of the check, and problems during the show. Messages about Remote Falcon have [their own settings](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#messages)
 
 Only an administrator can change this.
 
@@ -187,7 +187,7 @@ What each of them does is under [Options](https://github.com/pdobrien/FalconPlay
 
 ## Plugins
 
-Remote Falcon, PulseMesh and Tailscale, if they are installed. Open Remote Falcon to see what waits and what visitors choose most, allow or stop requests, clear them, or restart the listener. See [Remote Falcon and other plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins).
+Remote Falcon, PulseMesh and Tailscale, if they are installed. Open Remote Falcon to see what waits and what visitors choose most, allow or stop requests, clear them, restart the listener, or choose which [messages](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#messages) you get. See [Remote Falcon and other plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins).
 
 ## Display testing
 

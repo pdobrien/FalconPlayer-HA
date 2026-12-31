@@ -42,6 +42,7 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 import voluptuous as vol
 from yarl import URL
 
+from .alerts import falcon_alerts, falcon_targets
 from .api import (
     FppAuthError,
     FppClient,
@@ -55,6 +56,8 @@ from .const import (
     CONF_ALERT_NOT_READY,
     CONF_ALERT_PROBLEMS,
     CONF_ALERT_READY,
+    CONF_ALERT_REMOTE_FALCON,
+    CONF_ALERT_REQUEST_PLAYS,
     CONF_ALERT_REQUESTS,
     CONF_ALWAYS_POWERED,
     CONF_CHECK_MINUTES,
@@ -70,6 +73,7 @@ from .const import (
     CONF_MQTT_TOPIC,
     CONF_NOTIFY,
     CONF_POWER_SWITCH,
+    CONF_REMOTE_FALCON_NOTIFY,
     CONF_REMOTE_FALCON_SECRET,
     CONF_REMOTE_FALCON_TOKEN,
     CONF_REQUEST_PAUSE,
@@ -152,12 +156,19 @@ SHOW_SCHEMA = vol.Schema(
         vol.Required(CONF_ALERT_PROBLEMS, default=True): BooleanSelector(),
     }
 )
-REQUEST_SCHEMA = {
-    vol.Required(CONF_ALERT_REQUESTS, default=True): BooleanSelector(),
-    vol.Required(CONF_REQUEST_PAUSE, default=DEFAULT_REQUEST_PAUSE): _minutes(
-        MAX_CHECK_MINUTES
-    ),
-}
+FALCON_ALERTS_SCHEMA = vol.Schema(
+    {
+        vol.Optional(CONF_REMOTE_FALCON_NOTIFY): EntitySelector(
+            EntitySelectorConfig(domain="notify", multiple=True)
+        ),
+        vol.Required(CONF_ALERT_REQUESTS): BooleanSelector(),
+        vol.Required(CONF_ALERT_REQUEST_PLAYS): BooleanSelector(),
+        vol.Required(CONF_ALERT_REMOTE_FALCON): BooleanSelector(),
+        vol.Required(CONF_REQUEST_PAUSE, default=DEFAULT_REQUEST_PAUSE): _minutes(
+            MAX_CHECK_MINUTES
+        ),
+    }
+)
 AFTER_SCHEMA = vol.Schema(
     {
         vol.Optional(CONF_LATER_AUTOMATIONS): EntitySelector(
@@ -540,7 +551,7 @@ class FppOptionsFlow(OptionsFlowWithReload):
             "general",
         ]
         if has_remote_falcon(self.config_entry):
-            menu.insert(6, "remote_falcon")
+            menu[6:6] = ["remote_falcon", "remote_falcon_alerts"]
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     @callback
@@ -601,12 +612,25 @@ class FppOptionsFlow(OptionsFlowWithReload):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """The check before the show, and messages."""
-        schema = SHOW_SCHEMA
-        if has_remote_falcon(self.config_entry):
-            schema = schema.extend(REQUEST_SCHEMA)
         if user_input is not None:
-            return self._async_save(schema, user_input)
-        return self._async_form("show", schema)
+            return self._async_save(SHOW_SCHEMA, user_input)
+        return self._async_form("show", SHOW_SCHEMA)
+
+    async def async_step_remote_falcon_alerts(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Messages about requests and problems."""
+        entry = self.config_entry
+        if user_input is not None:
+            # An empty field is a choice too: nobody hears about it.
+            new = {CONF_REMOTE_FALCON_NOTIFY: []} | user_input
+            return self._async_save(FALCON_ALERTS_SCHEMA, new)
+        now = {
+            **entry.options,
+            **falcon_alerts(entry),
+            CONF_REMOTE_FALCON_NOTIFY: falcon_targets(entry),
+        }
+        return self._async_form("remote_falcon_alerts", FALCON_ALERTS_SCHEMA, now)
 
     async def async_step_link(
         self, user_input: dict[str, Any] | None = None

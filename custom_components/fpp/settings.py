@@ -10,18 +10,27 @@ from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
 import voluptuous as vol
 
+from .alerts import async_send_to, falcon_alerts, falcon_targets
 from .check import DATA_CHECKS
 from .const import (
+    CONF_ALERT_REMOTE_FALCON,
+    CONF_ALERT_REQUEST_PLAYS,
+    CONF_ALERT_REQUESTS,
     CONF_MODEL_LIGHTS,
     CONF_MQTT_TOPIC,
+    CONF_REMOTE_FALCON_NOTIFY,
     CONF_REMOTE_FALCON_SECRET,
     CONF_REMOTE_FALCON_TOKEN,
+    CONF_REQUEST_PAUSE,
     CONF_SONG_NAMES,
     CONF_USE_MQTT,
+    DEFAULT_REQUEST_PAUSE,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    MAX_CHECK_MINUTES,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
     NAMES_FILE,
@@ -45,6 +54,7 @@ def async_setup_settings(hass: HomeAssistant) -> None:
     """Register the commands of the card."""
     websocket_api.async_register_command(hass, ws_settings)
     websocket_api.async_register_command(hass, ws_account)
+    websocket_api.async_register_command(hass, ws_falcon_alerts)
 
 
 def _topic(value: str) -> str:
@@ -160,3 +170,54 @@ async def ws_account(
         {CONF_REMOTE_FALCON_TOKEN: token, CONF_REMOTE_FALCON_SECRET: secret},
     )
     connection.send_result(msg["id"], _async_describe(hass, entry))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/remote_falcon/alerts",
+        vol.Required("device_id"): str,
+        # Without either, this only tells how it is.
+        vol.Exclusive("options", "what"): {
+            # Nobody is a choice as well.
+            vol.Required("notify"): [cv.entity_domain("notify")],
+            vol.Required(CONF_ALERT_REQUESTS): bool,
+            vol.Required(CONF_ALERT_REQUEST_PLAYS): bool,
+            vol.Required(CONF_ALERT_REMOTE_FALCON): bool,
+            vol.Required(CONF_REQUEST_PAUSE): vol.All(
+                int, vol.Range(min=0, max=MAX_CHECK_MINUTES)
+            ),
+        },
+        vol.Exclusive("test", "what"): True,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_falcon_alerts(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Tell or choose who hears what about Remote Falcon, or try it."""
+    if not (entry := _async_get_entry(hass, connection, msg)):
+        return
+    if options := msg.get("options"):
+        new = {CONF_REMOTE_FALCON_NOTIFY: options.pop("notify"), **options}
+        # Everything looks at these itself, so no need to set it up again.
+        hass.config_entries.async_update_entry(entry, options={**entry.options, **new})
+    if "test" in msg:
+        async_send_to(
+            hass,
+            falcon_targets(entry),
+            "Remote Falcon",
+            ["This is a test. Messages about Remote Falcon arrive here."],
+        )
+    connection.send_result(
+        msg["id"],
+        {
+            "notify": falcon_targets(entry),
+            **falcon_alerts(entry),
+            CONF_REQUEST_PAUSE: entry.options.get(
+                CONF_REQUEST_PAUSE, DEFAULT_REQUEST_PAUSE
+            ),
+            # Without a token, requests are only known when they are about to play.
+            "account": CONF_REMOTE_FALCON_TOKEN in entry.options,
+        },
+    )

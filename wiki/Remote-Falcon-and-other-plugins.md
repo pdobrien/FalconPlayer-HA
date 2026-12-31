@@ -42,6 +42,26 @@ A song is matched with Remote Falcon by the name of its sequence, or else that o
 
 **PulseMesh** cannot be a source. Its Connector only tells the file names of the songs, and the PulseMesh app itself reads the [tags in the file](https://pulsemesh.io/docs/topics/song_metadata). So for the right names there, correct the tags. Then they are also right here.
 
+## Messages
+
+Choose who hears about Remote Falcon, and about what. On the dashboard card, open **Plugins**, **Remote Falcon**, and then **Messages**:
+
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/falcon-messages.png" alt="Who gets messages about Remote Falcon, and when" width="374">
+
+- **Viewer requests a song:** right when a visitor asks, if you added an API token. Without one, and for the winner of a vote, when the song is about to play.
+- **Requested song is played:** when FPP starts a song that a visitor chose. Songs that you or Remote Falcon added yourselves do not count, and neither do PSAs.
+- **Problems:** what goes wrong during a show and lasts a minute, and when it is solved:
+  - The plugin cannot reach Remote Falcon, or its listener stopped.
+  - FPP did not accept a song.
+  - The viewer page shows the wrong song, or says that nothing is playing. This needs an API token.
+  - Home Assistant cannot reach Remote Falcon, or your API token is not accepted any more. The show goes on, but you no longer hear about new requests.
+
+**Least time between messages about songs** keeps your phone quiet on a busy evening. Requests and played songs count apart, so one does not hold back the other. Without an API token, you get only one message for each song, because asking and playing are seconds apart then.
+
+Until you choose something here, the messages go to the phones that you chose under [Preshow check](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#preshow-check), as before version 0.35. **Send a test message** shows whether they arrive. The preshow check itself also tells about problems with Remote Falcon, together with everything else, to those that you chose there.
+
+Only an administrator can change this. The same settings are in the [options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options#messages-about-remote-falcon) of the player.
+
 ## Most requested songs
 
 The most requested songs count from when you install this, with or without a token. Only songs that played count. After 60 days without requests, a new season starts. You can also [start one yourself](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history#reset-season).

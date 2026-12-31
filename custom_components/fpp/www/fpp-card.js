@@ -627,7 +627,8 @@ const STYLE = `
   .own > span { flex: 1; }
   .own small { display: block; font-size: 13px; color: var(--secondary-text-color); }
   .linked p { margin: 0; font-size: 13px; line-height: 1.45; }
-  .linked p a { color: var(--primary-color); }
+  .linked p a, .fields small a { color: var(--primary-color); }
+  .linked .tick small { color: var(--secondary-text-color); line-height: 1.4; }
   button.expand { justify-content: flex-start; gap: 12px; width: 100%; min-height: 40px; padding: 0; background: none;
     border-radius: 6px; font-size: 14px; font-weight: 400; }
   button.expand:hover { background: none; }
@@ -3382,6 +3383,8 @@ class FppCard extends HTMLElement {
     if (id === this._main?.id && this._opened.check && !this._savingCheck) this._askCheckOptions();
     const row = this._rows.get(id);
     if (row && !row.set.form.hidden && !row.set.save.disabled) this._refreshSettings(row);
+    const falcon = this._services.get(`remote_falcon ${id}`);
+    if (falcon?.messages.options) this._askMessages(falcon);
   }
 
   /** Why a controller is expected not to answer: its outlet is off, or just went on. */
@@ -4620,17 +4623,6 @@ class FppCard extends HTMLElement {
         oninput: () => this._editCheck({ minutes: minutes.value }),
       }),
     );
-    const pause = ref(
-      "request_pause",
-      el("input", {
-        type: "number",
-        inputMode: "numeric",
-        min: 0,
-        step: 1,
-        "aria-label": "Minutes between messages about requests",
-        oninput: () => this._editCheck({ pause: pause.value }),
-      }),
-    );
     block(
       "check",
       check,
@@ -4677,12 +4669,23 @@ class FppCard extends HTMLElement {
             ref("check_notify", el("fieldset", { className: "tick" })),
             ref("check_alerts", el("fieldset", { className: "tick" })),
             ref(
-              "checkPause",
+              "checkFalcon",
               el(
-                "div",
-                { className: "lead" },
-                el("span", {}, "Least time between messages about requests"),
-                el("span", { className: "unit" }, pause, el("span", {}, "min")),
+                "small",
+                {},
+                "Messages about Remote Falcon have ",
+                el(
+                  "a",
+                  {
+                    href: "#",
+                    onclick: (event) => {
+                      event.preventDefault();
+                      this._revealMessages();
+                    },
+                  },
+                  "their own settings",
+                ),
+                ", under Plugins.",
               ),
             ),
             ref(
@@ -4742,11 +4745,10 @@ class FppCard extends HTMLElement {
   }
 
   _savedCheck() {
-    const { check_minutes: minutes, notify, request_pause: pause, ...alerts } = this._checkOptions;
+    const { check_minutes: minutes, notify, ...alerts } = this._checkOptions;
     return {
       on: minutes > 0,
       minutes: minutes || 30,
-      pause: pause ?? 10,
       check_notify: notify,
       check_alerts: Object.keys(alerts).filter((name) => alerts[name]),
     };
@@ -4792,32 +4794,28 @@ class FppCard extends HTMLElement {
         ["alert_not_ready", "Something is wrong before the show"],
         ["alert_ready", "Everything is ready for the show"],
         ["alert_problems", "Something goes wrong during the show, or is solved"],
-        ["alert_requests", "A visitor requests a song"],
       ].filter(([name]) => name in this._checkOptions),
       form.check_alerts,
       "",
       edit,
     );
     setHidden(refs.check_alerts, !form.check_notify.length);
-    setHidden(refs.checkPause, !form.check_notify.length || !form.check_alerts.includes("alert_requests"));
-    const pause = String(form.pause);
-    if (refs.request_pause.value !== pause && this.shadowRoot.activeElement !== refs.request_pause) refs.request_pause.value = pause;
+    setHidden(refs.checkFalcon, !admin || !this._blocks.plugins.shown || !this._falconRow());
     setHidden(refs.checkShared, !form.check_notify.length);
     setHidden(refs.checkButtons, !draft);
     setHidden(refs.checkAdmin, admin);
-    refs.checkSave.disabled = Boolean(this._savingCheck) || (form.on && !(form.minutes >= 1)) || pause === "" || !(form.pause >= 0);
+    refs.checkSave.disabled = Boolean(this._savingCheck) || (form.on && !(form.minutes >= 1));
     for (const input of refs.checkForm.querySelectorAll("input")) input.disabled = !admin;
   }
 
   _saveCheck() {
     if (!this._checkDraft || this._refs.checkSave.disabled) return;
-    const { on, minutes, pause, check_notify: notify, check_alerts: alerts } = { ...this._savedCheck(), ...this._checkDraft };
+    const { on, minutes, check_notify: notify, check_alerts: alerts } = { ...this._savedCheck(), ...this._checkDraft };
     const kinds = Object.keys(this._checkOptions).filter((name) => name.startsWith("alert_"));
     this._askCheckOptions({
       check_minutes: on ? Number(minutes) : 0,
       notify,
       ...Object.fromEntries(kinds.map((name) => [name, alerts.includes(name)])),
-      ...("request_pause" in this._checkOptions ? { request_pause: Math.round(pause) } : {}),
     });
   }
 
@@ -6572,7 +6570,7 @@ class FppCard extends HTMLElement {
       {},
       el(
         "details",
-        {},
+        { ontoggle: ({ target }) => falcon && target.open && this._askMessages(row) },
         part(
           "summary",
           el(
@@ -6669,6 +6667,7 @@ class FppCard extends HTMLElement {
                   command("Restart listener", "Restart Listener"),
                 ),
                 part("said", el("p", { className: "note", role: "status" })),
+                this._buildMessages(row),
                 this._buildAccount(row),
               ]
             : [
@@ -6743,6 +6742,8 @@ class FppCard extends HTMLElement {
     setHidden(row.stop, known);
     setHidden(row.hint, Boolean(allow));
     setHidden(row.account.box, this._hass.user?.is_admin === false);
+    setHidden(row.messages.box, this._hass.user?.is_admin === false);
+    this._showMessages(row);
     setText(row.account.known, allow ? "Saved" : "None");
     setHidden(row.account.remove, !allow);
     const { state: number, attributes } = this._state(controller, "sensor.requests") ?? {};
@@ -6780,6 +6781,213 @@ class FppCard extends HTMLElement {
     );
     this._fillSongs(row.wait, voting ? votes : songs, voting ? "votes" : undefined, known);
     setText(row.clear, row.asked ? "Clear all of them?" : "Clear requests");
+  }
+
+  /** The row of the player, or else the first one */
+  _falconRow() {
+    return this._services.get(`remote_falcon ${this._main?.id}`) ?? [...this._services.values()].find(({ kind }) => kind === "remote_falcon");
+  }
+
+  /** Lead from the preshow check to the messages about Remote Falcon. */
+  _revealMessages() {
+    const row = this._falconRow();
+    if (!row) return;
+    this._reveal("plugins", row.item);
+    if (row.messages.form.hidden) this._toggleMessages(row);
+    row.messages.button.scrollIntoView({ block: "nearest" });
+    row.messages.button.focus({ preventScroll: true });
+  }
+
+  /** Who hears what about Remote Falcon, in the same way as for the preshow check */
+  _buildMessages(row) {
+    const messages = (row.messages = {});
+    const part = (name, node) => (messages[name] = node);
+    // The boxes are known by their name.
+    this._messageForms = (this._messageForms ?? 0) + 1;
+    for (const name of ["notify", "alerts"]) {
+      const id = `falcon_${name}_${this._messageForms}`;
+      messages[`${name}Id`] = id;
+      this._refs[id] = el("fieldset", { className: "tick" });
+    }
+    const pause = part(
+      "pause",
+      el("input", {
+        type: "number",
+        inputMode: "numeric",
+        min: 0,
+        max: 240,
+        step: 1,
+        "aria-label": "Minutes between messages about songs",
+        oninput: () => this._editMessages(row, { pause: pause.value }),
+      }),
+    );
+    return part(
+      "box",
+      el(
+        "div",
+        { className: "linked" },
+        part(
+          "button",
+          el(
+            "button",
+            { type: "button", className: "expand", "aria-expanded": "false", onclick: () => this._toggleMessages(row) },
+            el("span", {}, "Messages"),
+            part("known", el("span")),
+          ),
+        ),
+        part(
+          "form",
+          el(
+            "form",
+            {
+              className: "fields",
+              hidden: true,
+              noValidate: true,
+              onsubmit: (event) => {
+                event.preventDefault();
+                this._saveMessages(row);
+              },
+            },
+            this._refs[messages.notifyId],
+            this._refs[messages.alertsId],
+            part("early", el("p", { className: "muted" }, "Without an API token, a request is only known when the song is about to play. So with both, you get one message for each song.")),
+            part(
+              "pauseBox",
+              el(
+                "div",
+                { className: "lead" },
+                el("span", {}, "Least time between messages about songs"),
+                el("span", { className: "unit" }, pause, el("span", {}, "min")),
+              ),
+            ),
+            part("test", el("button", { type: "button", onclick: () => this._testMessages(row) }, "Send a test message")),
+            part(
+              "buttons",
+              el(
+                "div",
+                { className: "row", hidden: true },
+                part("save", el("button", { type: "submit", className: "grow main" }, "Save")),
+                el("button", { type: "button", className: "grow", onclick: () => this._editMessages(row, undefined) }, "Undo changes"),
+              ),
+            ),
+          ),
+        ),
+        part("error", el("p", { className: "failed", role: "alert", hidden: true })),
+      ),
+    );
+  }
+
+  _toggleMessages(row) {
+    const { form, button } = row.messages;
+    const open = form.hidden;
+    button.setAttribute("aria-expanded", String(open));
+    setHidden(form, !open);
+    row.messages.draft = undefined;
+    if (open) this._askMessages(row);
+    else this._showMessages(row);
+  }
+
+  /** Get who hears what, or change or try it. */
+  async _askMessages(row, more = {}) {
+    const { messages, controller } = row;
+    if (this._hass.user?.is_admin === false || messages.asking) return false;
+    messages.asking = true;
+    setHidden(messages.error, true);
+    this._showMessages(row);
+    let done = false;
+    try {
+      messages.options = await this._hass.callWS({ type: `${PLATFORM}/remote_falcon/alerts`, device_id: controller.id, ...more });
+      if (more.options) messages.draft = undefined;
+      done = true;
+    } catch (error) {
+      setText(
+        messages.error,
+        error.code === "unknown_command"
+          ? "Restart Home Assistant to use this."
+          : error.code === "invalid_format"
+            ? "Enter at most 240 minutes."
+            : `Could not do this: ${error.message}`,
+      );
+      setHidden(messages.error, messages.form.hidden);
+    }
+    messages.asking = false;
+    this._showMessages(row);
+    return done;
+  }
+
+  /** The form as it is now: what is saved, with what someone changed */
+  _messagesAsForm({ messages: { options, draft } }) {
+    const { notify, request_pause: pause, account: _, ...alerts } = options;
+    return { notify, pause, alerts: Object.keys(alerts).filter((name) => alerts[name]), ...draft };
+  }
+
+  _editMessages(row, change) {
+    row.messages.draft = change && { ...row.messages.draft, ...change };
+    setHidden(row.messages.error, true);
+    this._showMessages(row);
+  }
+
+  _showMessages(row) {
+    const { messages } = row;
+    const { options, draft } = messages;
+    if (!options) return;
+    const count = options.notify.length;
+    const any = ["alert_requests", "alert_request_plays", "alert_remote_falcon"].some((name) => options[name]);
+    setText(messages.known, !count || !any ? "None" : count > 1 ? `To ${count}` : this._hass.states[options.notify[0]]?.attributes.friendly_name ?? "To one");
+    if (messages.form.hidden) return;
+    const form = this._messagesAsForm(row);
+    const edit = (name) => (change) => this._editMessages(row, { [name]: Object.values(change)[0] });
+    const phones = this._phones().map(({ entity_id: id }) => id);
+    this._showTicks(
+      messages.notifyId,
+      "Send messages to",
+      [...new Set([...phones, ...form.notify])].map((id) => [id, this._hass.states[id]?.attributes.friendly_name ?? id]),
+      form.notify,
+      "Install the Home Assistant app on your phone and sign in, and it shows up here.",
+      edit("notify"),
+    );
+    this._showTicks(
+      messages.alertsId,
+      "When",
+      [
+        ["alert_requests", "Viewer requests a song"],
+        ["alert_request_plays", "Requested song is played"],
+        ["alert_remote_falcon", "Problems", "During a show, such as a lost connection, and when it is solved"],
+      ],
+      form.alerts,
+      "",
+      edit("alerts"),
+    );
+    const anyone = form.notify.length > 0;
+    const songs = ["alert_requests", "alert_request_plays"].filter((name) => form.alerts.includes(name)).length;
+    setHidden(this._refs[messages.alertsId], !anyone);
+    setHidden(messages.early, !anyone || options.account || !form.alerts.includes("alert_requests"));
+    setHidden(messages.pauseBox, !anyone || !songs);
+    const pause = String(form.pause);
+    if (messages.pause.value !== pause && this.shadowRoot.activeElement !== messages.pause) messages.pause.value = pause;
+    setHidden(messages.buttons, !draft);
+    setHidden(messages.test, Boolean(draft) || !anyone);
+    messages.save.disabled = Boolean(messages.asking) || pause === "" || !(form.pause >= 0);
+  }
+
+  _saveMessages(row) {
+    const { draft, save } = row.messages;
+    if (!draft || save.disabled) return;
+    const { notify, pause, alerts } = this._messagesAsForm(row);
+    const kinds = ["alert_requests", "alert_request_plays", "alert_remote_falcon"];
+    this._askMessages(row, {
+      options: { notify, ...Object.fromEntries(kinds.map((name) => [name, alerts.includes(name)])), request_pause: Math.round(pause) },
+    });
+  }
+
+  async _testMessages(row) {
+    const { test } = row.messages;
+    test.disabled = true;
+    if (await this._askMessages(row, { test: true })) setText(test, "Sent");
+    setTimeout(() => {
+      test.disabled = false;
+      setText(test, "Send a test message");
+    }, 3000);
   }
 
   /** The API token of Remote Falcon. What is saved is never shown again. */

@@ -716,7 +716,8 @@
           "daylight": "Brightness by daylight",
           "general": "Power, updates, MQTT and lights",
           "link": "Brightness and volume of all controllers",
-          "remote_falcon": "Remote Falcon",
+          "remote_falcon": "Remote Falcon API token",
+          "remote_falcon_alerts": "Messages about Remote Falcon",
           "show": "Show check and messages",
           "song_names": "Song names",
           "weather": "Weather alerts"
@@ -751,17 +752,13 @@
           "alert_not_ready": "Something is wrong before the show",
           "alert_problems": "Problems during the show, and when they are solved",
           "alert_ready": "Everything is ready for the show",
-          "alert_requests": "Song requests",
           "check_minutes": "Check before the show",
-          "notify": "Send messages to",
-          "request_pause": "Least time between messages about requests"
+          "notify": "Send messages to"
         },
         "data_description": {
-          "alert_problems": "Such as a tripped fuse, a controller that drops out or does not play along, or a lost connection to Remote Falcon or PulseMesh. Only what lasts a minute",
-          "alert_requests": "With a Remote Falcon API token right when a visitor asks, and otherwise when the song is about to play",
+          "alert_problems": "Such as a tripped fuse, a controller that drops out or does not play along, or a lost connection to PulseMesh. Only what lasts a minute",
           "check_minutes": "How long before a scheduled show to check that everything is ready. Your controllers need power by then, and get five minutes to start. 0 turns the check off",
-          "notify": "For example phones with the Home Assistant app. Leave empty for no messages",
-          "request_pause": "A busy evening can bring dozens. Those in between are left out. 0 tells about every one"
+          "notify": "For example phones with the Home Assistant app. Leave empty for no messages"
         },
         "description": "Choose a phone, and it gets a message about each subject that is on.",
         "title": "Show check and messages"
@@ -799,6 +796,24 @@
           "weather_snow_chance": "A forecast without chances counts when it expects snow",
           "weather_quiet": "What is still coming after them is told then"
         }
+      },
+      "remote_falcon_alerts": {
+        "data": {
+          "alert_remote_falcon": "Problems",
+          "alert_request_plays": "Requested song is played",
+          "alert_requests": "Viewer requests a song",
+          "remote_falcon_notify": "Send messages to",
+          "request_pause": "Least time between messages about songs"
+        },
+        "data_description": {
+          "alert_remote_falcon": "During a show, for example when the connection is lost, and when it is solved. Only what lasts a minute",
+          "alert_request_plays": "When FPP starts a song that a visitor chose",
+          "alert_requests": "With an API token right when a visitor asks, and otherwise when the song is about to play",
+          "remote_falcon_notify": "For example phones with the Home Assistant app. Leave empty for no messages",
+          "request_pause": "A busy evening can bring dozens. Those in between are left out. 0 tells about every one"
+        },
+        "description": "Choose a phone, and it gets a message about each subject that is on.",
+        "title": "Messages about Remote Falcon"
       }
     }
   },

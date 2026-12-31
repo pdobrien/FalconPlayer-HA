@@ -24,6 +24,7 @@ from .check import (
     DATA_CHECKS,
     Known,
     controller_problems,
+    falcon_lost,
     is_there,
     without_minutes,
 )
@@ -405,6 +406,7 @@ class Journals:
             problems += out_of_step(self._hass, entry, entries)
             if show := entry.runtime_data.show:
                 problems += [f"Remote Falcon: {text}" for text in show.problems]
+                problems += falcon_lost(entry)
         return {without_minutes(text): text for text in problems}
 
     # Reading the logs

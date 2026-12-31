@@ -64,6 +64,7 @@ from .skip import DATA_SKIPS, async_setup_skips
 from .songs import FppFiles, FppSongs
 from .testing import FppTester
 from .usual import DATA_USUAL, UsualCurrents
+from .visitors import Visitors
 from .voice import DATA_VOICES, Voices
 from .waiting import async_wait_for
 from .watch import async_watch_show
@@ -246,6 +247,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
 
     if not is_remote(entry):
         entry.async_on_unload(async_watch_show(hass, entry))
+        entry.async_on_unload(Visitors(hass, entry).async_follow())
         entry.async_on_unload(hass.data[DATA_JOURNALS].async_follow(entry))
         entry.async_on_unload(hass.data[DATA_ANNOUNCERS].get(entry).async_follow(entry))
         entry.async_on_unload(hass.data[DATA_VOICES].get(entry).async_follow(entry))

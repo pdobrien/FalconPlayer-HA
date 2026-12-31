@@ -6,7 +6,6 @@ from homeassistant.components.event import EventEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .alerts import async_send_request
 from .const import PLUGIN_REMOTE_FALCON
 from .coordinator import FppConfigEntry
 from .entity import FppEntity, async_add_as_found
@@ -92,9 +91,6 @@ class FppSongRequest(FppEntity[FppPluginCoordinator], EventEntity):
                 "voted": song.voted,
             }
             self._trigger_event(QUEUED, chosen)
-            # A request was already told about when it was made.
-            if self._show is None or song.voted:
-                async_send_request(self.hass, self._entry, chosen, playing=True)
         self._queued = song or self._queued
         super()._handle_coordinator_update()
 
@@ -113,7 +109,6 @@ class FppSongRequest(FppEntity[FppPluginCoordinator], EventEntity):
                     "voted": False,
                 }
                 self._trigger_event(REQUESTED, chosen)
-                async_send_request(self.hass, self._entry, chosen, playing=False)
                 by = f" by {name.artist}" if name.artist else ""
                 self.hass.data[DATA_JOURNALS].async_add(
                     self._entry,

@@ -11,10 +11,20 @@ Each controller has its own options. Go to **Settings > Devices & services > Fal
 | Everything is ready for the show | on | One message when the check finds no problem |
 | Something is wrong before the show | on | What the check found |
 | Problems during the show, and when they are solved | on | Such as a tripped fuse or a controller that drops out |
-| Song requests | on | Only with Remote Falcon on the player |
-| Least time between messages about requests | 10 minutes | Requests in between are left out. 0 tells about every one |
 
 On the card, these are under [Preshow check](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#preshow-check).
+
+## Messages about Remote Falcon
+
+Only with Remote Falcon on the player. On the card, these are under **Plugins**, **Remote Falcon**, [**Messages**](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#messages).
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| Send messages to | the same as for the show | Until you choose somebody here, or nobody |
+| Viewer requests a song | on | With an API token when a visitor asks, and otherwise when the song is about to play |
+| Requested song is played | off | When FPP starts a song that a visitor chose |
+| Problems | on | Such as a lost connection during a show, and when it is solved |
+| Least time between messages about songs | 10 minutes | Songs in between are left out. 0 tells about every one. The two kinds count apart |
 
 ## Brightness and volume of all controllers
 

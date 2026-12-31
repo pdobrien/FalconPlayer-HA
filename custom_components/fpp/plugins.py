@@ -714,6 +714,13 @@ class RemoteFalconCoordinator(DataUpdateCoordinator[RemoteFalconShow]):
         self._secret = secret
         self._status = status
         self._wrong_since: datetime | None = None
+        # Why Home Assistant gets no answer, in words
+        self._lost: str | None = None
+
+    @property
+    def lost(self) -> str | None:
+        """Return why nobody hears about new requests, or None."""
+        return None if self.last_update_success else self._lost
 
     @property
     def problems(self) -> tuple[str, ...]:
@@ -755,6 +762,10 @@ class RemoteFalconCoordinator(DataUpdateCoordinator[RemoteFalconShow]):
             show = await async_get_show(self._session, self._token, self._secret)
         except RemoteFalconError as err:
             self._wrong_since = None
+            self._lost = {
+                RemoteFalconAuthError: "The API token is not accepted any more",
+                RemoteFalconBlockedError: "It blocks requests from Home Assistant",
+            }.get(type(err), "Home Assistant cannot reach it")
             raise UpdateFailed(
                 translation_domain=DOMAIN,
                 translation_key="remote_falcon_failed",

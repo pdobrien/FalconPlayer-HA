@@ -69,6 +69,8 @@
 
 **I hear about requests late.** Without an [API token](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token), the integration only hears about a song a few seconds before it plays.
 
+**I hear nothing about requests.** Open **Plugins**, **Remote Falcon**, **Messages** on the card, see who gets them, and send a test message. After one message, others wait for the least time between them, 10 minutes at first. See [Messages](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#messages).
+
 **There is no Viewer control switch.** It needs the API token too.
 
 **A song has the wrong title or artist.** Look in the [settings of the player](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#settings-of-a-controller) where the names come from first. With Remote Falcon, correct them in its control panel, under **Sequences**. Otherwise, correct the tags in the media file and upload it to FPP again.

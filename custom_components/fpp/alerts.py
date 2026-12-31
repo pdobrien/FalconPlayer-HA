@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -14,9 +14,13 @@ import voluptuous as vol
 
 from .const import (
     CONF_ALERT_NOT_READY,
+    CONF_ALERT_PROBLEMS,
     CONF_ALERT_READY,
+    CONF_ALERT_REMOTE_FALCON,
+    CONF_ALERT_REQUEST_PLAYS,
     CONF_ALERT_REQUESTS,
     CONF_NOTIFY,
+    CONF_REMOTE_FALCON_NOTIFY,
     CONF_REQUEST_PAUSE,
     DEFAULT_REQUEST_PAUSE,
     DOMAIN,
@@ -29,8 +33,9 @@ if TYPE_CHECKING:
 # A message with more lines than this is no fun on a phone.
 MAX_LINES = 8
 
-# When each player last told about a request. Kept when an entry reloads.
-DATA_LAST_REQUEST: HassKey[dict[str, datetime]] = HassKey(f"{DOMAIN}_last_request")
+# When each player last told about a song, for each kind of message. Kept when an
+# entry reloads.
+DATA_LAST_SONG: HassKey[dict[str, datetime]] = HassKey(f"{DOMAIN}_last_song")
 
 
 @callback
@@ -114,25 +119,59 @@ def async_send_check(
     )
 
 
+def falcon_targets(entry: FppConfigEntry) -> list[str]:
+    """Return who hears about Remote Falcon.
+
+    Before someone chooses that, it is who hears about the show.
+    """
+    return entry.options.get(
+        CONF_REMOTE_FALCON_NOTIFY, entry.options.get(CONF_NOTIFY, [])
+    )
+
+
+def falcon_alerts(entry: FppConfigEntry) -> dict[str, bool]:
+    """Return which messages about Remote Falcon someone wants."""
+    usual = {
+        CONF_ALERT_REQUESTS: True,
+        CONF_ALERT_REQUEST_PLAYS: False,
+        # Until 0.34 these were a part of the problems of a show.
+        CONF_ALERT_REMOTE_FALCON: entry.options.get(CONF_ALERT_PROBLEMS, True),
+    }
+    return {key: entry.options.get(key, value) for key, value in usual.items()}
+
+
 @callback
-def async_send_request(
-    hass: HomeAssistant, entry: FppConfigEntry, song: dict[str, Any], playing: bool
+def wants_falcon(entry: FppConfigEntry, alert: str) -> bool:
+    """Return whether someone wants this kind of message about Remote Falcon."""
+    return bool(falcon_targets(entry)) and falcon_alerts(entry)[alert]
+
+
+@callback
+def async_send_falcon(
+    hass: HomeAssistant,
+    entry: FppConfigEntry,
+    alert: str,
+    title: str,
+    lines: Sequence[str],
 ) -> None:
-    """Tell which song visitors chose, but not too often."""
-    if not wants(entry, CONF_ALERT_REQUESTS):
+    """Send a message about Remote Falcon, if wanted."""
+    if wants_falcon(entry, alert):
+        async_send_to(hass, falcon_targets(entry), title, lines)
+
+
+@callback
+def async_send_song(
+    hass: HomeAssistant, entry: FppConfigEntry, alert: str, title: str, text: str
+) -> None:
+    """Tell about a song that visitors chose, but not too often."""
+    if not wants_falcon(entry, alert):
         return
-    last = hass.data.setdefault(DATA_LAST_REQUEST, {})
-    now = dt_util.utcnow()
+    last = hass.data.setdefault(DATA_LAST_SONG, {})
+    now, key = dt_util.utcnow(), f"{entry.entry_id} {alert}"
     pause = timedelta(
         minutes=entry.options.get(CONF_REQUEST_PAUSE, DEFAULT_REQUEST_PAUSE)
     )
-    if (before := last.get(entry.entry_id)) and now - before < pause:
+    if (before := last.get(key)) and now - before < pause:
         return
-    last[entry.entry_id] = now
-    text = song["title"]
-    if song["artist"]:
-        text += f" by {song['artist']}"
-    if playing:
-        text += " is about to play"
-    title = "Voted for by visitors" if song["voted"] else "Song request"
-    async_send(hass, entry, CONF_ALERT_REQUESTS, title, [text])
+    last[key] = now
+    async_send_falcon(hass, entry, alert, title, [text])

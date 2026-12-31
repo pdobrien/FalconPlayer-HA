@@ -10,16 +10,18 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from .alerts import async_send
+from .alerts import async_send, async_send_falcon
 from .check import (
     DATA_CHECKS,
     controller_problems,
+    falcon_lost,
     is_there,
     service_problems,
     without_minutes,
 )
 from .const import (
     CONF_ALERT_PROBLEMS,
+    CONF_ALERT_REMOTE_FALCON,
     DOMAIN,
     EVENT_SHOW_PROBLEM,
     STATE_IDLE,
@@ -39,6 +41,7 @@ LASTING = timedelta(minutes=1)
 # What comes back during the same show has to last longer from then on.
 COMES_AND_GOES = 2
 LASTING_LONG = timedelta(minutes=10)
+FALCON = "Remote Falcon: "
 AGAIN = (
     " for the second time. If it keeps coming and going, you only hear about it"
     " when it lasts 10 minutes."
@@ -164,13 +167,20 @@ class ShowWatch:
                 "problems": problems,
             },
         )
-        async_send(
-            self._hass,
-            self._entry,
-            CONF_ALERT_PROBLEMS,
-            "Light show: solved" if solved else "Light show problem",
-            [f"No longer: {text}" for text in problems] if solved else problems,
-        )
+        word = "No longer: " if solved else ""
+        falcon = [text for text in problems if text.startswith(FALCON)]
+        if rest := [f"{word}{text}" for text in problems if text not in falcon]:
+            title = "Light show: solved" if solved else "Light show problem"
+            async_send(self._hass, self._entry, CONF_ALERT_PROBLEMS, title, rest)
+        # Someone may want these on other phones.
+        if falcon:
+            async_send_falcon(
+                self._hass,
+                self._entry,
+                CONF_ALERT_REMOTE_FALCON,
+                "Remote Falcon: solved" if solved else "Remote Falcon problem",
+                [f"{word}{text.removeprefix(FALCON)}" for text in falcon],
+            )
 
     def _problems(self, there: bool) -> list[str]:
         entries = self._hass.data[DATA_CHECKS].controllers(self._entry)
@@ -182,4 +192,4 @@ class ShowWatch:
         if not there:
             return problems
         problems += out_of_step(self._hass, self._entry, entries)
-        return problems + service_problems(self._entry)
+        return problems + service_problems(self._entry) + falcon_lost(self._entry)

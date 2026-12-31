@@ -281,6 +281,19 @@ def service_problems(player: FppConfigEntry) -> list[str]:
     ]
 
 
+def falcon_lost(player: FppConfigEntry) -> list[str]:
+    """Return why nobody hears about new requests.
+
+    The show itself does not need this. When the plugin has the same trouble, it
+    is told already.
+    """
+    data = player.runtime_data
+    report = data.plugins.data.remote_falcon
+    if data.show is None or not data.show.lost or (report and report.problems):
+        return []
+    return [f"Remote Falcon: {data.show.lost}. You do not hear about new requests"]
+
+
 def _list(names: Iterable[str]) -> str:
     found = sorted(names)
     more = len(found) - NAMED
@@ -788,6 +801,8 @@ class ShowChecks:
             else:
                 notes.append("The schedule is turned off in FPP")
         problems += service_problems(player)
+        # The show goes on without it.
+        notes += falcon_lost(player)
         mesh = player.runtime_data.plugins.data.pulsemesh
         if mesh and mesh.songs_not_ready:
             notes.append(

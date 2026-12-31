@@ -119,6 +119,7 @@ All of it is in [custom_components/fpp](https://github.com/pdobrien/FalconPlayer
 | `api.py` | Every request to FPP |
 | `coordinator.py`, `push.py`, `names.py` | Asking regularly, MQTT, and *.local* names |
 | `check.py`, `watch.py`, `power.py`, `shutdown.py`, `waiting.py`, `alerts.py` | The check before a show, problems during it, the outlets of the controllers, and messages |
+| `visitors.py` | Messages about requested songs, from asking to playing |
 | `boards.py` | Controllers without FPP, such as Falcon and Genius |
 | `effects.py` | Snow machines, moving heads and relays, and waiting for someone |
 | `psa.py`, `voice.py` | PSAs, and announcements over the music |
