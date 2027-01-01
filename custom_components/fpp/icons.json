@@ -1,6 +1,9 @@
 {
   "entity": {
     "binary_sensor": {
+      "announcement_assistant": {
+        "default": "mdi:bullhorn"
+      },
       "board_blown": {
         "default": "mdi:fuse",
         "state": {

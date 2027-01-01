@@ -282,6 +282,7 @@ class Voice:
         else:
             over = speaking.file not in heard or left <= -LONGEST
         if over:
+            entry.runtime_data.plugins.async_played()
             self._set(None)
         else:
             self._look_in(min(max(left, 1), LOOK))

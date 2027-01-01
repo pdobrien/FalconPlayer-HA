@@ -50,6 +50,7 @@ Titles and artists come from Remote Falcon, from the tags of your media files, o
 | Receiver … | One for each receiver with props on it, such as *Receiver 33-36*. On when the [outlet you chose for it](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controller-power) is on, and unknown without one |
 | Reset tripped fuses | A button, on boards that tell about their fuses. Turns on the ports that tripped, and no others |
 | Remote Falcon, PulseMesh, Tailscale | Whether each one is connected and works. The `problems` attribute tells what is wrong. Only with the plugin installed |
+| Announcement Assistant | On when it has announcements, and FPP has all the recordings. The attributes have the `announcements`, `played_today`, `last_announcement`, `last_played` and `problems`. Only with the plugin installed |
 
 FPP turns the ports on when the lights start and off when they stop, so a port you switch off comes back with the next show. To keep a port or prop dark, turn it off on the [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card).
 

@@ -636,6 +636,15 @@ async def test_psas_from_remote_falcon(hass: HomeAssistant, fpp: FakeFpp) -> Non
         "Parking": "Parking!",
         "Slow Down.fseq": "Slow Down!",
     }
+    # The card tells where they come from, also one that someone chose by hand before.
+    own = [{"file": "Snow.fseq", "name": "Snow"}, {"file": "Intro.fseq", "name": "Hi"}]
+    psa.async_save_psas(hass, entry, [*entry.options["psas"], *own])
+    fpp.show_details["votes"].append(vote("Intro"))
+    await update(hass, entry)
+    described = hass.data[psa.DATA_ANNOUNCERS].async_describe(entry)["psas"]
+    sources = {one["file"]: one["source"] for one in described}
+    assert sources.pop("Snow.fseq") is None
+    assert set(sources.values()) == {"remote_falcon"}
 
 
 async def test_song_names(hass: HomeAssistant, fpp: FakeFpp, hass_ws_client) -> None:

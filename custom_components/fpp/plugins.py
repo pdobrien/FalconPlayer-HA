@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 import jwt
 
 from .api import (
@@ -58,6 +59,13 @@ SHOW_INTERVALS = (timedelta(seconds=10), timedelta(seconds=60))
 TAILSCALE_INTERVALS = (timedelta(minutes=5), timedelta(minutes=1))
 # Someone may be choosing their announcements in FPP.
 ANNOUNCEMENTS_INTERVAL = timedelta(minutes=1)
+# Its log tells what it played, whoever started it. The first look goes back further.
+ANNOUNCEMENTS_LOG = "plugin-fpp-AnnouncementAssistant.log"
+PLAYS_INTERVAL = timedelta(minutes=5)
+PLAYS_LINES = (2000, 300)
+PLAY = re.compile(
+    r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] \[aa_play\] COUNT: \w+ slot=(\d+)"
+)
 # Look this often for plugins that were added or removed
 INSTALLED_INTERVAL = timedelta(minutes=5)
 # The listener reports every 10 seconds. Its own page warns after this long.
@@ -162,6 +170,22 @@ class AnnouncementAssistant:
     announcements: tuple[Announcement, ...] = ()
     # Seconds in which the plugin leaves out another one
     pause: int = 0
+    # How loud the music still is, in percent: the lowest and the highest
+    music: tuple[int, int] | None = None
+    # How many the plugin has room for
+    places: int = 6
+    played_today: int = 0
+    last_played: datetime | None = None
+    last: str | None = None
+
+    @property
+    def problems(self) -> list[str]:
+        """Return what someone has to put right in FPP."""
+        return [
+            f"The recording of {one.name} is not in FPP any more"
+            for one in self.announcements
+            if one.missing
+        ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,10 +301,13 @@ def parse_announcements(data: dict[str, Any]) -> AnnouncementAssistant:
     """Return the places of the plugin that have a recording."""
     behavior = _text(data.get("behavior")) or "ignore"
     buttons = data.get("buttons")
-    found = []
+    found, levels = [], []
     for slot, button in enumerate(buttons if isinstance(buttons, list) else []):
         button = _dict(button)
         if file := _text(button.get("file")):
+            level = str(button.get("duck") or data.get("duck") or "").strip(" %")
+            if level.isdecimal():
+                levels.append(int(level))
             found.append(
                 Announcement(
                     slot,
@@ -296,7 +323,16 @@ def parse_announcements(data: dict[str, Any]) -> AnnouncementAssistant:
         int(pause)
         if behavior == "ignore" and isinstance(pause, (int, float)) and pause > 0
         else 0,
+        (min(levels), max(levels)) if levels else None,
     )
+
+
+def parse_plays(text: str) -> set[tuple[datetime, int]]:
+    """Return when the plugin played which of its places, on FPP's clock."""
+    return {
+        (datetime.strptime(at, "%Y-%m-%d %H:%M:%S"), int(slot))
+        for at, slot in PLAY.findall(text)
+    }
 
 
 def parse_tailscale(data: dict[str, Any]) -> Tailscale | None:
@@ -345,6 +381,14 @@ class FppPluginCoordinator(FppCoordinator[FppPluginData]):
         self._asked_tailscale: datetime | None = None
         self._suspected: set[str] = set()
         self._lengths: dict[str, float] = {}
+        self._plays: set[tuple[datetime, int]] = set()
+        self._asked_plays: datetime | None = None
+        self._played = True
+
+    @callback
+    def async_played(self) -> None:
+        """Look at the log of the announcements the next time."""
+        self._played = True
 
     async def async_confirm(self) -> None:
         """Refresh, and find out right away whether a new problem lasts."""
@@ -425,6 +469,7 @@ class FppPluginCoordinator(FppCoordinator[FppPluginData]):
             plugin = parse_announcements(await self._client.get_announcement_settings())
         except FppResponseError:
             return AnnouncementAssistant()  # Nobody has set it up yet.
+        await self._async_ask_plays()
         found = []
         for one in plugin.announcements:
             if not (length := self._lengths.get(one.file)):
@@ -434,7 +479,42 @@ class FppPluginCoordinator(FppCoordinator[FppPluginData]):
             # FPP does not tell this about recordings in a folder of their own.
             missing = length is None and "/" not in one.file
             found.append(replace(one, length=length, missing=missing))
-        return replace(plugin, announcements=tuple(found))
+        plugin = replace(plugin, announcements=tuple(found))
+        today = dt_util.now().date()
+        self._plays = {play for play in self._plays if play[0].date() >= today}
+        if not self._plays:
+            return plugin
+        at, slot = max(self._plays)
+        return replace(
+            plugin,
+            played_today=len(self._plays),
+            last_played=at.replace(tzinfo=dt_util.get_default_time_zone()),
+            last=next((one.name for one in found if one.slot == slot), None),
+        )
+
+    async def _async_ask_plays(self) -> None:
+        """Read what played since the last time, and which recordings are gone."""
+        now, asked = dt_util.utcnow(), self._asked_plays
+        if asked and not self._played and now - asked < PLAYS_INTERVAL:
+            return
+        try:
+            lines = PLAYS_LINES[1 if asked else 0]
+            text = await self._client.get_log(ANNOUNCEMENTS_LOG, lines)
+        except FppResponseError:
+            text = ""  # It begins with the first one.
+        except FppConnectionError:
+            return  # This is only good to know, so the next time will do.
+        self._plays |= parse_plays(text)
+        self._asked_plays, self._played = now, False
+        try:
+            there = set(await self._client.get_media())
+        except (FppConnectionError, FppResponseError):
+            return
+        self._lengths = {
+            file: length
+            for file, length in self._lengths.items()
+            if file in there or "/" in file
+        }
 
     def _ask_tailscale(self, now: datetime) -> bool:
         """Return whether it is time to ask again."""

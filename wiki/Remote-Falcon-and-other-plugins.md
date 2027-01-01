@@ -5,6 +5,7 @@ If your player has the plugin of [Remote Falcon](https://remotefalcon.com) or [P
 - **Remote Falcon:** whether the plugin's listener runs, reaches Remote Falcon and can ask for requests, and whether FPP accepted the last song. This needs a version of the plugin with a status page.
 - **PulseMesh:** whether the Connector runs and is connected, and whether MultiSync, which it needs, is on. With version 2 of the Connector, you also see why PulseMesh refuses a connection, whether phones can stay in step, and which songs they cannot play yet. How many people are listening is only on [pulsemesh.io](https://pulsemesh.io/dashboard), because PulseMesh has no way for other programs to ask.
 - **Tailscale:** whether each controller is connected, needs someone to sign in or waits for approval, and whether a route can cut it off from your network. It is checked every minute, and every five minutes during a show. The card links to the name of each controller in Tailscale, which also works away from home. Problems show on the card, but do not count for the check before the show or its messages, because the show runs without it. The link to sign in and the name of your account are never read into Home Assistant.
+- **Announcement Assistant:** how many announcements are set up, how often they played today, whoever started them, which one was the last, and how far the music goes down. A recording that is not in FPP any more is a problem. Play them in the block [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs#over-the-music).
 
 The pictures of these plugins on the card come from your own controller.
 
@@ -74,6 +75,7 @@ The most requested songs count from when you install this, with or without a tok
 | Remote Falcon itself, with a token | `showDetails` of its External API | Every 10 seconds during a show, otherwise every minute |
 | PulseMesh Connector | Its status page on the player, on port 8089 | Every 10 seconds during a show, otherwise every 30 |
 | Tailscale's plugin | Its status page on each controller | Every 5 minutes during a show, otherwise every minute |
+| Announcement Assistant | Its settings, and its log for what it played | Settings every minute. The log every 5 minutes, and after an announcement that started here |
 
 - **The listener** reports every 10 seconds. When it has been silent for 90 seconds, that is a problem.
 - **The token** goes to Remote Falcon inside a signed ticket (a JWT), over HTTPS. **The secret** is only used to sign that ticket, and never leaves Home Assistant.

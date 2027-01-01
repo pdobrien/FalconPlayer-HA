@@ -19,6 +19,16 @@ If you added your [Remote Falcon API token](https://github.com/pdobrien/FalconPl
 
 They get the display name from Remote Falcon. Rename or remove them as you like: one that you removed does not come back by itself.
 
+## Where they come from
+
+With more than one kind, the block sorts them:
+
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/psa-sources.png" alt="PSAs from Remote Falcon, one that was chosen on the card, and announcements of Announcement Assistant" width="374">
+
+- **Remote Falcon:** PSAs that Remote Falcon knows, also when you chose the same sequence here.
+- **Chosen here:** sequences and playlists that you picked from FPP.
+- **Announcement Assistant:** recordings that play [over the music](#over-the-music).
+
 ## Play one
 
 - **After this song** lets the song end first, then plays the PSA, and goes on with the next song. Until shortly before that, another tap takes it back. You can choose several, and they play one after the other.
@@ -65,7 +75,7 @@ The PSAs above play between two songs or pause one. To speak while the music goe
 
 1. Install it on your player, under **Content Setup > Plugin Manager** in FPP. It changes how sound works on the controller, so do that when no show is near, and listen to a song afterwards.
 2. Upload your recordings to FPP, and choose them on the page of the plugin. It has places for six.
-3. Within a minute, they appear in the **PSAs** block, under **Over the music**. After installing the plugin, it can take five minutes.
+3. Within a minute, they appear in the **PSAs** block, under **Announcement Assistant**. After installing the plugin, it can take five minutes.
 
 Tap one to play it, and tap it again to stop it. Only one plays at a time, unless you gave another one priority in the plugin: that one stops the first.
 

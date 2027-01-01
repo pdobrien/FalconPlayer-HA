@@ -82,6 +82,7 @@ from .const import (
     LOGGER,
     MAX_BRIGHTNESS,
     MAX_CHECK_MINUTES,
+    PLUGIN_ANNOUNCEMENTS,
     PLUGIN_PULSEMESH,
     PLUGIN_REMOTE_FALCON,
     PLUGIN_TAILSCALE,
@@ -139,6 +140,7 @@ PLAIN_TYPES = frozenset({"bool", "color", "date", "time"})
 
 
 WITH_ICON = {
+    "announcement_assistant": PLUGIN_ANNOUNCEMENTS,
     "pulsemesh": PLUGIN_PULSEMESH,
     "remote_falcon": PLUGIN_REMOTE_FALCON,
     "tailscale": PLUGIN_TAILSCALE,

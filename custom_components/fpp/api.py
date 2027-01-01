@@ -1778,6 +1778,10 @@ class FppClient:
         """Read the settings of the plugin Announcement Assistant."""
         return _dict(await self._get("configfile/announcementassistant.json"))
 
+    async def get_media(self) -> list[str]:
+        """List the recordings and videos, without those in folders."""
+        return _names(await self._get("media"))
+
     async def get_media_length(self, name: str) -> float | None:
         """Read how many seconds a recording takes, or None if it is gone."""
         path = f"media/{quote(name, safe='')}/duration"

@@ -399,6 +399,8 @@ class FakeFpp:
             if self.announcements is None:
                 return web.Response(status=404, text="unknown filename")
             return web.json_response(self.announcements)
+        if path == "media" and get:
+            return web.json_response(sorted(self.recordings))
         if path.startswith("media/") and path.endswith("/duration") and get:
             name = path.removeprefix("media/").removesuffix("/duration")
             if name not in self.recordings:

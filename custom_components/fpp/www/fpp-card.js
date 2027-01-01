@@ -36,7 +36,7 @@ const EXPECTED = { rain: "mdi:weather-pouring", snow: "mdi:weather-snowy-heavy",
 // What a forecast can tell
 const GIVES = { chance: "chance of rain", amount: "amount of rain", speed: "wind", gust: "gusts" };
 // Shown until the plugin's own picture is there
-const PLUGIN_ICONS = { remote_falcon: "mdi:bird", pulsemesh: "mdi:cast-audio", tailscale: "mdi:vpn" };
+const PLUGIN_ICONS = { announcement_assistant: "mdi:bullhorn", remote_falcon: "mdi:bird", pulsemesh: "mdi:cast-audio", tailscale: "mdi:vpn" };
 
 // The parts of the card, in their usual order
 const BLOCKS = {
@@ -787,6 +787,9 @@ const STYLE = `
   .psatimes button { flex: 1; min-height: 40px; background: none; }
   .psatimes button[aria-pressed="true"] { background: var(--ha-card-background, var(--card-background-color)); color: var(--primary-text-color);
     box-shadow: 0 1px 3px rgba(0, 0, 0, .25); font-weight: 500; }
+  .source { display: grid; grid-template-columns: 26px 1fr; align-items: center; gap: 0 10px; margin-top: 4px; font-size: 15px; line-height: 1.35; }
+  .source .logo { grid-row: 1 / 3; }
+  .source > span:last-child { grid-column: 2; font-size: 14px; color: var(--secondary-text-color); }
   .psas { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
   .psas:empty { display: none; }
   .psas button { display: grid; align-content: center; justify-content: start; gap: 2px; min-height: 58px; padding: 8px 12px; text-align: left; line-height: 1.25; }
@@ -2534,13 +2537,16 @@ class FppCard extends HTMLElement {
         "psaTimes",
         el("div", { className: "psatimes", role: "group", "aria-label": "When to play it" }, when("after_song", "After this song"), when("now", "Right now")),
       ),
+      ref("falconHead", el("div", { className: "source", hidden: true })),
+      ref("falconTiles", el("div", { className: "psas" })),
+      ref("psaHead", el("div", { className: "source", hidden: true })),
       ref("psaTiles", el("div", { className: "psas" })),
       ref(
         "voice",
         el(
           "div",
           { className: "fields", hidden: true },
-          ref("voiceTitle", el("p", { className: "muted" })),
+          ref("voiceHead", el("div", { className: "source", hidden: true })),
           ref("voiceTiles", el("div", { className: "psas" })),
           ref("voiceNote", el("p", { className: "muted", hidden: true }, "People who listen on their phones with PulseMesh do not hear these.")),
         ),
@@ -3354,7 +3360,7 @@ class FppCard extends HTMLElement {
       speaks ? `Playing ${speaks.name}` : now ? `Playing ${now.name}` : next.length ? `${next[0].name} is next` : "",
     );
 
-    const tiles = psas.map(({ file, name, missing: gone }) => {
+    const tiles = psas.map(({ file, name, source, missing: gone }) => {
       const waits = waiting.indexOf(file);
       const held = waits === 0 && sent;
       const length = lengths.get(file);
@@ -3363,18 +3369,26 @@ class FppCard extends HTMLElement {
       else if (file === playing) state = "Playing now";
       else if (held) state = "Plays in a moment";
       else if (waits >= 0) state = `${waits ? "Waits for its turn" : "Plays after this song"}. Tap to cancel`;
-      return { file, name, state, on: file === playing || waits >= 0, off: !online || gone || held, waits: waits >= 0 };
+      return { file, name, source, state, on: file === playing || waits >= 0, off: !online || gone || held, waits: waits >= 0 };
     });
     const time = active ? (this._psaWhen === "now" ? " right now" : " after this song") : "";
-    this._showPsaTiles(
-      refs.psaTiles,
-      tiles.map(({ file, waits, name, ...tile }) => ({ id: file, name, what: waits ? `Do not play ${name}` : `Play ${name}${time}`, ...tile, waits })),
-      ({ id, waits }) => this._playPsa(id, waits),
-    );
+    const show = (node, some) =>
+      this._showPsaTiles(
+        node,
+        some.map(({ file, waits, name, source, ...tile }) => ({ id: file, name, what: waits ? `Do not play ${name}` : `Play ${name}${time}`, ...tile, waits })),
+        ({ id, waits }) => this._playPsa(id, waits),
+      );
+    const theirs = tiles.filter(({ source }) => source === "remote_falcon");
+    const own = tiles.filter(({ source }) => source !== "remote_falcon");
+    show(refs.falconTiles, theirs);
+    show(refs.psaTiles, own);
+    this._showSource(refs.falconHead, theirs.length, "remote_falcon", "Remote Falcon", "Between the songs");
+    // Without any others, it is clear where they come from.
+    this._showSource(refs.psaHead, own.length && theirs.length + spoken.length, undefined, "Chosen here", "Between the songs");
 
     setHidden(refs.voice, !spoken.length);
     if (spoken.length) {
-      setText(refs.voiceTitle, active ? "Over the music, which gets quieter for that time" : "Over the music");
+      this._showSource(refs.voiceHead, 1, "announcement_assistant", "Announcement Assistant", active ? "Over the music, which gets quieter" : "Over the music");
       this._showPsaTiles(
         refs.voiceTiles,
         spoken.map(({ slot, name, length, missing: gone, interrupts }) => {
@@ -3397,6 +3411,17 @@ class FppCard extends HTMLElement {
     setHidden(refs.planButton, !plans);
     if (!plans) setHidden(refs.planForm, true);
     if (!refs.planForm.hidden) this._showPlan();
+  }
+
+  /** Who brings the announcements below, with the picture of the plugin. */
+  _showSource(node, shown, plugin, name, when) {
+    setHidden(node, !shown);
+    if (!shown) return;
+    if (!node.firstChild) {
+      const icon = plugin ? this._pluginIcon(plugin) : el("span", { className: "logo" }, el("ha-icon", { icon: "mdi:playlist-music" }));
+      node.append(icon, el("b", {}, name), el("span"));
+    }
+    setText(node.lastChild, when);
   }
 
   /** What plays by itself next, for everyone */
@@ -3656,14 +3681,14 @@ class FppCard extends HTMLElement {
     if (refs.psaFields.dataset.key !== key) {
       refs.psaFields.dataset.key = key;
       refs.psaFields.replaceChildren(
-        ...psas.map(({ file, name }, index) => {
+        ...psas.map(({ file, name, source }, index) => {
           const plain = file.replace(/\.fseq$/, "");
           const input = el("input", { type: "text", maxLength: 100, value: name, "aria-label": `Name of ${plain}` });
           input.onchange = () => this._savePsas(psas.map((psa, at) => (at === index ? { ...psa, name: input.value.trim() || plain } : psa)));
           return el(
             "div",
             { className: "psaname" },
-            el("label", { className: "field" }, plain, input),
+            el("label", { className: "field" }, source === "remote_falcon" ? `${plain}, from Remote Falcon` : plain, input),
             el(
               "button",
               { type: "button", className: "icon", title: "Remove", "aria-label": `Remove ${name}`, onclick: () => this._savePsas(psas.filter((_, at) => at !== index)) },
@@ -6836,6 +6861,15 @@ class FppCard extends HTMLElement {
           return row.item;
         }),
     );
+    const kind = "announcement_assistant";
+    const speakers = this._controllers.filter((controller) => this._state(controller, `binary_sensor.${kind}`));
+    for (const controller of speakers) {
+      const key = `${kind} ${controller.id}`;
+      let row = this._services.get(key);
+      if (!row) this._services.set(key, (row = this._buildSpeaker()));
+      states.push(this._updateSpeaker(row, controller, speakers.length > 1));
+      rows.push(row.item);
+    }
     const connected = this._controllers
       .filter((controller) => this._state(controller, "binary_sensor.tailscale"))
       .sort((one, other) => (other === this._main) - (one === this._main));
@@ -6851,7 +6885,7 @@ class FppCard extends HTMLElement {
       count("off")
         ? `${count("off")} of ${rows.length} with problems`
         : count("on") === rows.length
-          ? rows.length > 1 ? "All connected" : "Connected"
+          ? rows.length > 1 ? (speakers.length ? "All fine" : "All connected") : speakers.length ? "Ready" : "Connected"
           : "",
     );
     if (rows.some((item, index) => refs.services.children[index] !== item) ||
@@ -6886,6 +6920,90 @@ class FppCard extends HTMLElement {
         .catch(() => undefined);
     }
     return icon;
+  }
+
+  /** Announcement Assistant, which plays announcements over the music. */
+  _buildSpeaker() {
+    const row = { kind: "announcement_assistant" };
+    const part = (name, node) => (row[name] = node);
+    const fact = (name, label) => part(name, el("div", {}, el("dt", {}, label), el("dd")));
+    row.item = el(
+      "li",
+      {},
+      el(
+        "details",
+        {},
+        el(
+          "summary",
+          {},
+          part("lamp", el("span", { className: "lamp" })),
+          this._pluginIcon(row.kind),
+          el(
+            "span",
+            { className: "what" },
+            part("name", el("b")),
+            part("status", el("span")),
+            part("page", el("a", { target: "_blank", rel: "noreferrer", onclick: (event) => event.stopPropagation() }, "Open")),
+          ),
+          part("count", el("span", { className: "health muted" })),
+        ),
+        el(
+          "div",
+          { className: "more" },
+          part("problemList", el("ul", { className: "problems" })),
+          el(
+            "dl",
+            { className: "facts wide-facts" },
+            fact("set", "Announcements"),
+            fact("today", "Played today"),
+            fact("last", "Last one"),
+            fact("music", "Music goes down to"),
+          ),
+          part("note", el("p", { className: "note" })),
+          part("go", el("button", { type: "button", onclick: () => this._reveal("psa") }, "Go to the announcements")),
+        ),
+      ),
+    );
+    return row;
+  }
+
+  _updateSpeaker(row, controller, several) {
+    const state = this._state(controller, "binary_sensor.announcement_assistant");
+    const { problems = [], announcements = [], places, music_level: music, played_today: today, last_played: at, last_announcement: last } = state.attributes;
+    const there = state.state !== "unavailable";
+    const known = there && state.state !== "unknown";
+    const away = this._away(controller);
+    const [level, text] = !there
+      ? away ? ["none", away.word] : ["bad", "Not reachable"]
+      : !known
+        ? ["warn", "Status not known"]
+        : problems.length
+          ? ["warn", "Needs attention"]
+          : announcements.length ? ["", "Ready"] : ["none", "No announcements yet"];
+    row.lamp.className = `lamp ${level}`;
+    setText(row.name, several ? `Announcement Assistant on ${controller.name}` : "Announcement Assistant");
+    setText(row.status, text);
+    setText(row.count, known && announcements.length ? `${announcements.length} announcement${announcements.length > 1 ? "s" : ""}` : "");
+    const key = JSON.stringify(problems);
+    if (key !== row.problems) {
+      row.problems = key;
+      row.problemList.replaceChildren(...problems.map((text) => el("li", {}, text)));
+    }
+    const { url = "" } = controller;
+    setHidden(row.page, !/^https?:/.test(url));
+    if (!row.page.hidden) row.page.href = new URL("/plugin.php?plugin=fpp-AnnouncementAssistant&page=www/index.php", url).href;
+    const show = (part, text) => {
+      setHidden(row[part], !text);
+      setText(row[part].lastChild, text || "");
+    };
+    show("set", known && `${announcements.length} of ${places}`);
+    show("today", known && announcements.length && String(today ?? 0));
+    show("last", at && `${last ? `${last}, ` : ""}${this._time(new Date(at))}`);
+    show("music", music && (music[0] === music[1] ? `${music[0]}%` : `${music[0]} to ${music[1]}%`));
+    setText(row.note, known && !announcements.length ? "Choose the recordings on its page in FPP. They appear here within a minute." : "");
+    setHidden(row.note, !row.note.textContent);
+    setHidden(row.go, !announcements.length || !this._blocks.psa.shown);
+    return problems.length ? "off" : known ? "on" : "other";
   }
 
   /** Tailscale can run on every controller, so they share one row. */

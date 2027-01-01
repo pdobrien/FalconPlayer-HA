@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from aiohttp import web
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.util import dt as dt_util
 import pytest
 
 from custom_components.fpp import voice
@@ -251,3 +252,63 @@ async def test_card(hass: HomeAssistant, fpp: Player, hass_ws_client) -> None:
     assert fpp.calls == [(PLAY, ["0"]), (STOP, ["2"])]
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert described(hass, entry) is None
+
+
+async def test_status(hass: HomeAssistant, fpp: Player, freezer) -> None:
+    """How it is set up, and what the plugin wrote into its log."""
+    fpp.announcements["buttons"][1]["duck"] = "10%"
+    now = dt_util.now()
+
+    def line(at: datetime, slot: int) -> str:
+        return f"[{at:%Y-%m-%d %H:%M:%S}] [aa_play] COUNT: incremented slot={slot}"
+
+    log = fpp.logs["plugin-fpp-AnnouncementAssistant.log"] = [
+        line(now - timedelta(days=1), 0),
+        line(now, 0),
+        f"[{now:%Y-%m-%d %H:%M:%S}] [aa_play] DONE rc=0",
+    ]
+    entry = await add(hass, fpp)
+    sensor = "binary_sensor.fpp_announcement_assistant"
+    state = hass.states.get(sensor)
+    assert state.state == "off"
+    attributes = state.attributes
+    assert attributes["problems"] == [
+        "The recording of Gone is not in FPP any more",
+    ]
+    assert len(attributes["announcements"]) == 4
+    assert attributes["places"] == 6
+    assert attributes["music_level"] == [10, 25]
+    assert attributes["played_today"] == 1
+    assert attributes["last_announcement"] == "Tune to"
+
+    # It is not read again right away, unless something played from here.
+    plugins = entry.runtime_data.plugins
+    log.append(line(now + timedelta(seconds=5), 1))
+    await plugins.async_refresh()
+    assert hass.states.get(sensor).attributes["played_today"] == 1
+    plugins.async_played()
+    fpp.announcements["buttons"][3]["file"] = ""
+    await plugins.async_refresh()
+    await hass.async_block_till_done()
+    state = hass.states.get(sensor)
+    assert state.state == "on"
+    assert state.attributes["played_today"] == 2
+    assert state.attributes["last_announcement"] == "Driveway"
+
+    # Someone deleted a recording.
+    del fpp.recordings["Drive.mp3"]
+    freezer.tick(timedelta(minutes=6))
+    await plugins.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).attributes["problems"] == [
+        "The recording of Driveway is not in FPP any more"
+    ]
+
+    freezer.tick(timedelta(days=1))
+    await plugins.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).attributes["played_today"] == 0
+    fpp.announcements = None
+    await plugins.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).state == "off"

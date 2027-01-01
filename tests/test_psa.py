@@ -348,7 +348,7 @@ async def test_card(show: Show, hass: HomeAssistant, hass_ws_client) -> None:
     assert (await ask("psa"))["success"]
     await catch_up()
     assert last == {
-        "psas": [item | {"missing": False} for item in PSAS],
+        "psas": [item | {"missing": False, "source": None} for item in PSAS],
         "waiting": [],
         "sent": False,
         "playing": None,
@@ -373,8 +373,8 @@ async def test_card(show: Show, hass: HomeAssistant, hass_ws_client) -> None:
     assert (await ask("psa/choose", psas=more))["success"]
     await catch_up()
     assert last["psas"] == [
-        {"file": "Gone.fseq", "name": "Old", "missing": True},
-        PSAS[1] | {"missing": False},
+        {"file": "Gone.fseq", "name": "Old", "missing": True, "source": None},
+        PSAS[1] | {"missing": False, "source": None},
     ]
     assert not (await ask("psa/choose", psas=[PSAS[1], PSAS[1]]))["success"]
     assert "Thank you" not in str(

@@ -47,6 +47,7 @@ from .boards import (
 from .const import (
     ACTIVE_STATES,
     DOMAIN,
+    PLUGIN_ANNOUNCEMENTS,
     PLUGIN_PULSEMESH,
     PLUGIN_REMOTE_FALCON,
     PLUGIN_TAILSCALE,
@@ -66,7 +67,7 @@ from .entity import (
     is_remote,
 )
 from .pixels import DATA_PIXELS, PixelCounts
-from .plugins import FppPluginCoordinator
+from .plugins import AnnouncementAssistant, FppPluginCoordinator
 from .power import ALWAYS, Receiver, async_receivers, outlet_of
 from .versions import DATA_VERSIONS
 from .wiring import DATA_WIRING
@@ -771,9 +772,45 @@ class FppTailscale(FppEntity[FppPluginCoordinator], BinarySensorEntity):
         }
 
 
+class FppAnnouncementAssistant(FppEntity[FppPluginCoordinator], BinarySensorEntity):
+    """On when there are announcements, and FPP has all recordings."""
+
+    _attr_translation_key = "announcement_assistant"
+
+    def __init__(self, entry: FppConfigEntry) -> None:
+        """Initialize."""
+        super().__init__(entry, entry.runtime_data.plugins, "announcement_assistant")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the state."""
+        if (plugin := self.coordinator.data.announcements) is None:
+            return None
+        return bool(plugin.announcements) and not plugin.problems
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return how it is set up, and what it did today."""
+        plugin = self.coordinator.data.announcements or AnnouncementAssistant()
+        return {
+            "problems": plugin.problems,
+            "announcements": [one.name for one in plugin.announcements],
+            "places": plugin.places,
+            "music_level": list(plugin.music) if plugin.music else None,
+            "played_today": plugin.played_today,
+            "last_played": plugin.last_played,
+            "last_announcement": plugin.last,
+        }
+
+
 PLUGIN_SENSORS: dict[
-    str, Callable[[FppConfigEntry], FppPulseMesh | FppRemoteFalcon | FppTailscale]
+    str,
+    Callable[
+        [FppConfigEntry],
+        FppAnnouncementAssistant | FppPulseMesh | FppRemoteFalcon | FppTailscale,
+    ],
 ] = {
+    PLUGIN_ANNOUNCEMENTS: FppAnnouncementAssistant,
     PLUGIN_PULSEMESH: FppPulseMesh,
     PLUGIN_REMOTE_FALCON: FppRemoteFalcon,
     PLUGIN_TAILSCALE: FppTailscale,

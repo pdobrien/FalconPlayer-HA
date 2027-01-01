@@ -72,6 +72,36 @@
   },
   "entity": {
     "binary_sensor": {
+      "announcement_assistant": {
+        "name": "Announcement Assistant",
+        "state": {
+          "off": "Not ready",
+          "on": "Ready"
+        },
+        "state_attributes": {
+          "announcements": {
+            "name": "Announcements"
+          },
+          "last_announcement": {
+            "name": "Last announcement"
+          },
+          "last_played": {
+            "name": "Last played"
+          },
+          "music_level": {
+            "name": "Volume of the music meanwhile"
+          },
+          "places": {
+            "name": "Places in the plugin"
+          },
+          "played_today": {
+            "name": "Played today"
+          },
+          "problems": {
+            "name": "Problems"
+          }
+        }
+      },
       "board_blown": {
         "name": "Port fuses"
       },

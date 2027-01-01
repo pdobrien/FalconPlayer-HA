@@ -40,6 +40,8 @@ if TYPE_CHECKING:
 
 # More than anyone needs
 MOST = 50
+# Where a PSA comes from, unless someone chose it here
+REMOTE_FALCON = "remote_falcon"
 
 # So many seconds before the end of a song, FPP gets what comes next. Remote Falcon
 # asks for the next song later than that (3 seconds, if nobody changed it).
@@ -80,6 +82,16 @@ def async_save_psas(
 ) -> None:
     """Remember which ones someone wants, and which ones not."""
     chosen = {psa["file"] for psa in psas}
+    # Where they come from stays, also when someone gives them another name.
+    sources = {
+        psa["file"]: psa["source"]
+        for psa in entry.options.get(CONF_PSAS, [])
+        if "source" in psa
+    }
+    psas = [
+        psa | ({"source": sources[psa["file"]]} if psa["file"] in sources else {})
+        for psa in psas
+    ]
     left_out = [
         file
         for file in dict.fromkeys(
@@ -109,16 +121,23 @@ def async_add_from_remote_falcon(
     left_out = entry.options.get(CONF_PSAS_LEFT_OUT, [])
     system = entry.runtime_data.system.data
     files = {name.casefold(): name for name in (*system.playlists, *system.sequences)}
-    new = {}
+    new, theirs = {}, set()
     for song in found:
         name = song.sequence.casefold()
         file = files.get(f"{name}.fseq") or files.get(name)
+        if file:
+            theirs.add(file)
         if file and file not in known and file not in left_out:
             new[file] = song.title.removesuffix(".fseq")[:100]
-    if new:
-        psas = [*entry.options.get(CONF_PSAS, [])]
-        psas += [{"file": file, "name": name} for file, name in new.items()]
-        async_save_psas(hass, entry, psas[:MOST])
+    before = entry.options.get(CONF_PSAS, [])
+    psas = [*before, *({"file": file, "name": name} for file, name in new.items())]
+    # Also those from before this was remembered
+    psas = [
+        psa | ({"source": REMOTE_FALCON} if psa["file"] in theirs else {})
+        for psa in psas[:MOST]
+    ]
+    if psas != before:
+        async_save_psas(hass, entry, psas)
 
 
 async def async_find_playable(data: FppRuntimeData, name: str) -> str:
@@ -454,8 +473,13 @@ class Announcers:
             files = {*system.playlists, *system.sequences}
         return {
             "psas": [
-                {"file": file, "name": name, "missing": there and file not in files}
-                for file, name in psas_of(entry).items()
+                {
+                    "file": psa["file"],
+                    "name": psa["name"],
+                    "missing": there and psa["file"] not in files,
+                    "source": psa.get("source"),
+                }
+                for psa in entry.options.get(CONF_PSAS, [])
             ],
             "waiting": list(announcer.waiting),
             "sent": announcer.sent,
