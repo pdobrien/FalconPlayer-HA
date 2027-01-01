@@ -43,6 +43,8 @@ def test_fppd() -> None:
         f'{at} fppd(1) [Command] commands/Commands.cpp:743: Running command "All Lights Off()"',
         f'{at} fppd(1) [Command] commands/Commands.cpp:961: GET /api/command/x from ::1: running command "Volume Set(5)"',
         f'{at} fppd(1) [Command] commands/Commands.cpp:961: GET /api/command/x from ::1: running command "Insert Playlist After Current(Jukebox,4,4)"',
+        f'{at} fppd(1) [Command] commands/Commands.cpp:961: GET /api/command/x from ::1: running command "Media Slot Status()"',
+        f'{at} fppd(1) [Command] commands/Commands.cpp:961: GET /api/command/x from ::1: running command "Set Slot Volume(1,25)"',
         f'{at} fppd(1) [Command] commands/Commands.cpp:741: Running command "Shutdown(true)"',
         f"{at} fppd(1) [ChannelOut] channeloutput/x.cpp:943: Sequence is 26 frames behind the media position and cannot catch up",
         f"{at} fppd(1) [Playlist] playlist/Playlist.cpp:726: SanitizeMedia: Unable to find Media: (December.mp3)",

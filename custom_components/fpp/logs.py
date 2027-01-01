@@ -105,6 +105,9 @@ def _fppd(line: str) -> tuple[str, Found] | None:
         # Remote Falcon's own log tells about its requests.
         if name.startswith("Insert Playlist"):
             return at, None
+        # Questions, and what Announcement Assistant does around each announcement
+        if name in ("Media Slot Status", "Set Slot Volume"):
+            return at, None
         # On or off says nothing without the name of the field.
         values = [v for v in arguments.split(",") if v not in ("", "true", "false")]
         details = "" if name.startswith("Test ") else clean(", ".join(values))
