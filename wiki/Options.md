@@ -11,6 +11,7 @@ Each controller has its own options. Go to **Settings > Devices & services > Fal
 | Everything is ready for the show | on | One message when the check finds no problem |
 | Something is wrong before the show | on | What the check found |
 | Problems during the show, and when they are solved | on | Such as a tripped fuse or a controller that drops out |
+| FPP or one of its plugins has a newer version | on | Once for each version, at 10 in the morning. See [Newer versions](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#newer-versions) |
 
 On the card, these are under [Preshow check](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#preshow-check).
 

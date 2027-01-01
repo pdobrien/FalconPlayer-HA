@@ -59,6 +59,7 @@ from .const import (
     CONF_ALERT_REMOTE_FALCON,
     CONF_ALERT_REQUEST_PLAYS,
     CONF_ALERT_REQUESTS,
+    CONF_ALERT_UPDATES,
     CONF_ALWAYS_POWERED,
     CONF_CHECK_MINUTES,
     CONF_DARK,
@@ -154,6 +155,7 @@ SHOW_SCHEMA = vol.Schema(
         vol.Required(CONF_ALERT_READY, default=True): BooleanSelector(),
         vol.Required(CONF_ALERT_NOT_READY, default=True): BooleanSelector(),
         vol.Required(CONF_ALERT_PROBLEMS, default=True): BooleanSelector(),
+        vol.Required(CONF_ALERT_UPDATES, default=True): BooleanSelector(),
     }
 )
 FALCON_ALERTS_SCHEMA = vol.Schema(

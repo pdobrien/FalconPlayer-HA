@@ -2,6 +2,7 @@ The integration can send them by itself. Open [Preshow check](https://github.com
 
 - Everything is ready for the show, or something is wrong, from the check before it. **Check show now** sends one right away, which is a good way to try it. While the automatic check is busy, close to the show, only the card shows the result when you select it.
 - Problems during the show, and when they are solved: tripped fuses, controllers that drop out or do not play along, FPP that stopped, and a lost connection to PulseMesh. Also an outlet that is off although the show needs it, and an automation that failed after you changed the times of the show. Only what lasts longer than a minute counts, and turning everything off after the show is no problem. What happens a second time during the same show is told once more, and from then on only when it lasts 10 minutes.
+- FPP or one of its plugins has a [newer version](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#newer-versions). One message for all controllers together, at 10 in the morning, and each version only once. What you skip is left out.
 
 Messages about **Remote Falcon** are apart from this: a viewer requests a song, a requested song is played, and problems such as a lost connection. They can go to other phones. Open **Plugins**, **Remote Falcon**, **Messages** on the card. See [what they tell](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#messages).
 

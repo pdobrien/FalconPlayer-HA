@@ -65,6 +65,7 @@ from .skip import DATA_SKIPS, async_setup_skips
 from .songs import FppFiles, FppSongs
 from .testing import FppTester
 from .usual import DATA_USUAL, UsualCurrents
+from .versions import DATA_VERSIONS, async_setup_versions
 from .visitors import Visitors
 from .voice import DATA_VOICES, Voices
 from .waiting import async_wait_for
@@ -115,6 +116,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     checks.notes_about.append(effects.async_notes)
     checks.problems_about.append(effects.async_problems)
     await async_setup_outlooks(hass)
+    await async_setup_versions(hass)
     return True
 
 
@@ -200,6 +202,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
     entry.async_on_unload(hass.data[DATA_WIRING].async_follow(entry))
     entry.async_on_unload(hass.data[DATA_USUAL].async_follow(entry))
     entry.async_on_unload(hass.data[DATA_EFFECTS].async_follow(entry))
+    entry.async_on_unload(hass.data[DATA_VERSIONS].async_follow(entry))
     entry.async_on_unload(hass.data[DATA_LEVELS].async_follow(entry))
     entry.async_on_unload(hass.data[DATA_VOLUMES].async_follow(entry))
     if not is_remote(entry):
@@ -307,6 +310,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         setups.async_forget(entry)
     if effects := hass.data.get(DATA_EFFECTS):
         effects.async_forget(entry)
+    if versions := hass.data.get(DATA_VERSIONS):
+        versions.async_forget(entry)
     if usual := hass.data.get(DATA_USUAL):
         usual.async_forget(entry)
     if announcers := hass.data.get(DATA_ANNOUNCERS):

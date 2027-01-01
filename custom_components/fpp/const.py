@@ -22,6 +22,7 @@ PLATFORMS: Final = [
     Platform.SELECT,
     Platform.SENSOR,
     Platform.SWITCH,
+    Platform.UPDATE,
 ]
 
 DEFAULT_USERNAME: Final = "admin"
@@ -32,6 +33,7 @@ CONF_ALERT_READY: Final = "alert_ready"
 CONF_ALERT_REQUESTS: Final = "alert_requests"
 CONF_ALERT_REQUEST_PLAYS: Final = "alert_request_plays"
 CONF_ALERT_REMOTE_FALCON: Final = "alert_remote_falcon"
+CONF_ALERT_UPDATES: Final = "alert_updates"
 CONF_ALWAYS_POWERED: Final = "always_powered"
 CONF_BOARDS: Final = "boards"
 CONF_BOARD_RECEIVERS: Final = "board_receiver_power"

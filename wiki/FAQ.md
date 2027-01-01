@@ -40,7 +40,7 @@ Then [install the integration](https://github.com/pdobrien/FalconPlayer-HA/wiki/
 
 **Does it change my sequences or my setup in FPP?** It never touches your sequences or your string setup. A few things change settings in FPP, but only when you ask for it, such as skipping a show. [What it changes](https://github.com/pdobrien/FalconPlayer-HA/wiki/How-it-works#what-it-changes-on-your-controllers) lists all of them.
 
-**Does it send anything to the internet?** Not by itself. It talks to your controllers on your own network. Only with a Remote Falcon API token, it asks Remote Falcon about your show. A problem report only leaves your network when you put it on GitHub yourself.
+**Does it send anything to the internet?** Not by itself. It talks to your controllers on your own network. Only with a Remote Falcon API token, it asks Remote Falcon about your show. A problem report only leaves your network when you put it on GitHub yourself. To know about newer versions, it asks your controllers, and FPP looks that up on the internet itself.
 
 **Can I use it away from home?** Yes, wherever you can open Home Assistant. See its page about [remote access](https://www.home-assistant.io/docs/configuration/remote/).
 
@@ -49,6 +49,8 @@ Then [install the integration](https://github.com/pdobrien/FalconPlayer-HA/wiki/
 **How do I get a new version?** Home Assistant tells you. Update under **Settings > Marketplace**, or in HACS before Home Assistant 2026.11, and restart Home Assistant. Then reload the page without the cache: Ctrl+F5, or Cmd+Shift+R on a Mac. What is new is in the [releases](https://github.com/pdobrien/FalconPlayer-HA/releases).
 
 **Can I go back to an older version?** Yes. Choose the older version in the same place, and restart. Your settings stay.
+
+**Does it tell me about a new version of FPP?** Yes, and about newer versions of its plugins: on the card, in Home Assistant under **Settings**, and with a message in the morning. You install them in FPP. See [Newer versions](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#newer-versions).
 
 **When should I update?** Not in the hour before a show. Home Assistant has to restart, and you want time to look at the card afterwards.
 

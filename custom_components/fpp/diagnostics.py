@@ -35,6 +35,7 @@ from .favorites import DATA_FAVORITES
 from .history import DATA_HISTORIES
 from .journal import DATA_JOURNALS
 from .usual import DATA_USUAL
+from .versions import DATA_VERSIONS
 
 TO_REDACT = {
     CONF_BOARDS,
@@ -91,6 +92,7 @@ async def async_get_config_entry_diagnostics(
         "favorites": hass.data[DATA_FAVORITES].get(entry).as_dict(),
         "logs": len(hass.data[DATA_JOURNALS].get(entry).happenings),
         "shows": len(hass.data[DATA_HISTORIES].get(entry).shows),
+        "versions": hass.data[DATA_VERSIONS].diagnose(entry),
         "usual_currents": hass.data[DATA_USUAL].describe(entry),
         "mqtt": {
             "subscribed": data.push.topic is not None,

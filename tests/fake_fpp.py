@@ -266,6 +266,15 @@ class FakeFpp:
         self.logs: dict[str, list[str]] = {}
         self.wifi: list[dict[str, Any]] = []
         self.icons: dict[str, bytes] = {}
+        # What FPP 10 tells about newer versions; None for FPP 9
+        self.newer: dict[str, Any] | None = None
+        self.newer_plugins: dict[str, Any] | None = None
+        self.plugin_notes: dict[str, dict[str, Any]] = {}
+        # What FPP 9 finds on GitHub: releases, and plugins with something newer.
+        # None while it has no internet
+        self.releases: list[str] | None = []
+        self.pullable: list[str] | None = []
+        self.fetched: set[str] = set()
         # The settings of Announcement Assistant, recordings with their lengths, and
         # what plays in the other places of FPP 10. None for an older FPP.
         self.announcements: dict[str, Any] | None = None
@@ -558,6 +567,46 @@ class FakeFpp:
             if self.show_status != 200:
                 return web.Response(status=self.show_status, text="")
             return web.json_response(self.show_details)
+        if path == "system/updateStatus" and get and self.newer is not None:
+            return web.json_response({"status": "OK", "checked": True} | self.newer)
+        if path == "plugin/updateStatus" and get and self.newer_plugins is not None:
+            return web.json_response({"status": "OK"} | self.newer_plugins)
+        if path == "git/releases/os" and get:
+            if self.releases is None:
+                return web.json_response({"status": "Error", "message": "No host"})
+            files = [{"tag": tag, "release_name": tag} for tag in self.releases]
+            return web.json_response({"status": "OK", "files": files})
+        if get and path.startswith(("git/releases/notes/", "system/releaseNotes/")):
+            if path.startswith("git") is (self.newer is None):
+                return web.Response(status=404, text="<h1>Not found</h1>")
+            tag = path.rpartition("/")[2]
+            return web.json_response({"status": "OK", "body": f"What is in {tag}"})
+        if path.startswith("plugin/") and path.endswith("/updates") and not get:
+            name = path.split("/")[1]
+            if self.pullable is None:
+                return web.json_response({"Status": "Error", "Message": "git fetch"})
+            self.fetched = set(self.pullable)
+            return web.json_response(
+                {"Status": "OK", "updatesAvailable": int(name in self.fetched)}
+            )
+        if path.startswith("plugin/") and path.endswith("/releaseNotes") and get:
+            if (notes := self.plugin_notes.get(path.split("/")[1])) is None:
+                return web.json_response({"Status": "Error"}, status=404)
+            if not notes:  # GitHub does not answer
+                return web.json_response({"Status": "Error"}, status=502)
+            return web.json_response({"Status": "OK"} | notes)
+        if path.startswith("plugin/") and path.count("/") == 1 and get:
+            name = path.split("/")[1]
+            if name not in self.plugins:
+                return web.json_response({"Status": "Error", "Message": "Not there"})
+            return web.json_response(
+                {
+                    "Status": "OK",
+                    "name": name.replace("-", " ").title(),
+                    "homeURL": f"https://github.com/someone/{name}",
+                    "updatesAvailable": int(name in self.fetched),
+                }
+            )
         if path.startswith("plugin/") and path.endswith("/icon") and get:
             if (icon := self.icons.get(path.split("/")[1])) is None:
                 return web.Response(status=404, text="{}")

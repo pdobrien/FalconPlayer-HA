@@ -43,6 +43,7 @@ from .const import (
     CONF_ALERT_NOT_READY,
     CONF_ALERT_PROBLEMS,
     CONF_ALERT_READY,
+    CONF_ALERT_UPDATES,
     CONF_ALWAYS_POWERED,
     CONF_BOARD_RECEIVERS,
     CONF_BOARDS,
@@ -126,6 +127,7 @@ from .skip import DATA_SKIPS
 from .testing import PATTERNS
 from .times import DATA_TIMES, MAX_MINUTES
 from .usual import DATA_USUAL
+from .versions import DATA_VERSIONS
 from .voice import DATA_VOICES
 from .wiring import DATA_WIRING
 from .wled import WLED, Board, async_boards, async_enable_signal, is_wled
@@ -744,6 +746,7 @@ def ws_show_check(
             vol.Required(CONF_ALERT_READY): bool,
             vol.Required(CONF_ALERT_NOT_READY): bool,
             vol.Optional(CONF_ALERT_PROBLEMS): bool,
+            vol.Optional(CONF_ALERT_UPDATES): bool,
         },
     }
 )
@@ -767,6 +770,7 @@ def ws_check_options(
         CONF_ALERT_READY: True,
         CONF_ALERT_NOT_READY: True,
         CONF_ALERT_PROBLEMS: True,
+        CONF_ALERT_UPDATES: True,
     }
     connection.send_result(
         msg["id"],
@@ -859,6 +863,7 @@ def ws_power(
     shutdowns = hass.data[DATA_SHUTDOWNS]
     power_ups = hass.data[DATA_POWER_UPS]
     relay = hass.data[DATA_RELAY]
+    versions = hass.data[DATA_VERSIONS]
     sent: dict[str, Any] | None = None
 
     @callback
@@ -899,6 +904,7 @@ def ws_power(
                     for board in async_boards(hass, entry)
                 ],
                 "others": _describe_others(hass, entry, power_ups),
+                "updates": versions.async_describe(entry),
                 "heard": (heard := relay.get(entry)) and heard.as_dict(),
                 # So that every card shows new settings
                 "changed": entry.modified_at.isoformat(),
@@ -952,6 +958,7 @@ def ws_power(
         shutdowns.async_listen(send),
         power_ups.async_listen(send),
         relay.async_listen(send),
+        versions.async_listen(send),
     ]
 
     @callback

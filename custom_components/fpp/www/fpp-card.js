@@ -289,6 +289,7 @@ function findControllers(hass) {
         sensors: [],
         ports: [],
         presets: [],
+        plugins: [],
       };
       found.set(entity.device_id, controller);
     }
@@ -303,6 +304,8 @@ function findControllers(hass) {
       controller.ids[`${domain}.${entity.translation_key}`] = entity.entity_id;
     } else if (domain === "sensor") {
       controller.sensors.push(entity.entity_id);
+    } else if (domain === "update") {
+      controller.plugins.push(entity.entity_id);
     }
   }
   return [...found.values()]
@@ -720,6 +723,11 @@ const STYLE = `
   .more .problems { list-style: none; margin: 0; padding: 0; font-size: 14px; line-height: 1.45; color: var(--primary-text-color); }
   .more .problems:empty { display: none; }
   .controllers:not(.services) .problems li { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 3px 0; }
+  .more .newer { list-style: none; margin: 0; padding: 8px 12px; border-radius: 12px; font-size: 14px; line-height: 1.45; color: var(--primary-text-color); background: var(--secondary-background-color); }
+  .newer li { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 4px 0; }
+  .newer small { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; }
+  .newer a { color: var(--primary-color); }
+  .newer button { flex: none; min-height: 36px; padding: 0 12px; border-radius: 10px; font-size: 13px; }
   .problems li.ignored { color: var(--secondary-text-color); }
   .problems button { flex: none; min-height: 36px; padding: 0 12px; border-radius: 10px; font-size: 13px; }
   .more { display: grid; gap: 12px; padding: 4px 0 14px 22px; }
@@ -1065,11 +1073,12 @@ class FppCard extends HTMLElement {
     if (!this._config) return;
     if (!old || old.entities !== hass.entities || old.devices !== hass.devices) {
       this._controllers = findControllers(hass);
-      this._watched = this._controllers.flatMap(({ ids, sensors, ports, presets }) => [
+      this._watched = this._controllers.flatMap(({ ids, sensors, ports, presets, plugins }) => [
         ...Object.values(ids),
         ...sensors,
         ...ports,
         ...presets,
+        ...plugins,
       ]);
       this._wled = findWled(hass);
       this._watchExtras();
@@ -5141,6 +5150,7 @@ class FppCard extends HTMLElement {
         ["alert_not_ready", "Something is wrong before the show"],
         ["alert_ready", "Everything is ready for the show"],
         ["alert_problems", "Something goes wrong during the show, or is solved"],
+        ["alert_updates", "FPP or a plugin has a newer version, once, at 10 in the morning"],
       ].filter(([name]) => name in this._checkOptions),
       form.check_alerts,
       "",
@@ -6226,6 +6236,7 @@ class FppCard extends HTMLElement {
           "div",
           { className: "more" },
           part("problemList", el("ul", { className: "problems" })),
+          part("newer", el("ul", { className: "newer", "aria-label": "Updates" })),
           part("fuses", el("button", { hidden: true, onclick: () => this._resetFuses(row) })),
           part("fix", el("button", { hidden: true, onclick: () => this._restart(row) })),
           el(
@@ -6441,7 +6452,8 @@ class FppCard extends HTMLElement {
     setHidden(row.set.box, this._hass.user?.is_admin === false);
     const { level, problems, restart } = this._problems(controller);
     const status = this._state(controller, "sensor.status");
-    const update = this._is(controller, "binary_sensor.update_available");
+    const newer = this._newer(controller);
+    this._showNewer(row, newer);
     row.lamp.className = `lamp ${level}`;
     setText(row.name, controller.name);
     setText(
@@ -6452,7 +6464,7 @@ class FppCard extends HTMLElement {
         problems.length && !missing(this._state(controller, "media_player.player"))
           ? `${problems.length} ${problems.length === 1 ? "problem" : "problems"}`
           : "",
-        update ? "update available" : "",
+        newer.length ? (newer.length > 1 ? `${newer.length} updates available` : "update available") : "",
       ].filter(Boolean).join(", "),
     );
     setText(row.health, this._health(controller));
@@ -6508,6 +6520,65 @@ class FppCard extends HTMLElement {
     const word = restart === "reboot" ? "Reboot" : "Restart FPP";
     setText(row.fix, row.asked ? `Lights are running. ${word} anyway?` : word);
     this._updatePorts(row);
+  }
+
+  /** What has a newer version, without what someone skipped. */
+  _newer(controller) {
+    return (this._power?.[controller.id]?.updates ?? []).filter(
+      ({ entity_id: id, latest }) => this._hass.states[id]?.attributes.skipped_version !== latest,
+    );
+  }
+
+  _showNewer(row, newer) {
+    const { url } = row.controller;
+    const key = JSON.stringify([newer, url]);
+    if (key === row.newest) return;
+    row.newest = key;
+    setHidden(row.newer, !newer.length);
+    const web = /^https?:/.test(url ?? "") ? url.replace(/\/+$/, "") : "";
+    const link = (href, text) => el("a", { href, target: "_blank", rel: "noreferrer" }, text);
+    row.newer.replaceChildren(
+      ...newer.map(({ key: what, name, installed, latest, fixes, major, url: about, entity_id: id }) => {
+        const fpp = what === "software";
+        const text = !fpp
+          ? `The plugin ${name} has a newer version.`
+          : fixes
+            ? `There are ${latest.replace(/^F/, "f").replace(/ \(.*/, "")}. This controller has ${installed}.`
+            : `FPP ${latest} is out${major ? ", a new major version" : ""}. This controller has ${installed}.`;
+        const skip = el(
+          "button",
+          {
+            type: "button",
+            title: "Do not show this version any more",
+            onclick: async () => {
+              skip.disabled = true;
+              try {
+                await this._hass.callService("update", "skip", {}, { entity_id: id });
+              } catch {
+                skip.disabled = false; // Home Assistant shows the error itself.
+              }
+            },
+          },
+          "Skip",
+        );
+        return el(
+          "li",
+          {},
+          el(
+            "span",
+            {},
+            text,
+            el(
+              "small",
+              {},
+              ...(/^https:/.test(about ?? "") ? [link(about, "What is new")] : []),
+              ...(web ? [link(`${web}/${fpp ? "about" : "plugins"}.php`, "Install in FPP")] : []),
+            ),
+          ),
+          ...(id && this._hass.user?.is_admin !== false ? [skip] : []),
+        );
+      }),
+    );
   }
 
   /** What is wrong with a controller. Someone may know that a warning is harmless. */

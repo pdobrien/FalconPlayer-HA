@@ -436,6 +436,7 @@ async def test_options_on_the_card(
         "alert_ready": True,
         "alert_not_ready": True,
         "alert_problems": True,
+        "alert_updates": True,
     }
     assert (await ask())["result"] == options
 

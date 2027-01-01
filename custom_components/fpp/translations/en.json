@@ -437,6 +437,11 @@
       "viewer_control": {
         "name": "Viewer control"
       }
+    },
+    "update": {
+      "software": {
+        "name": "FPP software"
+      }
     }
   },
   "exceptions": {
@@ -752,11 +757,13 @@
           "alert_not_ready": "Something is wrong before the show",
           "alert_problems": "Problems during the show, and when they are solved",
           "alert_ready": "Everything is ready for the show",
+          "alert_updates": "FPP or one of its plugins has a newer version",
           "check_minutes": "Check before the show",
           "notify": "Send messages to"
         },
         "data_description": {
           "alert_problems": "Such as a tripped fuse, a controller that drops out or does not play along, or a lost connection to PulseMesh. Only what lasts a minute",
+          "alert_updates": "Once for each version, at 10 in the morning",
           "check_minutes": "How long before a scheduled show to check that everything is ready. Your controllers need power by then, and get five minutes to start. 0 turns the check off",
           "notify": "For example phones with the Home Assistant app. Leave empty for no messages"
         },

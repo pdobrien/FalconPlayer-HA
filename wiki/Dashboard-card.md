@@ -156,6 +156,7 @@ Each controller with its highest temperature, lowest voltage, total current and 
 Open a controller for:
 
 - its problems, with a restart button when FPP needs one, and a button that resets the fuses that tripped
+- [newer versions](#newer-versions) of FPP and its plugins
 - its processor, memory and storage use
 - its own brightness and volume, when several controllers have one and they are not the same for all
 - its ports, with the props that are plugged in there. On boards that measure it, you also see the current of each port, with a switch for its power, and on others the number of pixels. Tap a current to see it over time. Switching a port with a tripped fuse on resets that fuse
@@ -163,6 +164,21 @@ Open a controller for:
 While lights are running, switching a port off takes a second tap, so that you do not do it by accident.
 
 FPP turns the ports on when the lights start and off when they stop, so a port you switch off here comes back with the next show.
+
+### Newer versions
+
+When there is a newer FPP, fixes for the version you have, or a newer version of one of its plugins, the controller says **update available**. Open it for what is new and a link to the page of FPP where you install it.
+
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/updates.png" alt="A controller for which FPP 10.6 and a newer Remote Falcon plugin are available" width="390">
+
+- **Nothing is installed from here,** and it is no problem for the show. It can wait until the season is over, and never update right before a show. Keep the player and its remotes on the same version of FPP.
+- **Skip** hides one version. For a plugin, that lasts until you install it, because plugins have no version numbers. To take it back, open its update entity in Home Assistant, and choose to clear the skipped version.
+- They are also in Home Assistant under **Settings**, with the other updates, as ones that Home Assistant cannot install.
+- If you chose a phone for [messages](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone), you get one in the morning at 10, once for each version. Turn that off under **Preshow check**.
+
+FPP looks for these itself, so it needs the internet. Home Assistant asks it every few hours, but not while something plays, nor in the half hour before a show. Controllers that only have power for the show are asked when it is over. So it can take a day until you hear about something new.
+
+With FPP 9, Home Assistant has FPP look once a day, and shows no release notes for plugins.
 
 **Playing, out of reach:** often only the Wi-Fi of a controller is gone, and it goes on playing, because FPP does not need Home Assistant for that. If another controller can still reach it, for example over a cable between them, the card tells that it still plays, which song, and what FPP warns about. Until it is back, you cannot control it. [How it knows](https://github.com/pdobrien/FalconPlayer-HA/wiki/How-it-works#when-a-controller-does-not-answer)
 

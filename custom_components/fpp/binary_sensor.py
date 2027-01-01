@@ -68,6 +68,7 @@ from .entity import (
 from .pixels import DATA_PIXELS, PixelCounts
 from .plugins import FppPluginCoordinator
 from .power import ALWAYS, Receiver, async_receivers, outlet_of
+from .versions import DATA_VERSIONS
 from .wiring import DATA_WIRING
 
 PARALLEL_UPDATES = 0
@@ -436,11 +437,22 @@ class FppUpdateAvailable(FppEntity[FppSystemCoordinator], BinarySensorEntity):
     def __init__(self, entry: FppConfigEntry) -> None:
         """Initialize."""
         super().__init__(entry, entry.runtime_data.system, "update_available")
+        self._entry = entry
 
     @property
     def is_on(self) -> bool | None:
-        """Return the state."""
-        return self.coordinator.data.info.update_available
+        """Return the state. FPP itself only compares within the same version."""
+        software = self.hass.data[DATA_VERSIONS].async_fpp(self._entry)
+        if software.latest is None:
+            return None
+        return software.waiting
+
+    async def async_added_to_hass(self) -> None:
+        """Follow what is known about newer versions."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.hass.data[DATA_VERSIONS].async_listen(self.async_write_ha_state)
+        )
 
 
 class FppBoardBinarySensor(FppBoardEntity, BinarySensorEntity):

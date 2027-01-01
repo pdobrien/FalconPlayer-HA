@@ -1245,6 +1245,80 @@ class FppClient:
         """List the installed plugins."""
         return _names(await self._get("plugin"))
 
+    async def get_plugin_about(self, name: str) -> dict[str, Any]:
+        """Read what a plugin tells about itself, and what FPP knows of updates."""
+        return _dict(await self._get(f"plugin/{quote(name, safe='')}"))
+
+    async def fetch_plugin(self, name: str) -> bool | None:
+        """Have FPP look for a newer version of a plugin. It installs nothing.
+
+        Before FPP 10, nothing else does that.
+        """
+        status, text = await self._request(
+            "POST", f"plugin/{quote(name, safe='')}/updates", limits=LOG_TIMEOUT
+        )
+        try:
+            data = _dict(json.loads(text)) if status == HTTPStatus.OK else {}
+        except ValueError:
+            data = {}
+        if data.get("Status") != "OK" or data.get("unchecked"):
+            return None
+        return bool(_int(data.get("updatesAvailable")))
+
+    async def get_plugin_updates(self) -> dict[str, Any] | None:
+        """Read which plugins have a newer version, or None before FPP 10.
+
+        FPP looks for them itself when its answer is a few hours old.
+        """
+        try:
+            data = _dict(await self._get("plugin/updateStatus"))
+        except FppResponseError:
+            return None
+        # FPP 9 takes it for the name of a plugin.
+        return data if isinstance(data.get("plugins"), list) else None
+
+    async def get_fpp_updates(self) -> dict[str, Any] | None:
+        """Read whether there is a newer FPP, or None before FPP 10."""
+        try:
+            return _dict(await self._get("system/updateStatus"))
+        except FppResponseError:
+            return None
+
+    async def get_releases(self) -> list[str] | None:
+        """List the releases of FPP that this kind of controller can install."""
+        data = _dict(await self._get("git/releases/os"))
+        if data.get("status") != "OK":
+            return None
+        files = data.get("files")
+        return [
+            tag
+            for file in (files if isinstance(files, list) else [])
+            if (tag := _str(_dict(file).get("tag")))
+        ]
+
+    async def get_release_notes(self, tag: str) -> str | None:
+        """Read what is new in a release of FPP."""
+        for path in ("git/releases/notes", "system/releaseNotes"):
+            try:
+                data = _dict(await self._get(f"{path}/{quote(tag, safe='')}"))
+            except (FppNotRunningError, FppResponseError):
+                continue
+            if notes := _str(data.get("body")):
+                return notes
+        return None
+
+    async def get_plugin_notes(self, name: str) -> dict[str, Any] | None:
+        """Read what is new in a plugin, if it tells that.
+
+        None means to try again later: FPP could not reach GitHub.
+        """
+        try:
+            return _dict(await self._get(f"plugin/{quote(name, safe='')}/releaseNotes"))
+        except FppNotRunningError:
+            return None  # That is only how this error looks: it is a 502.
+        except FppResponseError:
+            return {}
+
     async def get_remote_falcon(self) -> dict[str, Any]:
         """Read what the listener of the Remote Falcon plugin reports."""
         return _dict(

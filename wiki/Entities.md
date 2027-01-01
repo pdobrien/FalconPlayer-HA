@@ -43,6 +43,7 @@ Titles and artists come from Remote Falcon, from the tags of your media files, o
 | --- | --- |
 | Port fuses, Total current | On boards that measure this. Port fuses lists the ports that tripped |
 | Warnings, Power supply, Restart needed, FPP update, FPP service, Scheduler | Problems and health |
+| FPP software, and one for each plugin | Update entities, which tell about [newer versions](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#newer-versions). FPP has no version numbers for plugins, so these say *Newest* or *Older*. They cannot install anything, and stay as they are while the controller is off |
 | Wi-Fi signal | On controllers with Wi-Fi, in dBm. The `quality` attribute has FPP's word for it: excellent, good, fair or weak. Short dips are left out: it is the second best of the last five readings, a minute apart. So a real change takes a few minutes to show |
 | Storage used, CPU temperature, and what your cape measures | Diagnostics, with long-term statistics |
 | Power and current of each port | Turning a port on also resets its fuse |
