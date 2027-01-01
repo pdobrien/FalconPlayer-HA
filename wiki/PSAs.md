@@ -74,7 +74,7 @@ PSAs are in the [logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs), b
 The PSAs above play between two songs or pause one. To speak while the music goes on, use the FPP plugin [Announcement Assistant](https://github.com/focusedonsound/fpp-AnnouncementAssistant). It turns the music down, plays a recording, and turns the music up again. The lights go on as usual.
 
 1. Install it on your player, under **Content Setup > Plugin Manager** in FPP. It changes how sound works on the controller, so do that when no show is near, and listen to a song afterwards.
-2. Upload your recordings to FPP, and choose them on the page of the plugin. It has places for six.
+2. Upload your recordings to FPP, and choose them on the page of the plugin. It has places for six. Their file names must not have spaces: the plugin (version 1.1.5) cannot play those from here.
 3. Within a minute, they appear in the **PSAs** block, under **Announcement Assistant**. After installing the plugin, it can take five minutes.
 
 Tap one to play it, and tap it again to stop it. Only one plays at a time, unless you gave another one priority in the plugin: that one stops the first.

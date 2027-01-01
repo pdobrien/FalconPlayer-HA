@@ -162,6 +162,14 @@ class Announcement:
     # Whether it may stop another one
     interrupts: bool = False
 
+    @property
+    def spaced(self) -> bool:
+        """Return whether its file has a space in its name.
+
+        The command of the plugin takes only what is before it (seen with 1.1.5).
+        """
+        return any(map(str.isspace, self.file))
+
 
 @dataclass(frozen=True, slots=True)
 class AnnouncementAssistant:
@@ -183,8 +191,11 @@ class AnnouncementAssistant:
         """Return what someone has to put right in FPP."""
         return [
             f"The recording of {one.name} is not in FPP any more"
-            for one in self.announcements
             if one.missing
+            else f"Announcement Assistant cannot play {one.name}, because the file "
+            "has a space in its name. Rename it in FPP, and choose it again"
+            for one in self.announcements
+            if one.missing or one.spaced
         ]
 
 

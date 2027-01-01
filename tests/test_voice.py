@@ -34,6 +34,7 @@ class Player(FakeFpp):
     seconds = 0.0
     begun: float | None = None
     answers = True
+    silent = False
 
     def set_up(self) -> None:
         self.plugins = ["fpp-AnnouncementAssistant"]
@@ -60,7 +61,7 @@ class Player(FakeFpp):
                 and self.begun is not None
                 and self.seconds - self.begun < 3
             )
-            if self.overlaid is not None and not soon:
+            if self.overlaid is not None and not soon and not self.silent:
                 self.overlaid.append(file)
             self.begun = self.seconds
         elif body["command"] == STOP:
@@ -294,6 +295,19 @@ async def test_status(hass: HomeAssistant, fpp: Player, freezer) -> None:
     assert state.state == "on"
     assert state.attributes["played_today"] == 2
     assert state.attributes["last_announcement"] == "Driveway"
+
+    # The plugin only takes what is before the space.
+    fpp.announcements["buttons"][4]["file"] = f"{MUSIC}Keep off.mp3"
+    fpp.recordings["Keep off.mp3"] = 5
+    await plugins.async_refresh()
+    await hass.async_block_till_done()
+    (problem,) = hass.states.get(sensor).attributes["problems"]
+    assert problem.startswith("Announcement Assistant cannot play Announcement 5, ")
+    fpp.overlaid = []
+    fpp.silent = True
+    with pytest.raises(HomeAssistantError, match="space in its name"):
+        await play(hass, "Announcement 5")
+    fpp.announcements["buttons"][4]["file"] = ""
 
     # Someone deleted a recording.
     del fpp.recordings["Drive.mp3"]

@@ -3391,9 +3391,9 @@ class FppCard extends HTMLElement {
       this._showSource(refs.voiceHead, 1, "announcement_assistant", "Announcement Assistant", active ? "Over the music, which gets quieter" : "Over the music");
       this._showPsaTiles(
         refs.voiceTiles,
-        spoken.map(({ slot, name, length, missing: gone, interrupts }) => {
+        spoken.map(({ slot, name, length, missing: gone, spaced, interrupts }) => {
           const on = slot === voice.speaking;
-          const state = on ? `Playing now${voice.stops ? ". Tap to stop" : ""}` : gone ? "Not in FPP any more" : length ? clock(length) : "";
+          const state = on ? `Playing now${voice.stops ? ". Tap to stop" : ""}` : gone ? "Not in FPP any more" : spaced ? "Its file has a space in its name" : length ? clock(length) : "";
           // Only one at a time, except when it may stop the other one.
           const off = !online || (on ? !voice.stops : (gone || (speaks !== undefined && !interrupts)));
           return { id: String(slot), name, state, on, off, what: on && voice.stops ? `Stop ${name}` : `Play ${name} over the music` };

@@ -121,7 +121,9 @@ class Voice:
                 ):
                     raise HomeAssistantError(
                         translation_domain=DOMAIN,
-                        translation_key="announcement_silent",
+                        translation_key="announcement_space"
+                        if wanted.spaced
+                        else "announcement_silent",
                         translation_placeholders={"name": wanted.name},
                     )
             except HomeAssistantError:
@@ -352,6 +354,7 @@ class Voices:
                     "name": one.name,
                     "length": one.length,
                     "missing": one.missing,
+                    "spaced": one.spaced,
                     "interrupts": one.interrupts,
                 }
                 for one in plugin.announcements

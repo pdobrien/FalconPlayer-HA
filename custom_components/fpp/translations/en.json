@@ -538,6 +538,9 @@
     "announcement_no_plugin": {
       "message": "This needs the plugin Announcement Assistant in FPP"
     },
+    "announcement_space": {
+      "message": "FPP does not play {name}. Announcement Assistant cannot play a file with a space in its name. Rename the file in FPP, and choose it again on the page of the plugin"
+    },
     "announcement_silent": {
       "message": "FPP did not play {name}. The log of Announcement Assistant in FPP may tell why"
     },
