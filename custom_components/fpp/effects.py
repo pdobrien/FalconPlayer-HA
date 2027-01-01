@@ -67,7 +67,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 import voluptuous as vol
 
-from .api import FppCommandError, FppError, FppModel, is_our_preset
+from .api import FppCommandError, FppError, FppLights, FppModel, is_our_preset
 from .const import (
     CMD_BRIGHTNESS,
     CMD_DIM,
@@ -77,6 +77,7 @@ from .const import (
     CMD_PRESET,
     CMD_PRESET_LATER,
     CONF_EFFECTS,
+    CONF_EFFECTS_LEFT_OUT,
     DOMAIN,
     LOGGER,
     OUR_PRESET,
@@ -84,10 +85,11 @@ from .const import (
 )
 from .coordinator import FppConfigEntry, has_restarted, tell_errors
 from .entity import async_remove_entities, base_id, device_id, is_remote
+from .guess import BUBBLES, FOG, LIGHT, SNOW, guess_of, readable
 from .journal import DATA_JOURNALS
 from .logs import FPP
 
-SNOW, FOG, BUBBLES, LIGHT, OTHER = "snow", "fog", "bubbles", "light", "other"
+OTHER = "other"
 KINDS = (SNOW, FOG, BUBBLES, LIGHT, OTHER)
 # What the show or a person dims is not for these.
 MACHINES = (SNOW, FOG, BUBBLES, OTHER)
@@ -211,6 +213,27 @@ def _undimmed(entry: FppConfigEntry, effect: Effect) -> str | None:
         else [(first, main - 1), (main + 1, last)]
     )
     return ",".join(f"{a}-{b}" for a, b in parts if a <= b) or None
+
+
+def _decided(entry: FppConfigEntry) -> Iterator[str]:
+    """Return the models that are set up, or that someone said no to."""
+    yield from entry.options.get(CONF_EFFECTS_LEFT_OUT, [])
+    loaded = entry.state is ConfigEntryState.LOADED
+    for effect in effects_of(entry):
+        if effect.model:
+            yield effect.model
+        elif loaded:
+            # Set up by its channel, before there was a model
+            for model in entry.runtime_data.system.data.models:
+                if any(a <= effect.channel <= b for a, b in model.ranges):
+                    yield model.name
+
+
+def _sends(entry: FppConfigEntry, model: FppLights) -> bool:
+    """Return whether the channels of a model leave this controller."""
+    start = model.ranges[0][0]
+    sent = entry.runtime_data.system.data.sent_channels
+    return any(first <= start <= last for first, last in sent)
 
 
 @callback
@@ -936,11 +959,61 @@ class Effects:
             self._hass.data[DATA_JOURNALS].async_add(player, FPP, False, text)
 
     @callback
+    def async_leave_out(self, entry: FppConfigEntry, model: str) -> None:
+        """Do not suggest a model any more. Setting it up still works."""
+        left_out = entry.options.get(CONF_EFFECTS_LEFT_OUT, [])
+        if model not in left_out:
+            self._hass.config_entries.async_update_entry(
+                entry,
+                options={**entry.options, CONF_EFFECTS_LEFT_OUT: [*left_out, model]},
+            )
+
+    @callback
+    def async_suggestions(self) -> dict[str, list[dict[str, Any]]]:
+        """Return models that look like such devices, by the ID of the controller.
+
+        Only those that nobody decided about. xLights uploads its models to every FPP,
+        so the same one can be there many times. Then it is the FPP that sends its
+        channels somewhere.
+        """
+        entries = self._hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+        decided = set()
+        for entry in entries:
+            decided |= {name.casefold() for name in _decided(entry)}
+        found: dict[str, list[tuple[FppConfigEntry, FppLights, str]]] = {}
+        for entry in entries:
+            if entry.state is not ConfigEntryState.LOADED:
+                continue
+            for model in entry.runtime_data.system.data.models:
+                if model.name.casefold() in decided:
+                    continue
+                if kind := guess_of(model):
+                    found.setdefault(model.name.casefold(), []).append(
+                        (entry, model, kind)
+                    )
+        suggestions: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for places in found.values():
+            entry, model, kind = min(
+                places, key=lambda place: (not _sends(*place[:2]), is_remote(place[0]))
+            )
+            first, last = model.ranges[0]
+            suggestions[entry.entry_id].append(
+                {
+                    "model": model.name,
+                    "name": readable(model.name),
+                    "kind": kind,
+                    "channels": last - first + 1,
+                }
+            )
+        return suggestions
+
+    @callback
     def async_describe(self) -> dict[str, Any]:
         """Return everything for the card, by the device of each controller."""
         return dict(self._describe())
 
     def _describe(self) -> Iterator[tuple[str, dict[str, Any]]]:
+        suggestions = self.async_suggestions()
         for entry in self._hass.config_entries.async_entries(
             DOMAIN, include_ignore=False
         ):
@@ -987,6 +1060,7 @@ class Effects:
                         if model.ranges
                     ],
                     "effects": effects,
+                    "suggestions": suggestions.get(entry.entry_id, []),
                 },
             )
 
@@ -1141,6 +1215,24 @@ async def ws_effects_remove(
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): "fpp/effects/leave_out",
+        vol.Required("device_id"): str,
+        vol.Required("model"): vol.All(str, vol.Length(1, 255)),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_effects_leave_out(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Do not suggest a model any more."""
+    if entry := _async_get_entry(hass, connection, msg):
+        hass.data[DATA_EFFECTS].async_leave_out(entry, msg["model"])
+        connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): "fpp/effects/set",
         vol.Required("device_id"): str,
         vol.Required("key"): str,
@@ -1195,6 +1287,7 @@ async def async_setup_effects(hass: HomeAssistant) -> None:
         ws_effects,
         ws_effects_save,
         ws_effects_remove,
+        ws_effects_leave_out,
         ws_effects_set,
         ws_effects_run,
     ):

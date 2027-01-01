@@ -164,6 +164,8 @@ class Announcer:
         self._after: tuple[Item, int] | None = None
         # Whether it is in FPP already. It cannot be taken back then.
         self.sent = False
+        # Those that nobody asked for
+        self._by_itself: set[str] = set()
         # When it interrupted another song, and since when nothing plays
         self._forced: float | None = None
         self._idle: float | None = None
@@ -173,7 +175,24 @@ class Announcer:
 
     # What people do
 
-    async def async_play(self, name: str, when: str) -> None:
+    async def async_play_by_itself(self, file: str, when: str) -> None:
+        """Play one that nobody asked for, and only during a show."""
+        if (entry := self._entry) is None or file in self.waiting:
+            return
+        system = entry.runtime_data.system.data
+        if file not in system.playlists and file not in system.sequences:
+            return  # The card tells that it is not there any more.
+        if when == NOW:
+            await self.async_play(file, NOW, only_while_playing=True)
+            return
+        self.waiting.append(file)
+        self._by_itself.add(file)
+        self._tell()
+        await self._async_step()
+
+    async def async_play(
+        self, name: str, when: str, only_while_playing: bool = False
+    ) -> None:
         """Play something after the current song, or right now."""
         if (entry := self._entry) is None:
             raise ServiceValidationError(
@@ -189,7 +208,8 @@ class Announcer:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN, translation_key="psa_too_late"
                 )
-            await data.status.async_command(CMD_INSERT_NOW, file)
+            if not only_while_playing:
+                await data.status.async_command(CMD_INSERT_NOW, file)
             return
         if when == NOW:
             if not self._may_be_taken(status):
@@ -226,6 +246,7 @@ class Announcer:
             if self.waiting[0] == file:
                 self._after = None
             self.waiting.remove(file)
+            self._by_itself.discard(file)
 
     # Following the player
 
@@ -347,6 +368,9 @@ class Announcer:
         ):
             self._look_in(max((left or 0) + MOMENT, LOOK))
             return
+        if file in self._by_itself and playing_psa(entry, status):
+            self._done()  # Remote Falcon played one, and one is enough.
+            return
         # Another song plays, so its place was taken.
         self._forced, self.sent = now, True
         self._tell()
@@ -367,6 +391,7 @@ class Announcer:
     def _done(self) -> None:
         """Go on with the next one."""
         self._stop_timer()
+        self._by_itself.difference_update(self.waiting[:1])
         del self.waiting[:1]
         self._after = self._forced = self._idle = None
         self.sent = False
@@ -376,6 +401,7 @@ class Announcer:
     def _give_up(self) -> None:
         """Forget all of them: the show is over."""
         self.waiting.clear()
+        self._by_itself.clear()
         self._done()
 
     # For the card
@@ -385,6 +411,11 @@ class Announcer:
         """Tell a dashboard card about changes."""
         self._listeners.append(update)
         return lambda: self._listeners.remove(update)
+
+    @callback
+    def async_tell(self) -> None:
+        """Tell the cards that something around the PSAs changed."""
+        self._tell()
 
     @callback
     def _tell(self) -> None:

@@ -364,6 +364,36 @@ def parse_strings(data: dict[str, Any]) -> list[FppLights]:
     return ports
 
 
+# What a DMX cable can carry
+DMX_CHANNELS = 512
+
+
+def parse_sent_channels(data: dict[str, Any]) -> list[tuple[int, int]]:
+    """Return the channels of an output file that go anywhere but to pixel ports."""
+    found: list[tuple[int, int]] = []
+
+    def add(item: dict[str, Any], least: int = 1) -> None:
+        start = _int(item.get("startChannel"))
+        if start:
+            count = max(_int(item.get("channelCount")) or 0, least)
+            found.append((start, start + count - 1))
+
+    for output in map(_dict, data.get("channelOutputs") or []):
+        if not _int(output.get("enabled")):
+            continue
+        if universes := output.get("universes"):
+            for universe in map(_dict, universes):
+                if _int(universe.get("active", 1)):
+                    add(universe)
+        elif output.get("type") == "BBBSerial":
+            for port in map(_dict, output.get("outputs") or []):
+                if (_str(port.get("outputType")) or "off").lower() != "off":
+                    add(port, DMX_CHANNELS)
+        elif not output.get("outputs"):
+            add(output)
+    return found
+
+
 # The only receivers that answer
 FALCON_V5_RECEIVER = "Falcon v5"
 
@@ -1484,6 +1514,18 @@ class FppClient:
         except FppResponseError:
             return FppTargets()  # Nobody has set up any.
         return FppTargets.from_json(_dict(data))
+
+    async def get_sent_channels(self) -> list[tuple[int, int]]:
+        """Return the channels that leave this controller, by wire or network."""
+        found: list[tuple[int, int]] = []
+        for name in ("universeOutputs", "co-other", "co-bbbStrings", "co-pixelStrings"):
+            try:
+                data = _dict(await self._get(f"channel/output/{name}"))
+            except FppResponseError:
+                continue  # This one has no such outputs.
+            found += [item for port in parse_strings(data) for item in port.ranges]
+            found += parse_sent_channels(data)
+        return found
 
     async def get_answers(self, kind: str, addresses: list[str]) -> dict[str, Any]:
         """Have FPP ask controllers of other makers for their status."""

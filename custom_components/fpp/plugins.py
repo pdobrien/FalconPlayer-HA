@@ -505,6 +505,8 @@ class RemoteFalconShow:
     problems: tuple[str, ...] = ()
     # The PSAs that it told about so far
     psas: tuple[RemoteFalconSong, ...] = ()
+    # Whether it lines one up right now
+    lines_up_psa: bool = False
     # Every song by the name of its sequence, in lower case
     songs: dict[str, RemoteFalconSong] = field(default_factory=dict)
 
@@ -553,6 +555,10 @@ def _name(item: dict[str, Any]) -> str:
     return name.removesuffix(".fseq").casefold()
 
 
+def _is_psa_vote(vote: dict[str, Any]) -> bool:
+    return vote.get("votes") == PSA_VOTES and not vote.get("ownerVoted")
+
+
 def _find_psas(data: dict[str, Any]) -> list[str]:
     """Return the names of the PSAs, as far as the answer has them.
 
@@ -562,7 +568,7 @@ def _find_psas(data: dict[str, Any]) -> list[str]:
     found = [
         _name(vote)
         for vote in map(_dict, data.get("votes") or [])
-        if vote.get("votes") == PSA_VOTES and not vote.get("ownerVoted")
+        if _is_psa_vote(vote)
     ] + [
         _name(request)
         for request in map(_dict, data.get("requests") or [])
@@ -652,6 +658,8 @@ def parse_show(data: dict[str, Any]) -> RemoteFalconShow:
         # Old answers do not have it. An empty one means that nothing plays.
         playing=str(data["playingNow"] or "").strip() if "playingNow" in data else None,
         psas=tuple(songs[name] for name in psas if name in songs),
+        lines_up_psa=any(map(_is_psa_vote, map(_dict, data.get("votes") or [])))
+        or any(item.get("viewerRequested") == "PSA" for item in requests),
         songs=songs,
     )
 

@@ -25,6 +25,7 @@ from homeassistant.util.uuid import random_uuid_hex
 import voluptuous as vol
 
 from .api import FppClient, FppError, default_argument
+from .autoplay import DATA_AUTOPLAYS, MOMENTS, TURNS, async_save_plan
 from .boards import (
     Board as OtherBoard,
     FppBoards,
@@ -183,6 +184,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_usual)
     websocket_api.async_register_command(hass, ws_psa)
     websocket_api.async_register_command(hass, ws_psa_choose)
+    websocket_api.async_register_command(hass, ws_psa_plan)
     websocket_api.async_register_command(hass, ws_psa_play)
     websocket_api.async_register_command(hass, ws_psa_cancel)
     websocket_api.async_register_command(hass, ws_announcement_play)
@@ -1622,6 +1624,7 @@ def ws_psa(
     if not (entry := _async_get_entry(hass, connection, msg, loaded=False)):
         return
     announcers, voices = hass.data[DATA_ANNOUNCERS], hass.data[DATA_VOICES]
+    autoplay = hass.data[DATA_AUTOPLAYS].get(entry)
     sent: dict[str, Any] | None = None
     stop_player: CALLBACK_TYPE | None = None
 
@@ -1630,6 +1633,7 @@ def ws_psa(
         nonlocal sent
         new = announcers.async_describe(entry)
         new["voice"] = voices.async_describe(entry)
+        new["plan"] = autoplay.async_describe(entry)
         if new != sent:
             sent = new
             connection.send_event(msg["id"], new)
@@ -1706,6 +1710,25 @@ def ws_psa_choose(
         return
     async_save_psas(hass, entry, msg["psas"])
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/psa/plan",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("turns"): vol.Any(None, TURNS),
+        vol.Required("moments"): MOMENTS,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_psa_plan(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Choose which PSAs play by themselves, and when."""
+    if entry := _async_get_entry(hass, connection, msg, loaded=False):
+        async_save_plan(hass, entry, msg["turns"], msg["moments"])
+        connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(

@@ -54,9 +54,14 @@ CONF_THINGS: Final = "things"
 START_TIME: Final = timedelta(minutes=5)
 STILL_STARTING: Final = " is still starting"
 CONF_EFFECTS: Final = "effects"
+# Models that look like a device, and that someone said no to
+CONF_EFFECTS_LEFT_OUT: Final = "effects_left_out"
 CONF_PSAS: Final = "psas"
 # Those that someone took out, so that Remote Falcon does not bring them back
 CONF_PSAS_LEFT_OUT: Final = "psas_left_out"
+# Those that play by themselves: in turn, and at certain moments
+CONF_PSA_MOMENTS: Final = "psa_moments"
+CONF_PSA_TURNS: Final = "psa_turns"
 CONF_REQUEST_PAUSE: Final = "request_pause"
 CONF_WEATHER: Final = "weather"
 CONF_WLED: Final = "wled"

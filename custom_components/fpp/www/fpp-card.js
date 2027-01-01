@@ -73,6 +73,13 @@ const EFFECTS = {
   light: { label: "Moving head or other DMX light", icon: "mdi:spotlight-beam" },
   other: { label: "Relay or something else", icon: "mdi:power-plug", verb: "On" },
 };
+// How often a PSA plays in turn, and what it can wait for
+const TURNS = { songs: [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20], minutes: [10, 15, 20, 30, 45, 60] };
+const BEFORE_END = [5, 10, 15, 20, 30, 45, 60]; // minutes
+const PAUSES = [5, 10, 15, 30, 60]; // minutes
+const WATCHED = ["binary_sensor", "input_boolean", "sensor", "input_number", "number", "weather"];
+// What the card says about a model that sounds like one
+const SOUNDS = { snow: "a snow machine", fog: "a fog machine", bubbles: "a bubble machine", light: "a moving head" };
 const RUNS = [[30, "30 sec"], [120, "2 min"], [300, "5 min"], [600, "10 min"]];
 const TRY = 3; // seconds
 const LINGER = [1, 2, 5, 10, 15, 30, 60]; // minutes
@@ -795,6 +802,21 @@ const STYLE = `
   .block-help pre { margin: 0; padding: 10px; font-size: 12px; line-height: 1.4; white-space: pre-wrap;
     overflow-wrap: anywhere; border: 1px solid var(--divider-color); border-radius: 12px; }
   .block-effects .fields p { margin: 0; }
+  .found { display: grid; gap: 4px; margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; font-size: 14px; line-height: 1.4;
+    background: color-mix(in srgb, var(--primary-color) 10%, transparent); }
+  .found b { font-weight: 500; }
+  .found p { margin: 0; color: var(--secondary-text-color); }
+  .found ul, .moments { list-style: none; margin: 0; padding: 0; }
+  .found li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; }
+  .found li:last-child { padding-bottom: 0; }
+  .found li > span { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
+  .found small, .moments small { display: block; font-size: 13px; color: var(--secondary-text-color); }
+  .found li > div { display: flex; gap: 8px; margin-left: auto; }
+  .found li button { min-height: 40px; padding: 0 14px; font-size: 14px; }
+  .moments { display: grid; gap: 8px; }
+  .moments:empty { display: none; }
+  .moments li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 44px; font-size: 14px; overflow-wrap: anywhere; }
+  .fields h4 { margin: 4px 0 0; font-size: 14px; font-weight: 500; }
   .device { display: grid; gap: 10px; padding: 14px 0; border-top: 1px solid var(--divider-color); }
   .device:first-child { padding-top: 0; border-top: 0; }
   .device .head { display: flex; gap: 12px; align-items: center; }
@@ -2514,6 +2536,7 @@ class FppCard extends HTMLElement {
           ref("voiceNote", el("p", { className: "muted", hidden: true }, "People who listen on their phones with PulseMesh do not hear these.")),
         ),
       ),
+      ref("psaPlan", el("p", { className: "muted", hidden: true })),
       ref("psaError", el("p", { className: "failed", role: "alert", hidden: true })),
       ref(
         "psaButton",
@@ -2540,6 +2563,70 @@ class FppCard extends HTMLElement {
           ref("voiceHelp", el("p", { className: "muted", hidden: true })),
         ),
       ),
+      ref(
+        "planButton",
+        el(
+          "button",
+          { type: "button", className: "expand", "aria-expanded": "false", onclick: () => this._togglePlan() },
+          el("span", {}, "Play by themselves"),
+          ref("planBrief", el("span")),
+        ),
+      ),
+      this._buildPlan(ref),
+    );
+  }
+
+  /** Which PSAs play without a tap, and when */
+  _buildPlan(ref) {
+    const text = (label, node, hint) => el("label", { className: "field" }, label, node, hint ?? "");
+    const choose = (name, onchange) => el("span", { className: "pick" }, ref(name, el("select", { onchange })));
+    const edit = (name, read) => (event) => this._editMoment({ [name]: read(event.target) });
+    return ref(
+      "planForm",
+      el(
+        "div",
+        { className: "fields", hidden: true },
+        text("Take turns between the songs", choose("planEvery", ({ target }) => this._chooseTurns(target.value))),
+        ref("planFiles", el("div", {})),
+        ref("planFalcon", el("p", { className: "muted", hidden: true }, "Does Remote Falcon play PSAs by itself? Then turn that off there, or leave this off. Otherwise, people hear both.")),
+        el("h4", {}, "At certain moments"),
+        ref("planMoments", el("ul", { className: "moments" })),
+        ref(
+          "planAdd",
+          el(
+            "form",
+            {
+              className: "fields",
+              noValidate: true,
+              onsubmit: (event) => {
+                event.preventDefault();
+                this._addMoment();
+              },
+            },
+            text("Play", choose("momentFile", edit("file", ({ value }) => value))),
+            text("When", choose("momentWhen", edit("when", ({ value }) => value))),
+            ref("momentMinutesField", text("How long before the end?", choose("momentMinutes", edit("minutes", ({ value }) => Number(value))))),
+            ref("momentTimeField", text("At", ref("momentTime", el("input", { type: "time", oninput: edit("time", ({ value }) => value) })))),
+            ref("momentPicker", el("div", {})),
+            ref(
+              "momentAboveField",
+              el("label", { className: "field" }, ref("momentAboveLabel", el("span")), ref("momentAbove", el("input", { type: "number", inputMode: "decimal", step: "any", oninput: edit("above", ({ value }) => value) }))),
+            ),
+            ref("momentPauseField", text("How often?", choose("momentPause", edit("pause", ({ value }) => Number(value))))),
+            ref(
+              "momentNowField",
+              el(
+                "label",
+                { className: "lasting" },
+                ref("momentNow", el("input", { type: "checkbox", onchange: edit("now", ({ checked }) => checked) })),
+                el("span", {}, "Right now", el("small", {}, "It interrupts the song, which goes on afterwards. Otherwise, it plays after the song")),
+              ),
+            ),
+            el("div", { className: "row" }, ref("momentAdd", el("button", { className: "grow" }, "Add this moment"))),
+          ),
+        ),
+        el("p", { className: "muted" }, "Only during a show. Each one appears above before it plays, and a tap there takes it back."),
+      ),
     );
   }
 
@@ -2556,6 +2643,16 @@ class FppCard extends HTMLElement {
       ref(
         "effectNote",
         el("p", { className: "muted", hidden: true }, "Snow machines, moving heads and other things that the show controls over DMX or a relay. Turn one off for a while, or run it for some minutes."),
+      ),
+      ref(
+        "effectFound",
+        el(
+          "div",
+          { className: "found", hidden: true, role: "region", "aria-label": "Found in your models" },
+          el("b", {}, "Found in your models"),
+          el("p", {}, "Set them up here, and you can turn them off or run them from this card."),
+          ref("effectFoundList", el("ul")),
+        ),
       ),
       ref("effectRows", el("div", {})),
       ref("effectError", el("p", { className: "failed", role: "alert", hidden: true })),
@@ -2667,10 +2764,72 @@ class FppCard extends HTMLElement {
     });
   }
 
+  /** Models that sound like such a device, and that nobody decided about */
+  _showFound(admin) {
+    const { _refs: refs } = this;
+    const open = !refs.effectForm.hidden && this._effectDraft?.place;
+    const found = !admin
+      ? []
+      : this._controllers.flatMap(({ id }) => {
+          const { suggestions = [], name: controller } = this._effects?.[id] ?? {};
+          return suggestions.map((one) => ({ ...one, device: id, controller, place: JSON.stringify([id, one.model]) }));
+        });
+    // The one in the form is not asked about twice.
+    const shown = found.filter(({ place }) => place !== open);
+    setHidden(refs.effectFound, !shown.length);
+    const key = JSON.stringify(shown);
+    if (refs.effectFoundList.dataset.key !== key) {
+      refs.effectFoundList.dataset.key = key;
+      const several = this._controllers.length > 1;
+      refs.effectFoundList.replaceChildren(
+        ...shown.map((one) =>
+          el(
+            "li",
+            {},
+            el("span", {}, el("b", {}, one.name), el("small", {}, `Sounds like ${SOUNDS[one.kind]}${several ? `, on ${one.controller}` : ""}`)),
+            el(
+              "div",
+              {},
+              el("button", { type: "button", "aria-label": `${one.name} is something else`, onclick: () => this._askEffects("leave_out", one.device, { model: one.model }) }, "No"),
+              el("button", { type: "button", className: "main", "aria-label": `Set up ${one.name}`, onclick: () => this._setUpFound(one) }, "Set up"),
+            ),
+          ),
+        ),
+      );
+    }
+    return found;
+  }
+
+  /** Open the form with everything that is known about it. */
+  _setUpFound({ device, place, name, kind, channels }) {
+    const { _refs: refs } = this;
+    if (refs.effectForm.hidden) this._toggleEffectForm();
+    else this._chooseEffect("");
+    // Two of the same kind mostly have the same channels.
+    const size = (effect) => this._effects?.[effect.device]?.models.find(({ name: model }) => model === effect.model)?.channels;
+    const twin = this._listEffects().find((effect) => effect.kind === kind && size(effect) === channels);
+    const unknown = kind === "light" && channels > 1;
+    const values = twin
+      ? { channel: twin.channel, low: twin.low, high: twin.high, undimmed: twin.undimmed }
+      : { channel: unknown ? "" : 1 };
+    this._editEffect({ name, kind, place, ...values });
+    this._sayEffect(
+      twin
+        ? `The channel and values are those of ${twin.name}. Check them, and save.`
+        : unknown
+          ? "Enter the channel of its dimmer, from its manual, and save."
+          : `Check ${channels > 1 ? "the channel and " : ""}the values, and save.`,
+    );
+    this._showEffects();
+    refs.effectForm.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    (unknown && !twin ? refs.effect_channel : refs.effect_name).focus({ preventScroll: true });
+  }
+
   _showEffects() {
     const { _refs: refs } = this;
     const effects = this._listEffects();
     const admin = this._hass.user?.is_admin !== false;
+    const found = this._showFound(admin);
     for (const [id, node] of this._effectNodes) {
       if (effects.some((effect) => effect.id === id)) continue;
       node.item.remove();
@@ -2692,7 +2851,8 @@ class FppCard extends HTMLElement {
     setText(
       this._blocks.effects.summary,
       runs.length ? `${runs[0].name}, ${clock(this._leftOf(runs[0]))}` : off.length > 1 ? `${off.length} are off` : off.length ? `${off[0].name}: off`
-        : waits.length ? `${waits.length > 1 ? `${waits.length} wait` : `${waits[0].name} waits`} for someone` : "",
+        : waits.length ? `${waits.length > 1 ? `${waits.length} wait` : `${waits[0].name} waits`} for someone`
+        : found.length ? (found.length > 1 ? `${found.length} found` : `${found[0].name} found`) : "",
     );
   }
 
@@ -2804,6 +2964,7 @@ class FppCard extends HTMLElement {
     setHidden(form, !open);
     button.setAttribute("aria-expanded", String(open));
     this._chooseEffect("");
+    this._showFound(true);
   }
 
   /** Set up another one, or the first one if there is none. */
@@ -2824,6 +2985,7 @@ class FppCard extends HTMLElement {
     this._sayEffect();
     this._effectDraft = { ...this._effectDraft, ...change };
     this._showEffectForm();
+    if (change.place) this._showFound(true);
   }
 
   /** The form as it is now: what is saved, with what someone changed */
@@ -3217,8 +3379,193 @@ class FppCard extends HTMLElement {
       );
       setHidden(refs.voiceNote, !voice.phones);
     }
-    setHidden(refs.psaButton, this._hass.user?.is_admin === false);
+    const admin = this._hass.user?.is_admin !== false;
+    setHidden(refs.psaButton, !admin);
     if (!refs.psaForm.hidden) this._showPsaForm();
+    this._sayPlan();
+    // Until Home Assistant restarts after an update, it does not know this.
+    const plans = admin && this._psas.plan && psas.length > 0;
+    setHidden(refs.planButton, !plans);
+    if (!plans) setHidden(refs.planForm, true);
+    if (!refs.planForm.hidden) this._showPlan();
+  }
+
+  /** What plays by itself next, for everyone */
+  _sayPlan() {
+    const { _refs: refs, _psas: { psas, waiting, plan } } = this;
+    const { turns, moments = [], next, left, at, falcon } = plan ?? {};
+    const name = psas.find(({ file }) => file === next)?.name;
+    const every = turns && (turns.every === 1 ? `after every ${turns.unit === "songs" ? "song" : "minute"}` : `every ${turns.every} ${turns.unit}`);
+    let text = "";
+    if (falcon && turns) text = "Remote Falcon plays PSAs by itself this evening, so yours do not take turns.";
+    else if (waiting.length) text = "";
+    else if (left !== null && left !== undefined) text = `${name} plays by itself after ${left > 1 ? `${left} more songs` : left ? "the next song" : "this song"}.`;
+    else if (at) text = `${name} plays by itself around ${this._time(new Date(at * 1000))}.`;
+    setText(refs.psaPlan, text);
+    setHidden(refs.psaPlan, !text);
+    setText(refs.planBrief, [turns ? every.replace(/^./, (one) => one.toUpperCase()) : "", moments.length ? `${moments.length} moment${moments.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ") || "Off");
+  }
+
+  _togglePlan() {
+    const { planForm, planButton } = this._refs;
+    const open = planForm.hidden;
+    setHidden(planForm, !open);
+    planButton.setAttribute("aria-expanded", String(open));
+    this._momentDraft = {};
+    if (open) this._showPlan();
+  }
+
+  _showPlan() {
+    const { _refs: refs, _psas: { psas, plan: { turns, moments }, remote_falcon: falcon } } = this;
+    const value = turns ? `${turns.unit}:${turns.every}` : "";
+    const options = Object.entries(TURNS).flatMap(([unit, counts]) =>
+      [...new Set([...counts, ...(turns?.unit === unit ? [turns.every] : [])])]
+        .sort((one, other) => one - other)
+        .map((count) => [`${unit}:${count}`, count === 1 ? "One after every song" : `One every ${count} ${unit}`]),
+    );
+    setOptions(refs.planEvery, [["", "Off"], ...options], value);
+    setHidden(refs.planFalcon, !falcon || !turns);
+    setHidden(refs.planFiles, !turns || psas.length < 2);
+    const key = JSON.stringify([psas.map(({ file, name }) => [file, name]), turns?.files]);
+    if (refs.planFiles.dataset.key !== key) {
+      const focused = this.shadowRoot.activeElement?.dataset.file;
+      refs.planFiles.dataset.key = key;
+      refs.planFiles.replaceChildren(
+        ...psas.map(({ file, name }) => {
+          const checked = Boolean(turns?.files.includes(file));
+          // The last one stays: without any, it is off.
+          const input = el("input", { type: "checkbox", checked, disabled: checked && turns.files.length === 1 });
+          input.dataset.file = file;
+          input.onchange = () => {
+            const wanted = psas.map((psa) => psa.file).filter((one) => (one === file ? input.checked : turns.files.includes(one)));
+            this._savePlan({ turns: { ...turns, files: wanted } });
+          };
+          return el("label", { className: "lasting" }, input, el("span", {}, name));
+        }),
+      );
+      if (focused !== undefined) [...refs.planFiles.querySelectorAll("input")].find((input) => input.dataset.file === focused)?.focus();
+    }
+    const said = moments.map((moment) => this._describeMoment(moment));
+    if (refs.planMoments.dataset.key !== JSON.stringify(said)) {
+      refs.planMoments.dataset.key = JSON.stringify(said);
+      refs.planMoments.replaceChildren(
+        ...said.map(([name, when], index) =>
+          el(
+            "li",
+            {},
+            el("span", {}, name, el("small", {}, when)),
+            el(
+              "button",
+              { type: "button", className: "icon", title: "Remove", "aria-label": `Remove ${name}, ${when}`, onclick: () => this._savePlan({ moments: moments.filter((_, at) => at !== index) }) },
+              el("ha-icon", { icon: "mdi:close" }),
+            ),
+          ),
+        ),
+      );
+    }
+    this._showMomentForm();
+  }
+
+  /** "Tune to 88.1" and "10 minutes before the show ends" */
+  _describeMoment({ file, when, minutes, time, entity, above, pause, now }) {
+    const name = this._psas.psas.find((psa) => psa.file === file)?.name ?? file;
+    if (when === "end") return [name, `${minutes} minutes before the show ends`];
+    if (when === "time") {
+      return [name, `At ${this._time(new Date(`2026-01-01T${time}:00Z`), "UTC")}`];
+    }
+    const state = this._hass.states[entity];
+    const thing = state?.attributes.friendly_name ?? entity;
+    const what = above === undefined ? `When ${thing} is on` : `When ${entity.startsWith("weather.") ? `the wind (${thing})` : thing} is above ${above}${this._unitOf(entity)}`;
+    return [name, `${what}, ${pause ? `at most every ${pause} minutes` : "once in a show"}${now ? ", right now" : ""}`];
+  }
+
+  _unitOf(entity) {
+    const { attributes = {} } = this._hass.states[entity] ?? {};
+    const unit = entity.startsWith("weather.") ? attributes.wind_speed_unit : attributes.unit_of_measurement;
+    return unit ? ` ${unit}` : "";
+  }
+
+  _editMoment(change) {
+    this._momentDraft = { ...this._momentDraft, ...change };
+    this._showMomentForm();
+  }
+
+  _momentAsForm() {
+    return { file: this._psas.psas[0]?.file ?? "", when: "end", minutes: 10, time: "", entity: "", above: "", pause: 15, now: false, ...this._momentDraft };
+  }
+
+  _showMomentForm() {
+    const { _refs: refs, _psas: { psas, plan: { moments } } } = this;
+    const form = this._momentAsForm();
+    setOptions(refs.momentFile, psas.map(({ file, name }) => [file, name]), form.file);
+    setOptions(refs.momentWhen, [["end", "Before the show ends"], ["time", "At a time"], ["entity", "When something happens"]], form.when);
+    setOptions(refs.momentMinutes, BEFORE_END.map((count) => [String(count), `${count} minutes`]), String(form.minutes));
+    setOptions(refs.momentPause, [...PAUSES.map((count) => [String(count), `At most every ${count} minutes`]), ["0", "Once in a show"]], String(form.pause));
+    const sensor = form.when === "entity";
+    const number = sensor && Boolean(form.entity) && !/^(binary_sensor|input_boolean)\./.test(form.entity);
+    setHidden(refs.momentMinutesField, form.when !== "end");
+    setHidden(refs.momentTimeField, form.when !== "time");
+    for (const field of [refs.momentPicker, refs.momentPauseField, refs.momentNowField]) setHidden(field, !sensor);
+    setHidden(refs.momentAboveField, !number);
+    if (number) setText(refs.momentAboveLabel, `${form.entity.startsWith("weather.") ? "Wind or gusts" : "Its value"} above${this._unitOf(form.entity).replace(/(\S+)$/, "($1)")}`);
+    const active = this.shadowRoot.activeElement;
+    for (const [input, value] of [[refs.momentTime, form.time], [refs.momentAbove, form.above]]) if (input !== active && input.value !== String(value)) input.value = value;
+    refs.momentNow.checked = form.now;
+    if (sensor) this._showMomentPicker(form.entity);
+    const ready = form.file && (form.when === "end" || (form.when === "time" ? form.time : form.entity && (!number || (form.above !== "" && Number.isFinite(Number(form.above))))));
+    refs.momentAdd.disabled = !ready || moments.length >= 20;
+  }
+
+  async _showMomentPicker(chosen) {
+    if (!this._momentPicker) {
+      const picker = (this._momentPicker = el("ha-form"));
+      Object.assign(picker, {
+        schema: [{ name: "entity", selector: { entity: { filter: { domain: WATCHED } } } }],
+        computeLabel: () => "What has to happen?",
+        computeHelper: () => "Something that is on, such as a person in front of a camera, or a number above a limit, such as the wind of your weather service",
+      });
+      picker.addEventListener("value-changed", (event) => {
+        event.stopPropagation();
+        this._editMoment({ entity: event.detail.value.entity ?? "" });
+      });
+      await loadForm();
+      this._refs.momentPicker.append(picker);
+      chosen = this._momentAsForm().entity;
+    }
+    const picker = this._momentPicker;
+    picker.hass = this._hass;
+    if ((picker.data?.entity ?? "") !== chosen || !picker.data) picker.data = { entity: chosen };
+  }
+
+  async _addMoment() {
+    if (this._refs.momentAdd.disabled) return;
+    const { file, when, minutes, time, entity, above, pause, now } = this._momentAsForm();
+    const key = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const how = {
+      end: { minutes },
+      time: { time: time.slice(0, 5) },
+      entity: { entity, pause, now, ...(above !== "" && !/^(binary_sensor|input_boolean)\./.test(entity) ? { above: Number(above) } : {}) },
+    }[when];
+    if (await this._savePlan({ moments: [...this._psas.plan.moments, { key, file, when, ...how }] })) this._editMoment({ time: "", entity: "", above: "", now: false });
+  }
+
+  _chooseTurns(value) {
+    const [unit, every] = value.split(":");
+    const { psas, plan: { turns } } = this._psas;
+    return this._savePlan({ turns: value ? { unit, every: Number(every), files: turns?.files ?? psas.map(({ file }) => file) } : null });
+  }
+
+  async _savePlan(change) {
+    this._tellPsa();
+    const { turns, moments } = { ...this._psas.plan, ...change };
+    try {
+      await this._hass.callWS({ type: `${PLATFORM}/psa/plan`, entity_id: this._psasOf, turns, moments });
+      return true;
+    } catch (error) {
+      this._tellPsa(`Could not save this: ${error?.message || "no answer"}`);
+      this._showPlan();
+      return false;
+    }
   }
 
   /** Tiles to tap, which keep the focus when they change. */
@@ -4177,10 +4524,10 @@ class FppCard extends HTMLElement {
   }
 
   /** "5:30 PM", in the person's own format and time zone. */
-  _time(date) {
+  _time(date, timeZone = this._timeZone) {
     const { locale } = this._hass;
     return new Intl.DateTimeFormat(locale.language, {
-      timeZone: this._timeZone,
+      timeZone,
       hour: "numeric",
       minute: "2-digit",
       hour12: { 12: true, 24: false }[locale.time_format],

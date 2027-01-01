@@ -22,6 +22,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import slugify
 
 from .api import FppAuthError, FppClient, FppError
+from .autoplay import DATA_AUTOPLAYS, Autoplays
 from .boards import FppBoards
 from .card import async_load_card, async_register_card, async_unload_card
 from .check import DATA_CHECKS, async_setup_checks
@@ -95,6 +96,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.data[DATA_CHECKS].notes_about.append(usual.async_notes)
     hass.data[DATA_SHUTDOWNS] = Shutdowns(hass)
     hass.data[DATA_ANNOUNCERS] = Announcers(hass)
+    hass.data[DATA_AUTOPLAYS] = Autoplays(hass)
     hass.data[DATA_VOICES] = Voices(hass)
     hass.data[DATA_POWER_UPS] = PowerUps(hass)
     hass.data[DATA_RELAY] = Relay(hass)
@@ -250,6 +252,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
         entry.async_on_unload(Visitors(hass, entry).async_follow())
         entry.async_on_unload(hass.data[DATA_JOURNALS].async_follow(entry))
         entry.async_on_unload(hass.data[DATA_ANNOUNCERS].get(entry).async_follow(entry))
+        entry.async_on_unload(hass.data[DATA_AUTOPLAYS].get(entry).async_follow(entry))
         entry.async_on_unload(hass.data[DATA_VOICES].get(entry).async_follow(entry))
 
     @callback
@@ -308,6 +311,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         usual.async_forget(entry)
     if announcers := hass.data.get(DATA_ANNOUNCERS):
         announcers.async_forget(entry)
+    if autoplays := hass.data.get(DATA_AUTOPLAYS):
+        autoplays.async_forget(entry)
     if voices := hass.data.get(DATA_VOICES):
         voices.async_forget(entry)
     if pixels := hass.data.get(DATA_PIXELS):

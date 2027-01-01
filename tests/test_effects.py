@@ -891,6 +891,57 @@ async def test_sensors_that_do_not_fit(yard: Yard) -> None:
         assert answer["error"]["code"] == "invalid_format"
 
 
+def suggested(yard: Yard) -> dict[str, list[str]]:
+    """Return the models that the card asks about, by controller."""
+    found = yard.hass.data[DATA_EFFECTS].async_suggestions()
+    return {entry: [one["model"] for one in each] for entry, each in found.items()}
+
+
+async def test_suggestions(yard: Yard, hass_ws_client) -> None:
+    """What is called like a machine probably is one, until someone decides."""
+    ours = yard.entry.entry_id
+    assert yard.hass.data[DATA_EFFECTS].async_suggestions() == {
+        ours: [{"model": "Snow", "name": "Snow", "kind": "snow", "channels": 1}]
+    }
+    yard.fpp.models += [("Porch_Fogger", 4200, 1), ("Moving_Head_2", 4301, 16)]
+    yard.fpp.models += [("Snowman", 500, 1), ("Fog_Tree", 600, 300)]
+    yard.fpp.nodes |= dict.fromkeys(("Porch_Fogger", "Moving_Head_2", "Snowman"), 1)
+    yard.fpp.nodes["Fog_Tree"] = 3
+    await yard.entry.runtime_data.system.async_refresh()
+    assert suggested(yard) == {ours: ["Snow", "Porch_Fogger", "Moving_Head_2"]}
+    await yard.save(SNOW)
+    assert suggested(yard) == {ours: ["Porch_Fogger", "Moving_Head_2"]}
+
+    client = await hass_ws_client(yard.hass)
+    await client.send_json_auto_id(
+        {"type": "fpp/effects/leave_out", "device_id": yard.device}
+        | {"model": "Porch_Fogger"}
+    )
+    assert (await client.receive_json())["success"]
+    assert suggested(yard) == {ours: ["Moving_Head_2"]}
+    # Setting it up still works. Without a model, its channel says which one it is.
+    await yard.save(HEAD | {"model": None, "channel": 4306})
+    assert suggested(yard) == {}
+
+
+async def test_suggested_once(yard: Yard, second: FakeFpp) -> None:
+    """Each FPP has all models. The one that sends the channels is the right one."""
+    second.models = [("SNOW", 4001, 1)]
+    second.overlays["SNOW"] = {"isActive": 0, "ChannelCountPerNode": 1}
+    other = await add(yard.hass, second)
+    assert list(suggested(yard)) == [yard.entry.entry_id]  # The player
+    second.models.append(("New", 1, 3))
+    second.universes = [
+        {"active": 1, "type": 1, "address": "192.0.2.8"}
+        | {"startChannel": 3900, "channelCount": 512}
+    ]
+    await other.runtime_data.system.async_refresh()
+    assert list(suggested(yard)) == [other.entry_id]
+    # Setting it up on one of them is enough.
+    await yard.save(SNOW)
+    assert suggested(yard) == {}
+
+
 async def test_card(yard: Yard, hass_ws_client) -> None:
     client = await hass_ws_client(yard.hass)
     await client.send_json_auto_id({"type": "fpp/effects"})
@@ -902,6 +953,7 @@ async def test_card(yard: Yard, hass_ws_client) -> None:
         {"name": "Heads", "channels": 16, "single": True},
     ]
     assert not first["models"][2]["single"]
+    assert [one["model"] for one in first["suggestions"]] == ["Snow"]
     key = await yard.save(SNOW)
     while not (event := await client.receive_json())["event"][yard.device]["effects"]:
         pass

@@ -48,6 +48,7 @@ from .const import (
     SYSTEM_SCAN_INTERVAL,
     TEST_SCAN_INTERVAL,
 )
+from .guess import guess_of
 from .moves import is_skipped, moved_start, without_repeating
 
 if TYPE_CHECKING:
@@ -128,6 +129,8 @@ class FppSystemData:
     wiring: FppWiring = field(default_factory=FppWiring)
     wifi: FppWifi | None = None
     models: tuple[FppLights, ...] = ()
+    # Which channels leave this controller. Only read when that helps to find a device.
+    sent_channels: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -401,6 +404,7 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
         presets = old.presets if old else ()
         commands = old.commands if old else {}
         models = old.models if old else ()
+        sent_channels = old.sent_channels if old else ()
         shows = old.shows if old else ()
         commands_ahead = old.commands_ahead if old else ()
         schedule_known = old.schedule_known if old else False
@@ -418,6 +422,11 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
                 }
                 self._commands_age = 0
             models = tuple((await self.client.get_models())[0])
+            # It hardly ever changes, so now and then is enough.
+            if any(guess_of(model) for model in models) and (
+                not old or models != old.models or self._commands_age == 0
+            ):
+                sent_channels = tuple(await self.client.get_sent_channels())
             if info.mode != MODE_REMOTE:
                 found, scheduled = await self.client.get_shows()
                 shows = tuple(found)
@@ -445,6 +454,7 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
             wiring=wiring,
             wifi=wifi,
             models=models,
+            sent_channels=sent_channels,
         )
 
     def _tell_about_old_version(self, version: str | None) -> None:

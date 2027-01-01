@@ -355,7 +355,9 @@ async def test_card(show: Show, hass: HomeAssistant, hass_ws_client) -> None:
         "online": True,
         "remote_falcon": None,
         "voice": None,
+        "plan": last["plan"],
     }
+    assert not any(last["plan"].values())
     assert (await ask("psa/play", file=TUNE, when="after_song"))["success"]
     assert (await catch_up())["waiting"] == [TUNE]
     assert (await ask("psa/cancel", file=TUNE))["result"] == {"done": True}
