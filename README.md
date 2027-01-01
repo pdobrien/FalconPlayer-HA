@@ -12,7 +12,7 @@ Tired of having to use 4 different apps and 5 websites to run your holiday light
 - **Adjust your pixel brightness** on the fly based on the sun's position or the actual measured luminosity.
 - **Map and test your props** with the included Ports & Props dashboard card - every controller, every port, every prop, individually testable.
 - **Built for automations.**  Everything is an HA entity, the schedule is a calendar, there are actions for playlists, tests, and every FPP command.
-- **PSAs are a tap away.**  If you need to remind viewers to turn off their headlights, or just wish them a Merry Christmas, a tap sends it immediately or after the current song is over.  Supports sequence-based PSAs as well as Announcement Assistant.
+- **PSAs are a tap away.**  If you need to remind viewers to turn off their headlights, or just wish them a Merry Christmas, a tap sends it immediately or after the current song is over.  Or let them play by themselves, every few songs or before the show ends.  Supports sequence-based PSAs as well as Announcement Assistant.
 - **Controls more than lights.**  Run your snow, fog and bubble machines with a tap, keep moving heads off for a while, or have a machine wait until your cameras see people or cars.  Your camera detections and weather station can sit right next to the show.
 - **Runs locally on your network.**  Self-contained and clean.
 

@@ -2,7 +2,7 @@ Snow machines, fog, bubbles, moving heads and relays: things that your show cont
 
 > **Experimental.** This was tried with real FPP 9.5 and 10.5, by measuring what they send. Not tried yet: a real snow machine or moving head, a device on a Falcon or Genius controller, and leaving devices out of the dimming with the real brightness plugin. [Tell us how it works for you](https://github.com/pdobrien/FalconPlayer-HA/discussions).
 
-<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/effects.png" alt="The block with a snow machine that runs for another five minutes, and moving heads that follow the show" width="374">
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/effects.png" alt="The block with a snow machine that runs for another three minutes, and a fog machine and moving heads that follow the show" width="374">
 
 ## Set one up
 

@@ -1,6 +1,6 @@
 PSAs are short announcements between the songs, such as "Tune to 88.1 FM" or "Please keep the driveway clear". Make them in xLights like any other sequence, with a recording as the audio, and upload them to FPP. Then play one with a tap when it is needed.
 
-<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/psa.png" alt="The block with three PSAs, of which two are about to play" width="374">
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/psa.png" alt="The block with six PSAs, of which two are about to play" width="374">
 
 ## Choose your PSAs
 

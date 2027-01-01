@@ -827,7 +827,7 @@ const STYLE = `
   .device .head small.bad { color: var(--error-color, #e5383b); }
   .device .runs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .device .runs > span { font-size: 14px; color: var(--secondary-text-color); }
-  .device .runs button { flex: 1 1 60px; padding: 0 6px; white-space: nowrap; }
+  .device .runs button { flex: 1 1 52px; padding: 0 6px; white-space: nowrap; }
   .device .runs .stop { flex-basis: 100%; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .psaname { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
   .timing > .choices { display: flex; gap: 8px; flex: 2 1 240px; }
@@ -2927,7 +2927,7 @@ class FppCard extends HTMLElement {
       showLevel(node.input, node.output);
     }
     setHidden(node.runs, !runs);
-    setText(node.verb, left ? "From now on" : `${verb} for`);
+    setText(node.verb, left ? "From now" : `${verb} for`);
     node.runs.setAttribute("aria-label", `Run ${name} for`);
     setHidden(node.stop, !left);
     for (const button of node.times) button.disabled = !online || Boolean(gone || dark);
