@@ -48,7 +48,7 @@ FETCH = timedelta(hours=24)
 # Leave a controller alone for this long before a show, unless it never has time
 BEFORE_SHOW = timedelta(minutes=30)
 TOO_LONG = timedelta(days=2)
-MAX_NOTES = 16000
+MAX_NOTES = 40000
 
 RELEASES = "https://github.com/FalconChristmas/fpp/releases/tag/"
 COMMITS = "https://github.com/FalconChristmas/fpp/commits/"
