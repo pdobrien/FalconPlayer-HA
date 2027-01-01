@@ -6,15 +6,31 @@ Snow machines, fog, bubbles, moving heads and relays: things that your show cont
 
 ## Set one up
 
-You add each device yourself, once. This takes a minute, and everything happens on the dashboard card.
+Each device takes a minute, once, and everything happens on the dashboard card.
 
 | By itself | What you tell |
 | --- | --- |
-| The list of your models, read from each FPP in Home Assistant | Which model is the device, and what it is |
+| Which of your models sound like such a device, by their names | Whether that is right. All others, you pick yourself |
 | Where its channels are, and how many it has | Which channel turns it on, if it has several |
 | The way that FPP ends a run | For snow and fog: the values for the least and the most |
 
-FPP does not know which of your models are snow machines or moving heads. It only has their names and channels, so Home Assistant cannot find them by itself.
+### Found in your models
+
+FPP does not know which of your models are snow machines or moving heads. It only has their names and channels. So the card goes by what people call them: a model such as *Snow_Machine*, *Fogger*, *Bubbler* or *Moving Head 1* appears at the top of the **Effects** block.
+
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/effects-found.png" alt="A snow machine and two moving heads, found in the models" width="374">
+
+- **Set up** opens the form with its name, its kind and its model filled in. Check the values, and save. For a moving head, you also enter the channel of its dimmer. If you set up one before with as many channels, its values are filled in as well.
+- **No** if it is something else. The card does not ask about it again, and you can still set it up yourself.
+
+| Kind | Names that it knows, in one word or more, also with a number or a place |
+| --- | --- |
+| Snow machine | Snow machine, maker, blower, gun, cannon, jet, storm, master, generator or FX, flurry machine. Also *Snow*, *Flurries* and *Blizzard* alone |
+| Fog or haze machine | Fogger, hazer, fazer, fog, haze or smoke machine, fog generator, fog jet, ground fog, low fog, dry ice. Also *Fog*, *Haze*, *Smoke*, *Mist* and *Geyser* alone |
+| Bubble machine | Bubbler, bubble machine, maker, blower, generator. Also *Bubbles* alone |
+| Moving head | Moving head, light, spot, beam or wash, mover, MH, Sharpy, and *Spot*, *Beam* and *Wash* with at least 8 channels |
+
+It also knows some German, Dutch and French names. Props with such a word in their name, such as *Snowman*, *Snowflake*, *Smoke stack* or *Bubble lights*, are left alone, and so is everything with more than 64 channels. If yours has another name, set it up yourself as below.
 
 ### Before you begin
 
@@ -27,7 +43,7 @@ FPP does not know which of your models are snow machines or moving heads. It onl
 
 <img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/effects-setup.png" alt="The form for a new snow machine, with its name, kind, model and values" width="374">
 
-1. Open the **Effects** block, and select **Set up effects**.
+1. Open the **Effects** block, and select **Set up effects**, or **Set up** next to one that was found.
 2. Give it a name, and choose what it is.
 3. Under **Model from xLights**, pick its model. DMX devices come first. Spaces in the name are underscores in FPP.
    - A device on the DMX port or a USB dongle of an FPP: pick it at that FPP.

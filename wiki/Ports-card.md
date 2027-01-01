@@ -1,4 +1,4 @@
-A second card, **Falcon Player ports**, shows what is plugged in where: every controller, its ports, and the props on each port in the order FPP has them, with the number of pixels of each prop, port and controller. It is also made for setting up and finding faults, on your phone next to the controller.
+A second card, **Falcon Player ports**, is best on [a tab of its own](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation#3-add-the-ports-tab). It shows what is plugged in where: every controller, its ports, and the props on each port in the order FPP has them, with the number of pixels of each prop, port and controller. It is also made for setting up and finding faults, on your phone next to the controller.
 
 ![Three controllers with their ports, receivers and props, while one port is tested](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/ports.png)
 

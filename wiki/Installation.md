@@ -25,7 +25,97 @@ If the controller's web page has a password, you are asked for it.
 
 An IP address that your router reserves for the controller is the most reliable. A name that ends in *.local* works too: when it cannot be looked up for a moment, the last address is used. To change the address later, open the menu of the controller's entry under **Settings > Devices & services > Falcon Player (FPP) Show Control** and select **Reconfigure**.
 
-Then add the [Dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card), and look at the [Options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options).
+## Initial setup
+
+This takes about ten minutes, and everything happens in your browser. A computer is easier than a phone for it. In the end, you have a dashboard of its own for your show with two tabs: **Show** for every evening, and **Ports** for building, testing and repairs.
+
+The names below are those of Home Assistant 2026.12. Other versions may call some of them a little differently.
+
+### 1. Make a dashboard
+
+1. Go to **Settings > Dashboards**, and select **Add dashboard**, then **New dashboard from scratch**.
+2. Call it, for example, **Light show**. You can also choose an icon, such as `mdi:string-lights`. Leave **Add to sidebar** on, and select **Create**.
+3. Open **Light show** in the sidebar, and select the pencil at the top right to edit it.
+
+### 2. Add the Show tab
+
+1. Select the **+** next to the tabs.
+2. Under **Layout**, choose **Panel (single card)**. Then the card gets all the width, and arranges its blocks in up to four columns.
+3. Enter **Show** as the title, and select **Save**.
+4. Select **Add card**, then **By card**, and search for **falcon**. Choose **Falcon Player**. If it is not there, reload the page in your browser.
+5. The settings of the card open. It has found your player by itself. Select **Save** for now: the blocks come in [step 4](#4-choose-your-blocks).
+
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/setup-tab.png" alt="The settings of a new tab, with the layout Panel and the title Show" width="480">
+
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/setup-card.png" alt="Both cards, found with the word falcon" width="480">
+
+### 3. Add the Ports tab
+
+1. Select the **+** next to the tabs again. Choose **Panel (single card)**, enter **Ports** as the title, and select **Save**.
+2. Select **Add card**, then **By card**, search for **falcon**, and choose **Falcon Player ports**. There is nothing to set, so select **Save**.
+3. Select the empty first tab that came with the dashboard, then the pencil next to its name, and **Delete view**.
+
+Select **Done** at the top right, and look at both tabs.
+
+### 4. Choose your blocks
+
+The card has a block for everything, and you do not need all of them. Edit the dashboard again with the pencil, and select **Edit** below the card. Under **Blocks**:
+
+- **Order:** drag them. The first ones come first on a phone, and on a wide screen they are at the top.
+- **Leave one out:** select the **x** on it.
+- **Bring one back:** select **Add**.
+
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/setup-blocks.png" alt="The settings of the card, with all blocks on the left, and how it will look on the right" width="480">
+
+A block without anything to show stays away by itself, for example **Cameras** until you choose one, or **Plugins** without any. To only close a block, leave it in and select its title on the card. Your browser remembers that.
+
+| Block | What it is for |
+| --- | --- |
+| [Current status](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#current-status) | The song that plays, what comes next, and everything that is wrong. Best as the first one |
+| [Play](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#play) | Start a playlist or sequence, pause, skip, stop, and run command presets |
+| [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs) | Short announcements between the songs, with a tap or by themselves |
+| [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects) | Snow, fog and bubble machines, moving heads and relays. Leave it out if you have none |
+| [Show timing](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#show-timing) | When the next show is, and making it longer, moving it or skipping it |
+| [Volume](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#volume) | The volume of the player, or of all controllers |
+| [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness) | How bright the lights are, also by the daylight. Needs the plugin `fpp-brightness` in FPP |
+| [Preshow check](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show) | Looks before each show whether everything is ready, and sends you messages |
+| [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts) | Rain, snow and wind in the next 24 hours, with messages to your phone |
+| [Sensors](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#sensors) | People and cars that your cameras see, or your weather station. Appears once you choose some |
+| [Home Assistant entities](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#home-assistant-entities) | The outlets that power your controllers, other switches and lights, and your automations |
+| [Cameras](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#cameras) | Pictures of your display. Appears once you choose a camera |
+| [Controllers](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#controllers) | Each controller with its temperature, voltage, Wi-Fi, ports and settings |
+| [Plugins](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins) | Remote Falcon, PulseMesh and Tailscale, if FPP has them |
+| [Display testing](https://github.com/pdobrien/FalconPlayer-HA/wiki/Testing-lights) | Light up a port, a model or everything, in a color or pattern |
+| [Run command](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#run-command) | Every command of FPP and its plugins. For those who know FPP well |
+| [Show history](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history) | Every show of the season: what played, how often, and what went wrong |
+| [Logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs) | What happened this evening, the newest first |
+| [Help](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#help) | Questions and answers, and reporting a problem |
+
+Not sure? Leave all of them in for a few evenings, and then take out what you never open. Nothing is lost when a block is gone: its settings stay, and a check or an alert that you turned on goes on.
+
+### 5. Choose what else belongs to your show
+
+Further down in the same settings:
+
+- **Outlets and switches:** the smart plugs of your controllers, and lights that should be off during the show
+- **Automations:** only those of your show. They move with it when you change its start or end
+- **Sensors,** **Cameras and pictures,** and **Weather,** if you have them
+
+Select **Save**, then **Done**.
+
+### 6. The first settings on the card
+
+Everything else is set on the card itself, where you need it. These are worth a minute before your next show:
+
+1. **New controllers found** at the top: your show also goes to other controllers. Select **Add all**, or choose.
+2. **Home Assistant entities > Outlet assignments:** which outlet powers which controller. Then one without power is *off*, and not a problem. Skip this if yours are always on.
+3. **Preshow check:** it looks at everything half an hour before each show. Choose the phone that gets the messages.
+4. **Plugins > Remote Falcon > API token,** if you use Remote Falcon: song requests and titles right away. [How to get one](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#add-an-api-token)
+5. **Weather alerts:** choose your forecasts and the phone.
+
+On the **Ports** tab, select the light bulb next to a prop to see whether it is the one that you think it is.
+
+More about both: [Dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card), [Ports card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card) and [Options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options).
 
 ## Instant updates with MQTT (optional)
 

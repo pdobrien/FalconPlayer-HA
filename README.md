@@ -37,8 +37,10 @@ Go to **Settings > Marketplace**, search for **Falcon Player**, and install **Fa
 
 1. Restart Home Assistant.
 2. Go to **Settings > Devices & services**. Your controllers appear as discovered: add all of them. If one is missing, select **Add integration**, search for **Falcon Player**, and enter its address.
-3. Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is not in the list, reload the page in your browser.
+3. Edit a dashboard, select **Add card**, then **By card**, and choose **Falcon Player**. If it is not in the list, reload the page in your browser.
 4. If your show also goes to other controllers, the card lists them at the top. Select **Add all**, or choose.
+
+The [initial setup](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation#initial-setup) goes through it step by step: a dashboard with a tab for each of the two cards, what each block is for, and how to arrange them.
 
 If FPP and Home Assistant share an MQTT broker, changes show up almost at once. More about that is under [Installation](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation).
 
@@ -64,13 +66,14 @@ The second card, **Falcon Player ports**, shows what is plugged in where. Test o
 
 | | |
 | --- | --- |
+| [Initial setup](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation#initial-setup) | A dashboard with both cards, step by step, and what each block is for |
 | [Options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options) | Every setting of the integration |
 | [Check before the show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Check-before-the-show) | Know that everything is ready while there is still time to fix it |
 | <a name="messages-on-your-phone"></a>[Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone) | What you can hear about, and blueprints to change it |
 | [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts) | Rain, snow and wind a day ahead, and which forecasts to use |
 | <a name="a-longer-show"></a>[Start and end of a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show) | Another start or end, for one evening or for good, with everything around the show |
 | [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show) | One evening without a show, and without what comes before and after it |
-| [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs) | Short announcements between the songs or over the music, with a tap |
+| [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs) | Short announcements between the songs or over the music, with a tap or by themselves |
 | [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects) | Snow machines, moving heads and relays: off for a while, on for some minutes, or only while someone is there (experimental) |
 | <a name="brightness-of-all-controllers"></a>[Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness) | Link the brightness and volume of your controllers, and dim the lights when it gets dark |
 | [Other controllers](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers) | Falcon, Genius, Baldrick and others without FPP: whether they are there and fine (experimental) |

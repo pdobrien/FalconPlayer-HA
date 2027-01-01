@@ -26,7 +26,36 @@ They get the display name from Remote Falcon. Rename or remove them as you like:
 
 While nothing plays, a tap plays the PSA at once.
 
-An automation can do the same with the action [Play PSA](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events#play-psa), for example ten minutes before the show ends.
+## Play by themselves
+
+Under **Play by themselves**, you choose which ones play without a tap, and when. This is off at first, and only an administrator can change it.
+
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/psa-plan.png" alt="Two PSAs that take turns every four songs, and another one before the show ends" width="374">
+
+**Take turns between the songs:** one PSA every so many songs, or every so many minutes. With several, each plays in its turn. Select which ones take part. With minutes, it plays after the song that reaches the time.
+
+**At certain moments,** each with the PSA of your choice:
+
+| When | What it does | For example |
+| --- | --- | --- |
+| Before the show ends | After the song that plays 5 to 60 minutes before the end. If you extend the show, it goes by the new end | "The last songs for tonight" |
+| At a time | After the song that plays then | "Santa is here until 8" |
+| When something happens | When a sensor goes on, or a number goes above your limit: a detection of a camera, a button, a sound level, or the wind of your weather service | "Please do not block the driveway", or "We stop early if the wind picks up" |
+
+For the last one, you also choose how often it may play while that goes on, and whether it waits for the end of the song or plays **Right now**.
+
+- They only play during a show: a playlist with several items, whoever started it. Not when you try a single sequence, and not after the last song.
+- The line below your PSAs tells which one comes next, and when. As soon as its song begins, it shows **Plays after this song**, and a tap takes it back. Then it is the turn of the next one, after as many songs as usual.
+- Every PSA counts, also one that you tap, one in your playlist, or one from Remote Falcon. The next turn then begins anew, so it does not come right after another one.
+- The end is that of FPP's schedule. A show that you start by hand has no end that anyone knows.
+
+**Remote Falcon can do this as well.** Use one of the two. If Home Assistant sees that Remote Falcon lines up PSAs by itself, yours do not take turns that evening, and the card says so. Those at certain moments still play.
+
+Home Assistant does this, not FPP. If it is off, or cannot reach the player, no PSA plays by itself, and the show goes on without them. After a restart of Home Assistant, it counts the songs from the beginning.
+
+## With an automation
+
+For everything else, an automation can play one with the action [Play PSA](https://github.com/pdobrien/FalconPlayer-HA/wiki/Actions-and-events#play-psa).
 
 PSAs are in the [logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs), but they do not count as songs in the [show history](https://github.com/pdobrien/FalconPlayer-HA/wiki/Show-history).
 

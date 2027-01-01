@@ -2,6 +2,7 @@
 
 **Start**
 - [Installation](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation)
+- [Initial setup](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation#initial-setup)
 - [Options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options)
 - [Dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card)
 - [Questions and answers](https://github.com/pdobrien/FalconPlayer-HA/wiki/FAQ)

@@ -4,7 +4,7 @@ FalconPlayer-HA runs your [Falcon Player](https://github.com/FalconChristmas/fpp
 
 ## Start here
 
-1. [Installation](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation): what you need, how to install and update, and how to add your controllers
+1. [Installation](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation): what you need, how to install and update, how to add your controllers, and the [initial setup](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation#initial-setup) of a dashboard for your show
 2. [Options](https://github.com/pdobrien/FalconPlayer-HA/wiki/Options): every setting, and which ones are worth a look
 3. [Dashboard card](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card): put the show on your dashboard
 
@@ -16,7 +16,7 @@ New to Home Assistant, or just curious? Start with the [questions and answers](h
 - [Messages on your phone](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone): what you can hear about, and how to change it
 - [Start and end of a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Start-and-end-of-a-show): another start or end, for one evening or for good, with everything around the show
 - [Skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show): only the next one, with everything that belongs to it
-- [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs): short announcements between the songs or over the music, with a tap
+- [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs): short announcements between the songs or over the music, with a tap or by themselves
 - [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects): snow machines, moving heads and relays, off for a while, on for some minutes, or only while someone is there (experimental)
 - [Sensors](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#sensors): people and cars that your cameras detect, and your weather station, next to the show
 - [Brightness](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness): one slider for all controllers, and lights that dim when it gets dark

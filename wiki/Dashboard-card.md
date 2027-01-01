@@ -1,4 +1,4 @@
-Edit a dashboard, select **Add card**, and choose **Falcon Player**. If it is not in the list after installing or updating, reload the page in your browser.
+The [initial setup](https://github.com/pdobrien/FalconPlayer-HA/wiki/Installation#initial-setup) goes through this step by step. In short: edit a dashboard, select **Add card**, then **By card**, and choose **Falcon Player**. If it is not in the list after installing or updating, reload the page in your browser.
 
 ![The dashboard card during a show, on a computer and on a phone](https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/card.png)
 
@@ -19,11 +19,11 @@ It has the song, the string of lights that shows how far it is, and everything t
 
 ## PSAs
 
-Short announcements between the songs, such as the radio station to tune to. Play one after the current song or right now, with a tap. With the FPP plugin Announcement Assistant, also over the music. See [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs).
+Short announcements between the songs, such as the radio station to tune to. Play one after the current song or right now, with a tap. They can also [play by themselves](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs#play-by-themselves), for example every five songs. With the FPP plugin Announcement Assistant, also over the music. See [PSAs](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs).
 
 ## Effects
 
-Snow machines, fog, bubbles, moving heads and relays that your show controls. Keep one off, or run it for some minutes. FPP ends that by itself. See [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects).
+Snow machines, fog, bubbles, moving heads and relays that your show controls. Keep one off, or run it for some minutes. FPP ends that by itself. If one of your models sounds like such a device, the block asks you about it. See [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects).
 
 ## Show timing
 
