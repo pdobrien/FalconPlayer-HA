@@ -20,6 +20,7 @@ from yarl import URL
 
 from .const import (
     CMD_START,
+    CMD_STOP,
     FPP_TYPE_IDS,
     NEWER_BOARDS,
     OUR_PRESET,
@@ -363,6 +364,9 @@ def parse_strings(data: dict[str, Any]) -> list[FppLights]:
                     )
     return ports
 
+
+# Songs of visitors and PSAs can wait on top of each other.
+MOST_INSERTED = 10
 
 # What a DMX cable can carry
 DMX_CHANNELS = 512
@@ -1733,6 +1737,25 @@ class FppClient:
         return await self._run(
             {"command": command, "args": [format_arg(arg) for arg in args]}
         )
+
+    async def stop_now(self) -> str:
+        """Stop everything that plays.
+
+        FPP 9 only ends what was put in between, such as the song of a visitor, and
+        goes on with the show. So tell it again until nothing is left.
+        """
+        result = ""
+        for attempt in range(MOST_INSERTED):
+            try:
+                status = await self.get_status()
+            except FppError:
+                status = FppStatus()
+            if attempt and status.state in (STATE_IDLE, STATE_NOT_RUNNING):
+                break
+            result = await self.run_command(CMD_STOP)
+            if not status.resumes:
+                break
+        return result
 
     async def _run(self, body: dict[str, Any]) -> str:
         status, text = await self._request("POST", "command", body)

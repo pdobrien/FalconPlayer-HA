@@ -38,6 +38,7 @@ from .api import (
     warning_key,
 )
 from .const import (
+    CMD_STOP,
     CONF_IGNORED_WARNINGS,
     CONF_MODEL_LIGHTS,
     DEFAULT_SCAN_INTERVAL,
@@ -351,7 +352,10 @@ class FppStatusCoordinator(FppCoordinator[FppStatus]):
     async def async_command(self, command: str, *args: Any) -> str:
         """Run an FPP command, then refresh."""
         with tell_errors(command):
-            result = await self.client.run_command(command, *args)
+            if command == CMD_STOP:
+                result = await self.client.stop_now()
+            else:
+                result = await self.client.run_command(command, *args)
         await self.async_request_refresh()
         return result
 

@@ -34,7 +34,6 @@ from .check import DATA_CHECKS, is_there
 from .const import (
     CMD_EXTEND,
     CMD_SHUTDOWN,
-    CMD_STOP,
     CMD_VIEWER_CONTROL_OFF,
     CMD_VIEWER_CONTROL_ON,
     CONF_LATER_AUTOMATIONS,
@@ -1202,7 +1201,7 @@ class Times:
                 if abs(status.show_end_planned.timestamp() - move.end) > DAY / 2:
                     continue  # It is the one before.
                 # The player came up before it could know the new time.
-                await client.run_command(CMD_STOP)
+                await client.stop_now()
                 text = f"Stopped {move.show.removesuffix('.fseq')}, it starts later"
                 self._skips.async_note(entry, False, text)
                 self._skips.async_refresh(entry)

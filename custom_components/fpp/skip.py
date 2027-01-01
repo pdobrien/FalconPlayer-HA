@@ -35,7 +35,6 @@ from .api import FppError, FppScheduled, FppShow, FppStatus, parse_schedule
 from .check import DATA_CHECKS, is_there
 from .const import (
     CMD_SHUTDOWN,
-    CMD_STOP,
     CMD_VIEWER_CONTROL_OFF,
     CONF_ALERT_PROBLEMS,
     CONF_LATER_AUTOMATIONS,
@@ -810,7 +809,7 @@ class Skips:
         for skip in known.skips:
             if self._plays(skip, status):
                 # The player came up after the start, or could not be told before.
-                await client.run_command(CMD_STOP)
+                await client.stop_now()
                 self.async_note(entry, False, f"Stopped {self._name(skip)}")
                 self.async_refresh(entry)
         if known.missed:

@@ -338,3 +338,33 @@ async def test_card(night: Night, hass: HomeAssistant, hass_ws_client) -> None:
 
 
 AT = {"when": "time", "time": "20:30"}
+
+
+class Nine(Evening):
+    """FPP 9, which goes on with the show after a stop, as measured with 9.5.3."""
+
+    def _command(self, body: dict[str, Any]) -> Any:
+        answer = super()._command(body)
+        if body["command"] == "Stop Now":
+            self.stack.pop()
+            self.show()
+        return answer
+
+
+@pytest.mark.parametrize("old", [True, False])
+async def test_stop_during_a_visitors_song(
+    hass: HomeAssistant, freezer, old: bool
+) -> None:
+    stage = Nine() if old else Evening()
+    await stage.start()
+    night = Night(hass, stage, freezer)
+    await night.begin(*SONGS)
+    for name in ("Request A.fseq", KIDS):
+        stage.push(stage.insert(name))
+    assert stage.status()["breadcrumbs"] == ["Show"]
+    await hass.services.async_call(
+        "media_player", "media_stop", {"entity_id": PLAYER}, blocking=True
+    )
+    assert stage.calls == [("Stop Now", [])] * (3 if old else 1)
+    assert stage.state == "idle"
+    await stage.stop()
