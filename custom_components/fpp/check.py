@@ -23,10 +23,13 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
-from .alerts import async_send_check
+from .alerts import MAX_LINES, async_send_check, wants
 from .api import FppError, FppScheduled, FppShow
 from .boards import async_other_notes, async_other_problems
 from .const import (
+    CONF_ALERT_NOT_READY,
+    CONF_ALERT_READY,
+    CONF_ALERT_UPDATES,
     CONF_CHECK_MINUTES,
     DEFAULT_CHECK_MINUTES,
     DOMAIN,
@@ -49,6 +52,7 @@ from .power import (
     outlet_that_is_off,
 )
 from .relay import is_there, out_of_reach, stalled
+from .versions import DATA_VERSIONS
 from .wiring import DATA_WIRING
 from .wled import async_board_notes, async_board_problems
 
@@ -669,7 +673,7 @@ class ShowChecks:
             if news.is_worth_telling(_keys(problems), now, last) and done:
                 known.told, known.told_for = problems, show.start
                 news.told, news.told_at = _keys(problems), now
-                self._tell(entry)
+                self._tell(entry, True)
             pause = (
                 show.start - now
                 if last
@@ -710,7 +714,7 @@ class ShowChecks:
         problems, notes, _ = await self._async_look(entry, show, False)
         self._set(entry, show, NOT_READY if problems else READY, problems, notes)
         if not by_person or not self.is_busy(entry):
-            self._tell(entry)
+            self._tell(entry, not by_person)
 
     @callback
     def _set(
@@ -733,7 +737,7 @@ class ShowChecks:
         return entry.entry_id in self._runs
 
     @callback
-    def _tell(self, entry: FppConfigEntry) -> None:
+    def _tell(self, entry: FppConfigEntry, by_itself: bool) -> None:
         """Send messages, and an event for automations.
 
         Unlike an entity, both work without the player.
@@ -753,12 +757,27 @@ class ShowChecks:
         )
         for tell in self.on_result:
             tell(entry, known)
+        notes = known.notes
+        alert = CONF_ALERT_READY if known.result == READY else CONF_ALERT_NOT_READY
+        if (
+            by_itself
+            and wants(entry, alert)
+            and wants(entry, CONF_ALERT_UPDATES)
+            # Problems are more important, and only so much fits.
+            and len(known.problems) + 2 <= MAX_LINES
+            and (
+                line := self._hass.data[DATA_VERSIONS].async_mention(
+                    self.controllers(entry)
+                )
+            )
+        ):
+            notes = [line, *notes]
         async_send_check(
             self._hass,
             entry,
             known.result == READY,
             known.problems,
-            known.notes,
+            notes,
             (known.show.name.removesuffix(".fseq"), known.show.start)
             if known.show
             else None,

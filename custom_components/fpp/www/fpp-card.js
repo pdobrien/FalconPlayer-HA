@@ -5150,7 +5150,7 @@ class FppCard extends HTMLElement {
         ["alert_not_ready", "Something is wrong before the show"],
         ["alert_ready", "Everything is ready for the show"],
         ["alert_problems", "Something goes wrong during the show, or is solved"],
-        ["alert_updates", "FPP or a plugin has a newer version, once, at 10 in the morning"],
+        ["alert_updates", "FPP or its plugins have updates, told together with the check"],
       ].filter(([name]) => name in this._checkOptions),
       form.check_alerts,
       "",

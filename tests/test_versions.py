@@ -10,6 +10,8 @@ import pytest
 
 from custom_components.fpp.versions import (
     DATA_VERSIONS,
+    Software,
+    describe,
     newest_release,
     numbers,
     read_notes,
@@ -18,7 +20,6 @@ from custom_components.fpp.versions import (
 from .conftest import add
 from .fake_fpp import FakeFpp
 from .harness import MockConfigEntry, async_fire_time_changed
-from .test_alerts import PHONE, sent  # noqa: F401
 
 NEWER = {
     "branchUpgradeAvailable": True,
@@ -257,60 +258,6 @@ async def test_busy(hass: HomeAssistant, fpp: FakeFpp, freezer) -> None:
     assert fpp.requests.count(("GET", "plugin/updateStatus")) == 4
 
 
-async def test_message(
-    hass: HomeAssistant,
-    fpp: FakeFpp,
-    second: FakeFpp,
-    sent,  # noqa: F811
-    freezer,
-) -> None:
-    for fake in (fpp, second):
-        fake.version, fake.newer, fake.newer_plugins = "10.5.1", NEWER, plugins()
-    fpp.plugins = ["remote-falcon"]
-    fpp.newer_plugins = plugins("remote-falcon")
-    entry = await add(hass, fpp, options={"notify": [PHONE]})
-    other = await add(hass, second)
-    versions = hass.data[DATA_VERSIONS]
-    await ask(hass, entry)
-    await ask(hass, other)
-    now = dt_util.now()
-    at = now.replace(hour=9, minute=59, second=0) + timedelta(days=1)
-    freezer.move_to(at)
-    async_fire_time_changed(hass, at)
-    await hass.async_block_till_done()
-    assert sent == []
-    freezer.move_to(at := at + timedelta(minutes=1))
-    async_fire_time_changed(hass, at)
-    await hass.async_block_till_done()
-    ((target, title, text),) = sent
-    assert (target, title) == (PHONE, "Updates for the light show")
-    assert text.split("\n")[:2] == [
-        "FPP 10.6: FPP and Garage",
-        "Plugin Remote Falcon: FPP",
-    ]
-    versions.async_tell()
-    await hass.async_block_till_done()
-    assert len(sent) == 1  # once is enough
-
-    # Installed, and then there is another one.
-    fpp.newer_plugins = plugins()
-    await ask(hass, entry)
-    fpp.newer_plugins = plugins("remote-falcon")
-    await ask(hass, entry)
-    hass.config_entries.async_update_entry(
-        entry, options={**entry.options, "alert_updates": False}
-    )
-    versions.async_tell()
-    await hass.async_block_till_done()
-    assert len(sent) == 1
-    hass.config_entries.async_update_entry(
-        entry, options={**entry.options, "alert_updates": True}
-    )
-    versions.async_tell()
-    await hass.async_block_till_done()
-    assert sent[1][2].startswith("Plugin Remote Falcon: FPP\n")
-
-
 @pytest.mark.parametrize(
     ("version", "expected"),
     [
@@ -325,6 +272,10 @@ def test_numbers(version: str | None, expected: tuple[int, ...] | None) -> None:
 
 
 def test_texts() -> None:
+    fixes = Software("software", "FPP", "10.5.1", "Fixes for 10.5 (abc)", fixes=True)
+    assert describe(fixes) == "FPP with fixes for 10.5"
+    major = Software("software", "FPP", "10.5.1", "11.0", major=True)
+    assert describe(major) == "FPP to 11.0, a new major version"
     assert newest_release(["9.9", "10.10", "10.9.1", "11.0-beta"]) == "10.10"
     assert newest_release(["nightly"]) is None
     commits = [{"subject": "Fix it", "date": "2026-12-01"}, {}]

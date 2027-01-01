@@ -174,7 +174,7 @@ When there is a newer FPP, fixes for the version you have, or a newer version of
 - **Nothing is installed from here,** and it is no problem for the show. It can wait until the season is over, and never update right before a show. Keep the player and its remotes on the same version of FPP.
 - **Skip** hides one version. For a plugin, that lasts until you install it, because plugins have no version numbers. To take it back, open its update entity in Home Assistant, and choose to clear the skipped version.
 - They are also in Home Assistant under **Settings**, with the other updates, as ones that Home Assistant cannot install.
-- If you chose a phone for [messages](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone), you get one in the morning at 10, once for each version. Turn that off under **Preshow check**.
+- If you chose a phone for [messages](https://github.com/pdobrien/FalconPlayer-HA/wiki/Messages-on-your-phone), the message of the automatic check before the show mentions them, once for each version. Turn that off under **Preshow check**.
 
 FPP looks for these itself, so it needs the internet. Home Assistant asks it every few hours, but not while something plays, nor in the half hour before a show. Controllers that only have power for the show are asked when it is over. So it can take a day until you hear about something new.
 

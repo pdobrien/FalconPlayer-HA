@@ -12,24 +12,19 @@ from datetime import datetime, timedelta
 import re
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import (
     async_call_later,
-    async_track_time_change,
     async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util, slugify
 from homeassistant.util.hass_dict import HassKey
 
-from .alerts import async_send_to, wants
 from .api import FppError
 from .const import (
     ACTIVE_STATES,
-    CONF_ALERT_UPDATES,
-    CONF_NOTIFY,
     DOMAIN,
     LOGGER,
 )
@@ -53,8 +48,6 @@ FETCH = timedelta(hours=24)
 # Leave a controller alone for this long before a show, unless it never has time
 BEFORE_SHOW = timedelta(minutes=30)
 TOO_LONG = timedelta(days=2)
-# When to send messages, in local time
-MESSAGE_HOUR = 10
 MAX_NOTES = 16000
 
 RELEASES = "https://github.com/FalconChristmas/fpp/releases/tag/"
@@ -146,20 +139,10 @@ class Versions:
         self._asking: set[str] = set()
 
     async def async_load(self) -> None:
-        """Read what is known, and send messages once a day."""
+        """Read what is known."""
         for entry_id, known in (await self._store.async_load() or {}).items():
             if self._hass.config_entries.async_get_entry(entry_id):
                 self._known[entry_id] = known
-
-        @callback
-        def tell(_: datetime) -> None:
-            self.async_tell()
-
-        stop = async_track_time_change(
-            self._hass, tell, hour=MESSAGE_HOUR, minute=0, second=0
-        )
-
-        self._hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, lambda _: stop())
 
     # What is known
 
@@ -481,38 +464,25 @@ class Versions:
         return found
 
     @callback
-    def async_tell(self) -> None:
-        """Send one message about everything that is new since the last one."""
-        entries = self._hass.config_entries.async_entries(DOMAIN, include_ignore=False)
-        targets = dict.fromkeys(
-            target
-            for entry in entries
-            if not entry.disabled_by and wants(entry, CONF_ALERT_UPDATES)
-            for target in entry.options[CONF_NOTIFY]
-        )
-        if not targets:
-            return
-        lines: dict[str, list[str]] = {}
-        for entry in entries:
-            if not (known := self._known.get(entry.entry_id)) or entry.disabled_by:
+    def async_mention(self, controllers: Iterable[FppConfigEntry]) -> str | None:
+        """Return a line for the message of the check before a show.
+
+        It has what is new since the last one, so each version comes up once.
+        """
+        found: dict[str, list[str]] = {}
+        for entry in controllers:
+            if not (known := self._known.get(entry.entry_id)):
                 continue
             told = known.setdefault("told", [])
             for key, one in self._news(entry).items():
                 if key not in told:
                     told.append(key)
-                    lines.setdefault(describe(one), []).append(entry.title)
-        if not lines:
-            return
+                    found.setdefault(describe(one), []).append(entry.title)
+        if not found:
+            return None
         self._save()
-        async_send_to(
-            self._hass,
-            list(targets),
-            "Updates for the light show",
-            [
-                *(f"{line}: {_join(names)}" for line, names in sorted(lines.items())),
-                "Install them on the pages of FPP, but not right before a show.",
-            ],
-        )
+        news = [f"{what} ({_join(names)})" for what, names in found.items()]
+        return f"You can update {_join(news)}"
 
     # Keeping
 
@@ -546,12 +516,14 @@ def unique_key(key: str) -> str:
 
 
 def describe(software: Software) -> str:
-    """Return one line of a message."""
+    """Return what to update, for the message."""
     if software.key != FPP:
-        return f"Plugin {software.name}"
+        return f"the plugin {software.name}"
     if software.fixes:
-        return f"FPP: {(software.latest or '').partition(' (')[0].lower()}"
-    return f"FPP {software.latest}{', a new major version' if software.major else ''}"
+        return f"FPP with {(software.latest or '').partition(' (')[0].lower()}"
+    return (
+        f"FPP to {software.latest}{', a new major version' if software.major else ''}"
+    )
 
 
 def _join(names: list[str]) -> str:

@@ -50,7 +50,7 @@ Then [install the integration](https://github.com/pdobrien/FalconPlayer-HA/wiki/
 
 **Can I go back to an older version?** Yes. Choose the older version in the same place, and restart. Your settings stay.
 
-**Does it tell me about a new version of FPP?** Yes, and about newer versions of its plugins: on the card, in Home Assistant under **Settings**, and with a message in the morning. You install them in FPP. See [Newer versions](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#newer-versions).
+**Does it tell me about a new version of FPP?** Yes, and about newer versions of its plugins: on the card, in Home Assistant under **Settings**, and in the message of the check before the show. You install them in FPP. See [Newer versions](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#newer-versions).
 
 **When should I update?** Not in the hour before a show. Home Assistant has to restart, and you want time to look at the card afterwards.
 

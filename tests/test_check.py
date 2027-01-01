@@ -20,10 +20,12 @@ from custom_components.fpp.check import (
 from custom_components.fpp.const import EVENT_SHOW_CHECK
 from custom_components.fpp.journal import DATA_JOURNALS
 from custom_components.fpp.relay import is_there
+from custom_components.fpp.versions import DATA_VERSIONS
 
 from .conftest import add
 from .fake_fpp import FakeFpp
 from .harness import MockConfigEntry, async_fire_time_changed
+from .test_alerts import PHONE, sent  # noqa: F401
 from .test_plugins import connector2, listener, phone  # noqa: F401
 
 CHECK = "sensor.fpp_show_check"
@@ -130,6 +132,58 @@ async def test_ready(
     assert len(told) == 4
     following = hass.states.get(CHECK).attributes["next_check"]
     assert following == (before(30) + timedelta(days=1)).isoformat()
+
+
+async def test_updates(
+    hass: HomeAssistant,
+    fpp: FakeFpp,
+    second: FakeFpp,
+    freezer,
+    sent,  # noqa: F811
+    hass_admin_user,
+) -> None:
+    """The message mentions newer versions, each one once."""
+    for fake in (fpp, second):
+        fake.restart_flag, fake.version = 0, "10.5.1"
+        fake.newer = {"branchUpgradeAvailable": True, "branchUpgradeVersion": "10.6"}
+        fake.newer_plugins = {"plugins": []}
+    fpp.plugins = ["some-plugin"]
+    fpp.newer_plugins = {"plugins": ["some-plugin"]}
+    options = {"notify": [PHONE], "alert_updates": False}
+    entry = await add(hass, fpp, options=options)
+    other = await add(hass, second)
+    versions = hass.data[DATA_VERSIONS]
+    for each in (entry, other):
+        await versions.async_ask(each)
+    day = timedelta(days=1)
+
+    async def evening(number: int) -> str:
+        """Return the message of the check on that day."""
+        sent.clear()
+        await move(hass, freezer, before(29.9) + number * day)
+        ((_, title, text),) = sent
+        assert title == "Ready for the show"
+        await move(hass, freezer, START + timedelta(minutes=2) + number * day)
+        return text
+
+    assert "update" not in await evening(0)
+    hass.config_entries.async_update_entry(entry, options={"notify": [PHONE]})
+    await hass.async_block_till_done()
+    # Nothing by itself, and not when someone asks for a check
+    sent.clear()
+    await hass.services.async_call(
+        "button",
+        "press",
+        {"entity_id": "button.fpp_check_show_now"},
+        context=Context(user_id=hass_admin_user.id),
+        blocking=True,
+    )
+    assert all("update" not in text for *_, text in sent)
+    assert (
+        "Good to know: You can update FPP to 10.6 (FPP and Garage) "
+        "and the plugin Some Plugin (FPP)"
+    ) in await evening(1)
+    assert "update" not in await evening(2)
 
 
 @pytest.mark.parametrize("minutes", [15, 45])
@@ -475,7 +529,7 @@ async def test_options_on_the_card(
 
 
 async def test_alert(hass: HomeAssistant, phone) -> None:  # noqa: F811
-    sent = await phone("show_check")
+    sent = await phone("show_check")  # noqa: F811
     data = {
         "name": "FPP",
         "ready": False,
