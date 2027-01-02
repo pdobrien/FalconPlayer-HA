@@ -48,6 +48,8 @@ from .const import (
     LOGGER,
     STATE_PAUSED,
     STATE_PLAYING,
+    STATE_STOPPING,
+    STATE_STOPPING_LOOP,
 )
 from .coordinator import FppConfigEntry
 from .psa import (
@@ -94,6 +96,8 @@ FIRST = 20
 FRESH = 2 * 60
 # How long before the end of the last song it has to be over
 SPARE = 8
+# After so long, another song is the last one.
+LAST = 10 * 60
 
 _FILE = vol.All(str, vol.Length(1, 255))
 _EVERY = {
@@ -290,8 +294,16 @@ def is_so(state: State | None, above: float | None) -> bool:
 
 
 def is_last_song(status: FppStatus) -> bool:
-    """Return whether the show ends after this song."""
-    return status.state == STATE_PLAYING and status.ending and not status.testing
+    """Return whether the show ends after this song.
+
+    FPP only says that it stops when the time for the end is there, which can be in
+    the middle of the last song or before it.
+    """
+    if status.testing:
+        return False
+    return status.state == STATE_STOPPING or (
+        status.state == STATE_PLAYING and status.ending
+    )
 
 
 def is_show(status: FppStatus) -> bool:
@@ -471,6 +483,11 @@ class Autoplay:
         if self._seen is not None and now - self._seen > OTHER_SHOW:
             self._over()
         self._seen = now
+        if status.state in (STATE_STOPPING, STATE_STOPPING_LOOP):
+            self._idle = None
+            if self._since is not None and not status.testing:
+                self._look_over_music(entry, status, now)
+            return
         if status.state not in (STATE_PLAYING, STATE_PAUSED):
             self._idle = self._idle or now
             if self._since is not None and now - self._idle >= OVER:
@@ -722,16 +739,16 @@ class Autoplay:
     ) -> bool:
         """Return whether the last song is about to end."""
         left = self._left(status, now)
-        if not is_last_song(status) or status.show_end is None or not left:
+        if not is_last_song(status) or not left:
             return False
-        end, done = status.show_end.timestamp(), self._done.get(key)
-        if done is not None and abs(done - end) < SAME:
+        # Unless someone makes the show longer in the last minute
+        if (done := self._done.get(key)) is not None and now - done < LAST:
             return False
         too_early = left - _seconds(find_announcement(plugin, moment)) - SPARE
         if too_early > 1:
             self._look_in(too_early)
             return False
-        self._done[key] = end
+        self._done[key] = now
         return True
 
     def _may_speak(

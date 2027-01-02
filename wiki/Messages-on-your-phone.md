@@ -5,6 +5,8 @@ The integration can send them by itself. Open [Preshow check](https://github.com
 
 Messages about **Remote Falcon** are apart from this: a viewer requests a song, a requested song is played, and problems such as a lost connection. They can go to other phones. Open **Plugins**, **Remote Falcon**, **Messages** on the card. See [what they tell](https://github.com/pdobrien/FalconPlayer-HA/wiki/Remote-Falcon-and-other-plugins#messages).
 
+**When something happens in front of your house,** such as a car in the driveway, you can get a message with a picture of the camera while an announcement plays. You choose that with the announcement, under **PSAs**, **Play by themselves**. See [When something happens](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs#when-something-happens). It goes to the same phones as those about the show.
+
 Messages about rain, snow and wind are apart from this too. See [Weather alerts](https://github.com/pdobrien/FalconPlayer-HA/wiki/Weather-alerts).
 
 If you hear too much or too little:
@@ -36,4 +38,4 @@ During a show, all problems are compared every 15 seconds.
 
 Problems that come at the same time are in one message, with at most eight lines. Those of Remote Falcon are in a message of their own. A controller that cannot be reached may still play. If another controller knows that, the message says so, and you get another one if it is gone for good. While the player cannot be reached, nothing is called solved, because then nobody knows. The show counts as over when FPP has been idle for a minute, and then everything is forgotten.
 
-Messages go through the action `notify.send_message`, so anything with a notify entity can get them.
+Messages go through the action `notify.send_message`, so anything with a notify entity can get them. Only for one with a picture, a phone gets it through the older action of its app (`notify.mobile_app_…`), because the newer one only takes text. If two of your phones have the same name in Home Assistant, they get the text without the picture.

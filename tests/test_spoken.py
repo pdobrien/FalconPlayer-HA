@@ -60,8 +60,22 @@ class Speaker(Evening):
             )
         return super()._command(body)
 
+    def show(self) -> None:
+        """Stop after this song when it is time, as FPP 9.5 and 10.6 do it."""
+        super().show()
+        if (
+            self.stack
+            and self.show_end
+            and self.show_end <= dt_util.utcnow().timestamp()
+        ):
+            self.state, self.status_code = "stopping gracefully", 2
+
     def go(self) -> None:
+        last = self.state.startswith("stopping") and len(self.songs) and self.stack[-1]
         super().go()
+        if last and self.stack and self.stack[-1] is not last:
+            self.stack.clear()
+            self.show()
         self.ends = [left - 1 for left in self.ends]
         if self.ends and self.ends[0] <= 0:
             del self.ends[0], self.overlaid[0]
@@ -276,26 +290,29 @@ async def test_gone(night: Spoken, caplog) -> None:
     assert [name for name, *_ in night.fpp.heard] == ["Cars"]
 
 
-async def test_last_song(night: Spoken) -> None:
+@pytest.mark.parametrize("end", [150, 121])
+async def test_last_song(night: Spoken, end: int) -> None:
+    """Also when the time for the end comes long before the end of the song."""
     await night.begin(*SONGS)
-    night.fpp.show_end = int(night.now + 150)
+    night.fpp.show_end = int(night.now + end)
     await night.entry.runtime_data.status.async_refresh()
     await night.say(
         None,
         RADIO | {"when": "end", "minutes": 2},
         BYE | {"when": "end", "minutes": 0},
     )
-    await night.wait(28)
+    await night.wait(end - 121)
     assert night.fpp.heard == []
-    await night.wait(10)
+    await night.wait(9)
     assert [(one[0], one[1]) for one in night.fpp.heard] == [("Radio", "One.fseq")]
-    await night.wait(115)
+    await night.wait(150 - (end - 112))
     assert len(night.fpp.heard) == 1
     await night.wait(20)
     name, song, at = night.fpp.heard[-1]
     # As late as it can be, and over before the music is
     assert (name, song) == ("Bye", "Three.fseq") and 34 <= at <= 46
-    assert len(night.fpp.heard) == 2
+    await night.wait(30)
+    assert len(night.fpp.heard) == 2 and night.fpp.state == "idle"
 
 
 async def test_time(night: Spoken, hass: HomeAssistant, freezer) -> None:
