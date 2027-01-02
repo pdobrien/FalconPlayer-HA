@@ -6,11 +6,12 @@ import asyncio
 from collections.abc import AsyncGenerator
 from datetime import datetime, timedelta
 from http import HTTPStatus
+import sys
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 from aiohttp import web
-from homeassistant.components.camera import Image
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -373,8 +374,11 @@ class Phones:
 
 @pytest.fixture
 def camera(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
-    take = AsyncMock(return_value=Image("image/jpeg", b"a car"))
-    monkeypatch.setattr("homeassistant.components.camera.async_get_image", take)
+    """Stand in for the cameras of Home Assistant, which need more than is here."""
+    image = SimpleNamespace(content_type="image/jpeg", content=b"a car")
+    take = AsyncMock(return_value=image)
+    cameras = SimpleNamespace(async_get_image=take)
+    monkeypatch.setitem(sys.modules, "homeassistant.components.camera", cameras)
     return take
 
 
