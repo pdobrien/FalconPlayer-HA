@@ -44,19 +44,34 @@ Under **Play by themselves**, you choose which ones play without a tap, and when
 
 **Take turns between the songs:** one PSA every so many songs, or every so many minutes. With several, each plays in its turn. Select which ones take part. With minutes, it plays after the song that reaches the time.
 
-**At certain moments,** each with the PSA of your choice:
+**Take turns over the music:** the same for your announcements of [Announcement Assistant](#over-the-music). Each one begins when people have heard the first 20 seconds of a song.
+
+**At certain moments,** each with the PSA or announcement of your choice:
 
 | When | What it does | For example |
 | --- | --- | --- |
-| Before the show ends | After the song that plays 5 to 60 minutes before the end. If you extend the show, it goes by the new end | "The last songs for tonight" |
-| At a time | After the song that plays then | "Santa is here until 8" |
+| Before the show ends | 5 to 60 minutes before the end. If you extend the show, it goes by the new end. An announcement over the music can also come at the end of the last song | "The last songs for tonight", or "Good night, and drive safely" |
+| At a time | At that time | "Santa is here until 8" |
 | When something happens | When a sensor goes on, or a number goes above your limit: a detection of a camera, a button, a sound level, or the wind of your weather service | "Please do not block the driveway", or "We stop early if the wind picks up" |
 
-For the last one, you also choose how often it may play while that goes on, and whether it waits for the end of the song or plays **Right now**.
+A PSA plays after the song that goes on at that moment. An announcement over the music plays at once. Only when the song is almost over, it waits for the next one.
+
+### When something happens
+
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/psa-sensor.png" alt="An announcement that plays when a vehicle is in the driveway for 20 seconds, with a message and a picture of the camera" width="374">
+
+- **How long does it have to last?** With 20 seconds, for example, a car that parks in the driveway counts, and one that only drives by does not.
+- **Not more often than:** so that nobody hears the same thing all evening, at most every 15 minutes at first. If it still goes on after that time, it plays again. Each time that this PSA or announcement plays counts, also after a tap or because of another sensor. So you can use the same announcement for the person and the vehicle detection of a camera.
+- **Right now** (only PSAs): it interrupts the song, which goes on afterwards.
+- **Send a message right away:** a message to the phones that you chose under **Preshow check**, as soon as it happens, also when the announcement itself has to wait for a moment. It follows the same limits, so there is never more than one message for each announcement.
+- **Camera for the picture:** if the sensor belongs to a camera, that camera is chosen already. The picture is taken when it happens, not when you look at your phone. Pictures need the Home Assistant app. Others, such as a chat, get the text.
+
+### Good to know
 
 - They only play during a show: a playlist with several items, whoever started it. Not when you try a single sequence, and not after the last song.
 - The line below your PSAs tells which one comes next, and when. As soon as its song begins, it shows **Plays after this song**, and a tap takes it back. Then it is the turn of the next one, after as many songs as usual.
-- Every PSA counts, also one that you tap, one in your playlist, or one from Remote Falcon. The next turn then begins anew, so it does not come right after another one.
+- Every PSA counts, also one that you tap, one in your playlist, or one from Remote Falcon. The next turn then begins anew, so it does not come right after another one. Announcements over the music count on their own.
+- Between two announcements, the music plays as usual for at least 20 seconds. They also wait while a PSA plays.
 - The end is that of FPP's schedule. A show that you start by hand has no end that anyone knows.
 
 **Remote Falcon can do this as well.** Use one of the two. If Home Assistant sees that Remote Falcon lines up PSAs by itself, yours do not take turns that evening, and the card says so. Those at certain moments still play.
@@ -108,5 +123,9 @@ FPP remembers only one thing to play after the current item: `Insert Playlist Af
 For announcements over the music, Home Assistant reads the settings of the plugin (`announcementassistant.json`) every minute, and sends its command `Announcement Assistant - Play`. That command always says that it worked, so Home Assistant looks at FPP's `Media Slot Status` to see whether the recording really plays, and when it ends. To stop one, it sends FPP's own `Stop Media Slot`.
 
 Remote Falcon gives each PSA that it lines up 2000 votes, so that it wins. That is how Home Assistant recognizes them in the answer of `showDetails`.
+
+Announcements that play by themselves are sent in the same way, when nothing else speaks and the recording fits into the rest of the song. One because of a sensor is left out if that takes longer than two minutes. Home Assistant remembers the recording and its name in the plugin, so you can put them in another order there, or give one of both a new name.
+
+The picture for a message is taken with Home Assistant's own way to get a still of a camera. It stays in the memory of Home Assistant for up to 12 hours, at most 20 of them, and is never written to a disk or sent to anyone else. The message only has its address, which needs a login with access to that camera.
 
 A PSA that waits is forgotten when the show ends, and when Home Assistant restarts.

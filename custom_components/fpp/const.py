@@ -64,6 +64,9 @@ CONF_PSAS_LEFT_OUT: Final = "psas_left_out"
 # Those that play by themselves: in turn, and at certain moments
 CONF_PSA_MOMENTS: Final = "psa_moments"
 CONF_PSA_TURNS: Final = "psa_turns"
+# The same for what plays over the music
+CONF_VOICE_MOMENTS: Final = "voice_moments"
+CONF_VOICE_TURNS: Final = "voice_turns"
 CONF_REQUEST_PAUSE: Final = "request_pause"
 CONF_WEATHER: Final = "weather"
 CONF_WLED: Final = "wled"

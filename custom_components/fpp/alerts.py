@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.util import dt as dt_util
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util, slugify
 from homeassistant.util.hass_dict import HassKey
 import voluptuous as vol
 
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
 
 # A message with more lines than this is no fun on a phone.
 MAX_LINES = 8
+MOBILE_APP = "mobile_app"
 
 # When each player last told about a song, for each kind of message. Kept when an
 # entry reloads.
@@ -59,21 +61,57 @@ def async_send(
 
 @callback
 def async_send_to(
-    hass: HomeAssistant, targets: Sequence[str], title: str, lines: Sequence[str]
+    hass: HomeAssistant,
+    targets: Sequence[str],
+    title: str,
+    lines: Sequence[str],
+    picture: str | None = None,
 ) -> None:
-    """Send a message."""
+    """Send a message, with a picture for the apps of Home Assistant."""
     if (more := len(lines) - MAX_LINES) > 0:
         lines = [*lines[:MAX_LINES], f"And {more} more"]
     message = "\n".join(lines)
     for target in targets:
         hass.async_create_task(
-            _async_send(hass, target, title, message), f"fpp message to {target}"
+            _async_send(hass, target, title, message, picture),
+            f"fpp message to {target}",
         )
 
 
+def _action_with_pictures(hass: HomeAssistant, target: str) -> str | None:
+    """Return the action of a phone that takes more than a text.
+
+    The entities for messages cannot send pictures. The older actions of the app can.
+    They go by the name of the phone, so two with the same name get only the text.
+    """
+    entity = er.async_get(hass).async_get(target)
+    if entity is None or entity.platform != MOBILE_APP:
+        return None
+    names = {
+        entry.entry_id: slugify(f"{MOBILE_APP}_{entry.data.get('device_name')}")
+        for entry in hass.config_entries.async_entries(MOBILE_APP)
+    }
+    name = names.get(entity.config_entry_id or "")
+    if name is None or list(names.values()).count(name) != 1:
+        return None
+    return name if hass.services.has_service("notify", name) else None
+
+
 async def _async_send(
-    hass: HomeAssistant, target: str, title: str, message: str
+    hass: HomeAssistant, target: str, title: str, message: str, picture: str | None
 ) -> None:
+    if picture and (action := _action_with_pictures(hass, target)):
+        try:
+            await hass.services.async_call(
+                "notify",
+                action,
+                {"title": title, "message": message, "data": {"image": picture}},
+                blocking=True,
+            )
+        except (HomeAssistantError, vol.Invalid) as err:
+            LOGGER.warning("Could not send a picture to %s: %s", target, err)
+        else:
+            return
     try:
         await hass.services.async_call(
             "notify",

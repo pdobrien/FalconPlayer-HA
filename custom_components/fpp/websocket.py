@@ -25,7 +25,15 @@ from homeassistant.util.uuid import random_uuid_hex
 import voluptuous as vol
 
 from .api import FppClient, FppError, default_argument
-from .autoplay import DATA_AUTOPLAYS, MOMENTS, TURNS, async_save_plan
+from .autoplay import (
+    DATA_AUTOPLAYS,
+    MOMENTS,
+    TURNS,
+    VOICE_MOMENTS,
+    VOICE_TURNS,
+    async_save_plan,
+    async_save_voice_plan,
+)
 from .boards import (
     Board as OtherBoard,
     FppBoards,
@@ -191,6 +199,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_psa_plan)
     websocket_api.async_register_command(hass, ws_psa_play)
     websocket_api.async_register_command(hass, ws_psa_cancel)
+    websocket_api.async_register_command(hass, ws_announcement_plan)
     websocket_api.async_register_command(hass, ws_announcement_play)
     websocket_api.async_register_command(hass, ws_announcement_stop)
     websocket_api.async_register_command(hass, ws_report)
@@ -1773,6 +1782,25 @@ def ws_psa_cancel(
     if entry := _async_get_entry(hass, connection, msg, loaded=False):
         done = hass.data[DATA_ANNOUNCERS].get(entry).async_cancel(msg["file"])
         connection.send_result(msg["id"], {"done": done})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/announcement/plan",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("turns"): vol.Any(None, VOICE_TURNS),
+        vol.Required("moments"): VOICE_MOMENTS,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_announcement_plan(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Choose which announcements play over the music by themselves, and when."""
+    if entry := _async_get_entry(hass, connection, msg, loaded=False):
+        async_save_voice_plan(hass, entry, msg["turns"], msg["moments"])
+        connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(

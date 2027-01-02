@@ -205,6 +205,8 @@ async def test_sensor(night: Night, hass: HomeAssistant) -> None:
     await night.wait(20)
     assert night.fpp.played.count(TUNE) == 1 and not night.waiting
     await night.wait(28)  # It is still on after two minutes.
+    assert not night.waiting  # But people heard it one minute ago.
+    await night.wait(64)  # Two minutes after the end of it
     assert night.waiting == [TUNE]
 
 

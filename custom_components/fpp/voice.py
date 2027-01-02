@@ -83,19 +83,20 @@ class Voice:
         wanted = name.strip().casefold()
         await self._async_play(name, lambda one: one.name.casefold() == wanted)
 
-    async def async_play_slot(self, slot: int) -> None:
+    async def async_play_slot(self, slot: int, by_itself: bool = False) -> None:
         """Play an announcement. Names can be there twice."""
-        await self._async_play(str(slot + 1), lambda one: one.slot == slot)
+        await self._async_play(str(slot + 1), lambda one: one.slot == slot, by_itself)
 
     async def _async_play(
-        self, name: str, is_it: Callable[[Announcement], bool]
+        self, name: str, is_it: Callable[[Announcement], bool], by_itself: bool = False
     ) -> None:
         entry = self._get_entry()
         async with self._lock:
             plugin, wanted = await self._async_find(entry, name, is_it)
             heard = await self._async_heard(entry)
             if self._is_busy(heard, plugin):
-                if not wanted.interrupts:
+                # One that nobody asked for can wait.
+                if by_itself or not wanted.interrupts:
                     raise ServiceValidationError(
                         translation_domain=DOMAIN, translation_key="announcement_busy"
                     )
@@ -134,9 +135,8 @@ class Voice:
             took = wanted.length or UNKNOWN_LENGTH
             self._until = dt_util.utcnow() + timedelta(seconds=took + FADES)
             self._look_in(min(took + FADES, LOOK))
-        self._hass.data[DATA_JOURNALS].async_add(
-            entry, FPP, False, f"Announcement: {wanted.name}", always=True
-        )
+        text = f"Announcement: {wanted.name}{' (by itself)' if by_itself else ''}"
+        self._hass.data[DATA_JOURNALS].async_add(entry, FPP, False, text, always=True)
 
     async def async_stop(self) -> None:
         """Stop what speaks, whoever started it."""
@@ -352,6 +352,7 @@ class Voices:
                 {
                     "slot": one.slot,
                     "name": one.name,
+                    "file": one.file,
                     "length": one.length,
                     "missing": one.missing,
                     "spaced": one.spaced,

@@ -62,6 +62,7 @@ from .settings import async_setup_settings
 from .setups import DATA_SETUPS, SetupStore
 from .shutdown import DATA_SHUTDOWNS, Shutdowns
 from .skip import DATA_SKIPS, async_setup_skips
+from .snapshots import async_setup_snapshots
 from .songs import FppFiles, FppSongs
 from .testing import FppTester
 from .usual import DATA_USUAL, UsualCurrents
@@ -84,6 +85,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await async_register_card(hass)
     hass.data[DATA_REPORTS] = Reports()
     hass.http.register_view(ReportView())
+    async_setup_snapshots(hass)
     await async_setup_checks(hass)
     await async_setup_journals(hass)
     favorites = hass.data[DATA_FAVORITES] = FavoritesStore(hass)

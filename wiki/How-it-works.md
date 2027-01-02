@@ -124,7 +124,7 @@ All of it is in [custom_components/fpp](https://github.com/pdobrien/FalconPlayer
 | `visitors.py` | Messages about requested songs, from asking to playing |
 | `boards.py` | Controllers without FPP, such as Falcon and Genius |
 | `effects.py` | Snow machines, moving heads and relays, and waiting for someone |
-| `psa.py`, `autoplay.py`, `voice.py` | PSAs, those that play by themselves, and announcements over the music |
+| `psa.py`, `autoplay.py`, `voice.py`, `snapshots.py` | PSAs, those that play by themselves, announcements over the music, and pictures for messages |
 | `wled.py` | WLED boards in the show, from the entities of Home Assistant's own integration |
 | `times.py`, `skip.py`, `moves.py`, `schedule.py` | Changing the times of a show and skipping one, and what has to change for that |
 | `levels.py`, `daylight.py` | Brightness and volume |
