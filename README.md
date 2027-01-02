@@ -2,13 +2,13 @@
 # Falcon Player (FPP) Show Control for Home Assistant
 <!-- ha-marketplace:exclude-end -->
 
-Tired of having to use 4 different apps and 5 websites to run your holiday light show?  Manage your whole FPP-based show from Home Assistant!  Key features:
+Tired of juggling 4 different apps and 5 websites to run your holiday light show?  Manage it all from one dashboard in Home Assistant!  Key features:
 - **All-in-one HA integration.** No external dependencies.  Works with every controller that runs [Falcon Player](https://github.com/FalconChristmas/fpp), understands players, remotes, and receivers.
 - **Dashboard cards** are built in so you can be up and running fast.  See your show status at a glance, including camera views, and take action when needed.
-- **Understands your show**, including HA automations, switches, and outlets, and FPP schedules.
+- **Understands your show**, including HA automations, switches, outlets, and FPP schedules.
 - **Automates** things like pre-show checks, starting and stopping a show early or late, and weather alerts.
 - **Integrates** with popular FPP plugins like Remote Falcon, PulseMesh, Announcement Assistant, and Brightness Control for centralized control, monitoring, and alerting.
-- **Get alerts** when someone requests a song via Remote Falcon - don't wait for analytics the next day!
+- **Alerts you** when something goes wrong, bad weather is expected, or someone requests a song via Remote Falcon.
 - **Adjust your pixel brightness** on the fly based on the sun's position or the actual measured luminosity.
 - **Map and test your props** with the included Ports & Props dashboard card - every controller, every port, every prop, individually testable.
 - **Built for automations.**  Everything is an HA entity, the schedule is a calendar, there are actions for playlists, tests, and every FPP command.
