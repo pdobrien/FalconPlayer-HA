@@ -97,7 +97,7 @@ Everything is enabled, except for a few that you can enable yourself:
 - **Switch To Player Mode** and **Switch To Remote Mode**, because they take a show apart
 - Power and current of ports that have no pixels set up in FPP
 
-Current sensors change often during a show. If your database grows too fast, disable some or raise the update interval.
+Current sensors change often during a show. If your database grows too fast, disable some or raise the update interval. Voltages are only told again after a change of 0.1 V, and temperatures after about 1 °F (0.5 °C), because they flicker all the time. See [what it needs](https://github.com/pdobrien/FalconPlayer-HA/wiki/FAQ#your-show-and-your-data).
 
 ## Controllers in remote mode
 

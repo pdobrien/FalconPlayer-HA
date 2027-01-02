@@ -171,6 +171,13 @@ SYSTEM_SENSORS = (
 )
 
 # FPP names the kind of its built-in sensors, and only the unit of a cape's.
+# A voltage or temperature has to change by this much to be told again
+STEPS: dict[str | None, float] = {
+    UnitOfElectricPotential.VOLT: 0.1,
+    UnitOfElectricPotential.MILLIVOLT: 100,
+    UnitOfTemperature.CELSIUS: 0.5,
+}
+
 UNITS: dict[str, tuple[SensorDeviceClass | None, str]] = {
     "c": (SensorDeviceClass.TEMPERATURE, UnitOfTemperature.CELSIUS),
     "°c": (SensorDeviceClass.TEMPERATURE, UnitOfTemperature.CELSIUS),
@@ -280,6 +287,29 @@ async def async_setup_entry(
     entry.async_on_unload(data.status.async_add_listener(add_hardware_sensors))
 
 
+class Steady:
+    """Leaves out what a measurement only flickers.
+
+    Otherwise, each look at a controller is another value in the history, and a
+    show has thousands of looks.
+    """
+
+    def __init__(self, unit: str | None) -> None:
+        """Initialize."""
+        self._step = STEPS.get(unit, 0)
+        self._last: float | None = None
+
+    def __call__(self, value: float | None) -> float | None:
+        """Return a new value once it is different enough, else the one before."""
+        if (
+            value is None
+            or self._last is None
+            or abs(value - self._last) > self._step - 0.001
+        ):
+            self._last = value
+        return self._last
+
+
 class FppCurrentSensor(FppEntity[FppHardwareCoordinator], SensorEntity):
     """The current of one port, or of all together."""
 
@@ -330,13 +360,15 @@ class FppBoardSensor(FppBoardEntity, SensorEntity):
         super().__init__(entry, base, board, description.key)
         self.entity_description = description
         self._value = value
+        self._steady = Steady(description.native_unit_of_measurement)
         if placeholders:
             self._attr_translation_placeholders = placeholders
 
     @property
     def native_value(self) -> float | datetime | None:
         """Return the value."""
-        return self._value(self.reading)
+        value = self._value(self.reading)
+        return value if isinstance(value, datetime) else self._steady(value)
 
 
 def _nth(values: tuple[float, ...], index: int) -> float | None:
@@ -558,6 +590,7 @@ class FppHardwareSensor(FppEntity[FppStatusCoordinator], SensorEntity):
         self._attr_device_class, self._attr_native_unit_of_measurement = UNITS.get(
             unit, (None, sensor.unit or None)
         )
+        self._steady = Steady(self._attr_native_unit_of_measurement)
 
     @property
     def available(self) -> bool:
@@ -568,7 +601,7 @@ class FppHardwareSensor(FppEntity[FppStatusCoordinator], SensorEntity):
     def native_value(self) -> float | None:
         """Return the value."""
         sensor = self.coordinator.data.sensors.get(self._label)
-        return None if sensor is None else round(sensor.value, 2)
+        return self._steady(None if sensor is None else round(sensor.value, 2))
 
 
 class FppRequestsSensor(FppEntity[RemoteFalconCoordinator], SensorEntity):

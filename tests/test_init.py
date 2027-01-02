@@ -15,12 +15,26 @@ import pytest
 
 from custom_components.fpp.const import DOMAIN
 from custom_components.fpp.diagnostics import async_get_config_entry_diagnostics
+from custom_components.fpp.sensor import Steady
 
 from .conftest import add
 from .fake_fpp import FakeFpp
 from .harness import async_fire_mqtt_message, async_fire_time_changed
 
 PLAYER = "media_player.fpp"
+
+
+def test_steady() -> None:
+    """What only flickers is not told, but what moves slowly is."""
+    volts = Steady("V")
+    values = [12.02, 12.08, 12.0, 12.12, 12.05, None, 12.05, 11.96, 11.95]
+    assert [volts(value) for value in values] == [
+        *(12.02, 12.02, 12.02, 12.12, 12.12),
+        *(None, 12.05, 12.05, 11.95),
+    ]
+    # Anything else stays as it is.
+    amps = Steady("mA")
+    assert [amps(value) for value in (1, 2, 2, 1)] == [1, 2, 2, 1]
 
 
 async def call(hass: HomeAssistant, domain: str, name: str, response=False, **data):
