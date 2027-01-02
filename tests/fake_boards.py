@@ -37,8 +37,8 @@ UNCONFIRMED = {
     "falcon_v3": "How v1 and v2 are written (a plain number, or with a unit).",
     "falcon_v4": "Since which firmware one page holds the temperatures too.",
     "falcon_v5": (
-        "Whether it answers at /api/ too, and the BR of an F32v5.  The current is"
-        ' "a", in mA.  A receiver that does not answer has X 0.'
+        'The BR of an F32v5.  The current is "a", in mA.  A receiver that does not'
+        " answer has X 0."
     ),
     "genius": (
         "Whether a real one answers like this.  What firmware 1.x tells about"
@@ -209,8 +209,6 @@ class Falcon(Board):
         self.string_page_size = 3
         self.tells_strings = True
         self.asked: list[tuple[str, int]] = []
-        # It gets its questions at /api. FPP forwards them to /api/.
-        self.any_path = True
 
     def api(self, method: str, path: str, body: str) -> Answer | None:
         if (method, path) == ("GET", "/status.xml"):
@@ -219,9 +217,9 @@ class Falcon(Board):
                 f"<n>{escape(self.name)}</n><fv>{escape(self.version)}</fv>"
             )
             return 200, "text/xml", f"<response>{text}</response>"
-        if method != "POST" or path not in (
-            ("/api", "/api/") if self.any_path else ("/api",)
-        ):
+        # It says 404 at /api/ (told in FPP's issue 3263), which is where FPP sends
+        # what it forwards, unless the board is one of its proxied hosts.
+        if (method, path) != ("POST", "/api"):
             return None
         question = json.loads(body)
         kind, name, page = question["T"], question["M"], question["B"]

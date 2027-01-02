@@ -35,6 +35,16 @@ After you upload a new setup from xLights, it takes up to five minutes until the
 
 Each one also becomes a device in Home Assistant, with [entities](https://github.com/pdobrien/FalconPlayer-HA/wiki/Entities#controllers-without-fpp) for all of this.
 
+### The ports of a Falcon are missing
+
+If you see that a Falcon V4 or V5 is there, but not its ports, then no questions get through to it. That happens when it is on a network of its own, which your player can reach and Home Assistant cannot. To solve it:
+
+1. Open FPP on your player, then **Status/Control > Proxy Settings**. The card has a link to that page when you open the controller.
+2. Tap **Add**, enter the address of the Falcon, and tap **Save**.
+3. Wait up to ten minutes.
+
+FPP 10.6 had a mistake here in its first two days. If it still does not work with version 10.6, update FPP.
+
 ### Reset blown fuses (Falcon V5)
 
 When a fuse has blown, the opened controller on the card has a button for it. Tap it twice, so that nobody does it by accident. It is also the button **Reset tripped fuses** of the controller in Home Assistant, for your automations.
@@ -85,7 +95,7 @@ The name comes from the controller, or else from the description of the output, 
 
 Home Assistant asks your player, and your player asks the controller, as FPP's own MultiSync page does. So this also works when the controllers are on a network that Home Assistant cannot reach. A controller that does not answer three times in a row is gone.
 
-FPP only passes on the first page of what a Falcon says. For the rest, which is the ports and the temperatures of old firmware, the question goes through the player to the controller itself. If FPP cannot forward it, Home Assistant asks the controller directly, after checking that it has the same name as the one that FPP means.
+FPP only passes on the first page of what a Falcon says. For the rest, which is the ports and the temperatures of old firmware, the question goes through the player to the controller itself. FPP only forwards these questions in a way that a Falcon understands when the address of the controller is among FPP's [proxied hosts](#the-ports-of-a-falcon-are-missing). If not, Home Assistant asks the controller directly, after checking that it has the same name as the one that FPP means.
 
 A Falcon V4 or V5 is asked for its setup every 15 minutes, and not while a show plays, because the answer comes in many small parts. So after an upload from xLights, it can take that long until you see the change. The integration remembers the setup, so you can also look at it and choose outlets while the controller is off.
 

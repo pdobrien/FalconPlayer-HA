@@ -191,6 +191,7 @@ class Reading:
     # None as long as nobody knows
     there: bool | None = None
     locked: bool = False  # its web page has a password
+    closed: bool = False  # questions of our own do not get through to it
     firmware: str | None = None
     update: str | None = None
     started: datetime | None = None
@@ -830,16 +831,19 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
         if new := board.type_id in FALCON_V5:
             pages = await self._async_ask(board, address, name, "CQ")
             if pages is None:
-                return reading
+                return replace(reading, closed=True)
             ports = parse_falcon_ports(_entries(pages))
         strings = self._strings_of(board, address, name)
+        memory = self.memory(board.key)
+        if memory.way is None and STRINGS in memory.refused:
+            return replace(reading, closed=True)
         if strings is not None:
             ports = join_falcon_ports(ports, strings, new)
-        elif STRINGS not in self.memory(board.key).refused:
+        elif STRINGS not in memory.refused:
             # Wait for the setup, which tells whether anyone expects them.
             ports = tuple(port for port in ports if port.there is not False)
         reading = replace(reading, ports=ports)
-        answered = self.memory(board.key).answered
+        answered = memory.answered
         receivers = reading.receivers
         answered.intersection_update(receivers)  # Some may not be set up any more.
         answered.update(name for name, there in receivers.items() if there)

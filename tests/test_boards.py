@@ -514,13 +514,17 @@ async def test_gone(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
     assert states(hass, "Roof")["connection"] == "on"
 
 
+@pytest.mark.parametrize("what", ["forwards", "proxied"])
 async def test_without_fpp_in_between(
-    hass: HomeAssistant, fpp: FakeFpp, card: Card, monkeypatch, freezer
+    hass: HomeAssistant, fpp: FakeFpp, card: Card, monkeypatch, freezer, what: str
 ) -> None:
-    """If FPP cannot forward questions, ask the board itself."""
+    """If FPP cannot forward questions, ask the board itself.
+
+    That is so for a Falcon which is not among the proxied hosts of FPP.
+    """
     board = Falcon("Garage", "10.0.0.7", kind="F48v5")
     fpp.boards = {"10.0.0.7": board}
-    fpp.forwards = False
+    setattr(fpp, what, False)
     asked: list[str] = []
     elsewhere: list[Board] = [Falcon("Neighbor", "10.0.0.7")]
 
@@ -535,6 +539,7 @@ async def test_without_fpp_in_between(
     # On our own network, another board has this address.
     assert asked == ["ST"]
     assert card.last["others"][0]["now"]["ports"] == []
+    assert card.last["others"][0]["now"]["closed"]
     elsewhere[0] = board
     await look(entry)
     assert asked == ["ST"]  # It does not try all the time.
@@ -545,6 +550,7 @@ async def test_without_fpp_in_between(
     assert asked.count("SP") == 16
     reading = next(iter(entry.runtime_data.boards.data.values()))
     assert len(reading.ports) == 48 and len(reading.temperatures) == 1
+    assert not reading.closed
 
 
 async def test_old_firmware(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:
@@ -555,7 +561,7 @@ async def test_old_firmware(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> No
     await card.add("10.0.0.7")
     now = card.last["others"][0]["now"]
     assert now["temperatures"] == [31.2, 29.8] and now["testing"] is False
-    assert now["firmware"] == "F16V4 v1.00"
+    assert now["firmware"] == "F16V4 v1.00" and not now["closed"]
     # Without a way to ask for it, the rest is still there.
     fpp.forwards = False
     await look(entry)
@@ -621,7 +627,7 @@ async def test_genius(hass: HomeAssistant, fpp: FakeFpp, card: Card, freezer) ->
 
     # The setup is only read now and then.
     asked = [path for _, path in board.requests]
-    assert asked.count("/api/config/") == 1 < asked.count("/api/test_mode/")
+    assert asked.count("/api/config") == 1 < asked.count("/api/test_mode")
     board.plug_in(4, "New", 10)
     freezer.tick(timedelta(minutes=6))
     await look(entry)

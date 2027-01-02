@@ -255,6 +255,7 @@ class FakeFpp:
         # Where it sends colors, see send_to
         self.universes: list[dict[str, Any]] = []
         self.forwards = True  # since FPP 9.5
+        self.proxied = True  # the boards are among its proxied hosts
         self.obeys = False  # goes off when it is told to shut down
         self.cuts_off = 0  # closes the connection instead of answering that
         self.plugins_away = False
@@ -326,7 +327,9 @@ class FakeFpp:
         if path.startswith("/proxy/") and self.forwards:
             _, _, address, rest = path.split("/", 3)
             board, body = self.boards.get(address), await request.text()
-            answer = board and board.answer(request.method, f"/{rest}/", body)
+            # Otherwise, it asks at /api/ for /api, which a Falcon does not know.
+            at = f"/{rest}" if self.proxied or rest != "api" else "/api/"
+            answer = board and board.answer(request.method, at, body)
             if not answer:
                 return web.Response(status=503, text="<h1>Service Unavailable</h1>")
             assert "Authorization" not in request.headers

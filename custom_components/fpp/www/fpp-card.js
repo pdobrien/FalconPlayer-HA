@@ -5981,6 +5981,18 @@ class FppCard extends HTMLElement {
             fact("firmware", "Firmware"),
           ),
           part("locked", el("p", { className: "note", hidden: true }, "Its web page has a password, so FPP can only tell that it is there.")),
+          part(
+            "closed",
+            el(
+              "p",
+              { className: "note", hidden: true },
+              "FPP does not pass on questions about its ports. To see them, add ",
+              part("closedAt", el("b")),
+              " under ",
+              part("proxies", el("a", { target: "_blank", rel: "noreferrer" }, "Proxy Settings")),
+              " in FPP and save. It can take ten minutes until they are here.",
+            ),
+          ),
           part("reset", el("button", { type: "button", hidden: true, onclick: () => this._resetOther(row) })),
           part("outputs", el("div", { className: "outputs" })),
           part(
@@ -6025,6 +6037,10 @@ class FppCard extends HTMLElement {
     }
     setText(row.health, facts.current || (said.temperatures.length ? degrees(Math.max(...said.temperatures)) : ""));
     setHidden(row.locked, !said.locked);
+    setHidden(row.closed, !said.closed);
+    setText(row.closedAt, board.address);
+    const player = this._controllers.find(({ id }) => id === board.player)?.url ?? "";
+    if (/^https?:/.test(player)) row.proxies.href = `${player.replace(/\/$/, "")}/proxies.php`;
     const key = JSON.stringify(problems);
     if (key !== row.problems) {
       row.problems = key;
