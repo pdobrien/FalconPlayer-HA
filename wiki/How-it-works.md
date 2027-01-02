@@ -19,6 +19,8 @@ Each controller is asked separately. Your lights never wait for Home Assistant: 
 | Which channels leave this controller, only if a model sounds like a [snow machine or the like](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#found-in-your-models) | Every 15 minutes | `channel/output/…` |
 | The running playlist | Once per item | `fppd/playlist/config` |
 | Titles and artists in the media files | Once for each file that has no name in Remote Falcon, one at a time | `media/…/meta` |
+| Whether the songs of the next shows have a [variable bitrate](https://github.com/pdobrien/FalconPlayer-HA/wiki/Troubleshooting#songs-with-a-variable-bitrate) | The beginning of each MP3 file once, one at a time. Looks for new files every hour. Not while something plays, nor in the last minutes before a show | `files/Music`, `file/Music/…` |
+| Groups of props from xLights, since FPP 10.6 | Every minute. Their channels only when you test one | `models?groups=true`, `models/…/channels` |
 | Which plugins are installed | Every 5 minutes | `plugin` |
 | Newer versions of FPP and its plugins | Every 6 hours, or every hour while something waits to be installed. Not while something plays, nor in the half hour before a show | `system/updateStatus`, `plugin/updateStatus`, and the release notes of what is new. Before FPP 10, once a day: `git/releases/os` and `plugin/…/updates` |
 | Remote Falcon and PulseMesh | Every 10 seconds during a show, otherwise every 30 | Their own status pages on the player. That of PulseMesh is on port 8089 |
@@ -74,11 +76,14 @@ Nothing, until you or an automation asks for it. Then it uses these:
 | Run an effect | The model of the device: `overlays/model/…`, `Overlay Model Fill` and `Overlay Model State`, `Trigger Command Preset` and `Trigger Command Preset In Future` |
 | Set up an effect | Two command presets for each device, in `commandPresets.json`. With a newer brightness plugin also `Brightness Exclude Add` and `Brightness Exclude Remove` |
 | Models as lights | `Overlay Model Fill`, `Overlay Model Effect`, `Overlay Model Clear` and `Overlay Model State` |
+| Test a group of props | `Test Start` on each controller that sends to it |
+| Show another viewer page, or turn managed PSAs on or off | The command of the Remote Falcon plugin with that name |
+| Let FPP pass on questions to a Falcon | Its address in the Proxy Settings, `proxies` |
 | Skip a show | The start date of its entries in the schedule, `schedule` and `schedule/reload`, until the show is over. `Stop Now` if it plays already |
 | Another end for a show that plays | `Extend Schedule` with the difference in seconds, and 0 for the rest of the schedule |
 | Restart, reboot, shut down | FPP's own addresses for these |
 
-It never writes playlists or sequences. The only settings it writes are the command presets of your [effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects), and it leaves yours as they are. In the schedule, it only changes the start date of entries while you [skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show), and puts it back afterwards. The brightness plugin remembers its level, and FPP forgets the rest when it restarts.
+It never writes playlists or sequences. The only settings it writes are the command presets of your [effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects) and the address of a [Falcon that does not show its ports](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers#the-ports-of-a-falcon-are-missing), and it leaves yours as they are. In the schedule, it only changes the start date of entries while you [skip a show](https://github.com/pdobrien/FalconPlayer-HA/wiki/Skip-a-show), and puts it back afterwards. The brightness plugin remembers its level, and FPP forgets the rest when it restarts.
 
 A few things happen by themselves, but only after you turned something on: brightness by daylight sends levels during a show, and props that you turned off are held at 0 again every minute, because FPP forgets that when it restarts. The same goes for [effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects) that are off. Those that wait for someone are held at 0 and let go when your sensors change.
 
@@ -96,6 +101,8 @@ Controllers are often off, so part of what you see comes from Home Assistant's o
 | `fpp.levels`, `fpp.volumes`, `fpp.daylight` | The brightness and volume of each controller, and whether the daylight is followed |
 | `fpp.effects` | What you chose for each effect: off, the amount, the end of a run. Also when someone was there last |
 | `fpp.boards` | What is plugged in on controllers without FPP |
+| `fpp.changes` | How the ports were when you last chose **Done** under [what changed](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card) |
+| `fpp.bitrates` | Which songs have a variable bitrate, and those that you leave as they are |
 | `fpp.weather` | Which weather you were told about |
 | `fpp.skips` | Shows at other times, and shows that you skip, so that a restart does not lose them. Also the entries of FPP's schedule as they were |
 | `fpp.logs` | The last three days of the [logs](https://github.com/pdobrien/FalconPlayer-HA/wiki/Logs), at most 1500 lines for each player |

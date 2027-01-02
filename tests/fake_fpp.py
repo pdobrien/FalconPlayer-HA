@@ -245,6 +245,8 @@ class FakeFpp:
         self.plugins: list[str] = []
         # Playlist -> its sequences
         self.contents: dict[str, list[str]] = {}
+        # Playlist -> its recordings
+        self.media: dict[str, list[str]] = {}
         self.scheduler_enabled = 1
         self.off = False  # no power
         self.unreachable = False  # only for Home Assistant
@@ -256,6 +258,16 @@ class FakeFpp:
         self.universes: list[dict[str, Any]] = []
         self.forwards = True  # since FPP 9.5
         self.proxied = True  # the boards are among its proxied hosts
+        # Those hosts, as its page Proxy Settings lists them
+        self.proxies: list[dict[str, Any]] = []
+        self.proxies_work = True
+        # Groups of models from xLights: name and channels. None before FPP 10.6
+        self.groups: dict[str, list[list[int]]] | None = None
+        self.health: dict[str, Any] = {"ok": True, "status": "UP", "latencyMs": 120}
+        # Files with music, with their content, and how many bytes went out
+        self.music: dict[str, bytes] = {}
+        self.ranged = True  # since FPP 10
+        self.read: list[tuple[str, int]] = []
         self.obeys = False  # goes off when it is told to shut down
         self.cuts_off = 0  # closes the connection instead of answering that
         self.plugins_away = False
@@ -374,6 +386,11 @@ class FakeFpp:
             return web.json_response(data)
         if path == "playlists" and get:
             return web.json_response(self.playlists)
+        if path.removeprefix("playlist/") in self.media and get:
+            names = self.media[path.removeprefix("playlist/")]
+            return web.json_response(
+                {"mainPlaylist": [{"type": "media", "mediaName": n} for n in names]}
+            )
         if path.removeprefix("playlist/") in self.contents and get:
             names = self.contents[path.removeprefix("playlist/")]
             return web.json_response(
@@ -536,6 +553,36 @@ class FakeFpp:
             return web.json_response(["--ALL--", "Port 1", "Port 2"])
         if path == "fppd/testing/tests/" and get:
             return web.json_response(["RGB Chase", "RGB Cycle"])
+        if path == "proxies" and get:
+            return web.json_response(self.proxies)
+        if path == "proxies":
+            self.proxies = await request.json()
+            self.proxied = self.proxies_work
+            return web.json_response(self.proxies)
+        if path == "models" and "groups" in request.query and self.groups is not None:
+            return web.json_response(
+                [
+                    {
+                        "Name": name,
+                        "DisplayName": name.replace("_", " "),
+                        "MemberCount": 2,
+                    }
+                    for name in self.groups
+                ]
+            )
+        if path.startswith("models/") and path.endswith("/channels") and get:
+            ranges = (self.groups or {})[path.split("/")[1]]
+            return web.json_response(
+                {"Name": "x", "PixelCount": 5, "Ranges": ranges, "RGBW": False}
+            )
+        if path == "files/Music" and get:
+            files = [
+                {"name": name, "mtime": "01/02/27  02:00 AM", "sizeBytes": len(data)}
+                for name, data in self.music.items()
+            ]
+            return web.json_response({"status": "ok", "files": files})
+        if path.startswith("file/Music/") and get:
+            return self._send_song(request, path.removeprefix("file/Music/"))
         if path in ("models", "overlays/effects/", "scripts") and get:
             return web.json_response(
                 {
@@ -627,6 +674,8 @@ class FakeFpp:
             if self.listener is None:
                 return web.Response(text="<html>")
             return web.json_response(self.listener)
+        if path == "/plugin.php" and request.query.get("page") == "health_check.php":
+            return web.json_response(self.health)
         if path == "/plugin.php" and get:
             return web.json_response(["Halloween", "Christmas"])
         if path == "fppd/ports" and get:
@@ -664,6 +713,22 @@ class FakeFpp:
                 request.transport.close()
             return web.json_response({"status": "OK"})
         return web.Response(status=404, text="Page not found")
+
+    def _send_song(self, request: web.Request, name: str) -> web.Response:
+        """As in files.php of FPP 10, or of older versions, which send it all."""
+        assert request.query["play"] == "1"
+        if (data := self.music.get(name)) is None:
+            return web.Response(status=404, text="File does not exist.")
+        status = 200
+        if self.ranged:
+            first, _, last = (
+                request.headers["Range"].removeprefix("bytes=").partition("-")
+            )
+            if int(first) >= len(data):
+                return web.Response(status=416)
+            data, status = data[int(first) : int(last) + 1], 206
+        self.read.append((name, len(data)))
+        return web.Response(status=status, body=data, content_type="audio/mpeg")
 
     def _command(self, body: dict[str, Any]) -> web.Response:
         name, args = body["command"], body["args"]

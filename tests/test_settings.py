@@ -116,6 +116,35 @@ async def test_account(hass: HomeAssistant, fpp: FakeFpp, ask: Ask) -> None:
     assert entry.runtime_data.show is None
 
 
+async def test_connection(hass: HomeAssistant, fpp: FakeFpp, ask: Ask) -> None:
+    """FPP and Home Assistant each have their own way to Remote Falcon."""
+    entry = await add(hass, fpp)
+    answer = await ask("remote_falcon/test", entry)
+    assert answer["result"] == {
+        "fpp": {"ok": True, "error": None, "took": 120},
+        "token": None,
+    }
+    fpp.health = {"ok": False, "error": "unreachable", "latencyMs": 5000}
+    fpp.show_details = details(request("Snow", 1))
+    await ask("remote_falcon", entry, token="t", secret=SECRET)
+    answer = await ask("remote_falcon/test", entry)
+    assert answer["result"] == {
+        "fpp": {"ok": False, "error": "unreachable", "took": 5000},
+        "token": {"ok": True, "error": None},
+    }
+    fpp.show_status = 401
+    answer = await ask("remote_falcon/test", entry)
+    assert answer["result"]["token"] == {
+        "ok": False,
+        "error": "The API token is not accepted any more",
+    }
+    fpp.off = True
+    answer = await ask("remote_falcon/test", entry)
+    assert answer["result"]["fpp"] == {"ok": False, "error": "fpp", "took": None}
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert not (await ask("remote_falcon/test", entry))["success"]
+
+
 async def test_only_administrators(
     hass: HomeAssistant, fpp: FakeFpp, ask: Ask, hass_admin_user
 ) -> None:
@@ -125,6 +154,7 @@ async def test_only_administrators(
     for kind, data in (
         ("settings", {}),
         ("remote_falcon", {"token": "", "secret": ""}),
+        ("remote_falcon/test", {}),
     ):
         assert (await ask(kind, entry, **data))["error"]["code"] == "unauthorized"
 

@@ -341,3 +341,84 @@ async def test_check_mentions_it(hass: HomeAssistant, fpp: FakeFpp, card) -> Non
     )
     check = hass.states.get("sensor.fpp_show_check")
     assert "Turned off on FPP: Wreath" in check.attributes["notes"]
+
+
+async def test_group(
+    hass: HomeAssistant, fpp: FakeFpp, second: FakeFpp, hass_ws_client, monkeypatch
+) -> None:
+    """A group from xLights is tested wherever its props are plugged in."""
+    monkeypatch.setattr(wiring_module, "OUTPUT_DELAY", 0)
+    fpp.models = [("Window", 1, 30)]
+    fpp.version = "10.6"
+    # Half of a prop, all of another, and some that only the network knows
+    fpp.groups = {"All_arches": [[16, 90], [300, 320]], "Nowhere": [[900, 950]]}
+    fpp.groups["Floods"] = [[91, 93], [95, 97]]
+    fpp.universes = [{"active": 1, "startChannel": 301, "channelCount": 510}]
+    second.strings = {
+        "channelOutputs": [
+            {"enabled": 1, "outputs": [port(1, ("Arch", 5)), port(2, ("Star", 5))]}
+        ]
+    }
+    second.strings["channelOutputs"][0]["outputs"][1]["virtualStrings"][0][
+        "startChannel"
+    ] = 80
+    first, other = await add(hass, fpp), await add(hass, second)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "fpp/wiring"})
+    assert (await client.receive_json())["success"]
+    found = {item["name"]: item for item in (await client.receive_json())["event"]}
+    assert found["FPP"]["model_groups"] == [
+        {"name": "All_arches", "label": "All arches", "members": 2},
+        {"name": "Nowhere", "label": "Nowhere", "members": 2},
+        {"name": "Floods", "label": "Floods", "members": 2},
+    ]
+    assert found["Garage"]["model_groups"] == []  # an older version
+
+    async def test(group: str) -> dict[str, Any]:
+        await client.send_json_auto_id(
+            {
+                "type": "fpp/wiring/test_group",
+                "group": group,
+                "pattern": "red",
+                "brightness": 50,
+            }
+        )
+        while (answer := await client.receive_json())["type"] == "event":
+            found.update({item["name"]: item for item in answer["event"]})
+        return answer
+
+    second.test = [1, "RGB Chase", "1-15", "x"]
+    await other.runtime_data.status.async_refresh()
+    assert (await test("All_arches"))["success"]
+    assert fpp.test[2] == "16-30;31-90;301-320"
+    assert second.test[2] == "81-90"
+    for entry in (first, other):
+        await entry.runtime_data.status.async_refresh()
+        assert hass.data[DATA_WIRING].async_describe(entry)["test"] == {
+            "ports": [],
+            "prop": None,
+            "group": "All_arches",
+        }
+    # Each of these pixels also has a white channel, which FPP does not name.
+    assert (await test("Floods"))["success"]
+    assert fpp.test[1:3] == ["Custom Chase", "91-98"]
+    assert second.test[2] == "91-93;95-95"
+    answer = await test("Nowhere")
+    assert "Nowhere" in answer["error"]["message"]
+    # The one before goes on, as nothing took its place.
+    assert fpp.test
+    assert not (await test("Gone"))["success"]
+
+    # The other one is off.
+    second.off = True
+    for _ in range(4):
+        await other.runtime_data.status.async_ask()
+    assert (await test("All_arches"))["success"]
+
+
+async def test_no_groups_before(hass: HomeAssistant, fpp: FakeFpp) -> None:
+    """FPP 10.5 would answer with all models, so it is not asked."""
+    fpp.models = [("Window", 1, 30)]
+    fpp.version, fpp.groups = "10.5.1", {"All": [[1, 2]]}
+    entry = await add(hass, fpp)
+    assert entry.runtime_data.system.data.groups == ()

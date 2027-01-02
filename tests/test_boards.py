@@ -267,8 +267,15 @@ async def test_strings_of_falcon_v4(
                 {"name": "Mega tree", "pixels": 200},
                 {"name": "Star", "pixels": 75},
             ],
+            # At a brightness of 40%
+            "light": 110.0,
         },
-        {"name": "2", "label": None, "props": [{"name": None, "pixels": 40}]},
+        {
+            "name": "2",
+            "label": None,
+            "props": [{"name": None, "pixels": 40}],
+            "light": 16.0,
+        },
     ]
     assert (old["groups"][1]["first"], old["groups"][1]["last"]) == (9, 12)
 
@@ -551,6 +558,50 @@ async def test_without_fpp_in_between(
     reading = next(iter(entry.runtime_data.boards.data.values()))
     assert len(reading.ports) == 48 and len(reading.temperatures) == 1
     assert not reading.closed
+
+
+async def test_pass_on(
+    hass: HomeAssistant, fpp: FakeFpp, card: Card, monkeypatch
+) -> None:
+    """One tap adds a Falcon to the Proxy Settings of FPP."""
+    monkeypatch.setattr(module, "PASS_ON_PAUSES", (0, 0))
+    fpp.boards = {"10.0.0.7": Falcon("Garage", "10.0.0.7", kind="F48v5")}
+    fpp.proxied = False
+    fpp.proxies = [
+        {"host": "10.0.0.3", "description": "Shed", "dhcp": True, "pending": False}
+    ]
+    monkeypatch.setattr(module.FppBoards, "_async_post", AsyncMock(return_value=None))
+    entry = await add(hass, fpp)
+    await open_card(card)
+    await card.add("10.0.0.7")
+    await look(entry)
+    assert next(iter(entry.runtime_data.boards.data.values())).closed
+    key = card.last["others"][0]["key"]
+    what = {"device_id": card.device, "board": key}
+
+    # FPP takes it over, but there is still no answer.
+    fpp.proxies_work = False
+    answer = await card.ask("board/pass_on", **what)
+    assert "no answer about its ports yet" in answer["error"]["message"]
+    hosts = [
+        {"host": "10.0.0.3", "description": "Shed"},
+        {"host": "10.0.0.7", "description": "Garage"},
+    ]
+    assert fpp.proxies == hosts
+    # It is there already, so that is not the reason.
+    answer = await card.ask("board/pass_on", **what)
+    assert "already" in answer["error"]["message"]
+
+    # FPP gave it its address itself. Then it only counts once that is saved.
+    fpp.proxies = [hosts[0], {"host": "10.0.0.7", "description": "", "pending": True}]
+    fpp.proxies_work = True
+    assert (await card.ask("board/pass_on", **what))["success"]
+    assert fpp.proxies == hosts
+    reading = next(iter(entry.runtime_data.boards.data.values()))
+    assert not reading.closed and reading.ports
+    assert not (await card.ask("board/pass_on", device_id=card.device, board="x"))[
+        "success"
+    ]
 
 
 async def test_old_firmware(hass: HomeAssistant, fpp: FakeFpp, card: Card) -> None:

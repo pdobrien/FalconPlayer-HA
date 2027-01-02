@@ -34,8 +34,8 @@ It also knows some German, Dutch and French names. Props with such a word in the
 
 ### Before you begin
 
-- The device works in your show: it is connected, its DMX address is set, and it is a model in xLights, such as **DMX General** or a moving head.
-- Your models are in FPP. In xLights, open **Tools > FPP Connect**, and choose to upload the **Models** too. If FPP asks for a restart afterwards, do that when no show is running.
+- The device works in your show: it is connected, its DMX address is set, and if you use xLights, it is a model there, such as **DMX General** or a moving head.
+- Your models are in FPP. In xLights, open **Tools > FPP Connect**, and choose to upload the **Models** too. Or [add them by hand](#without-xlights). If FPP asks for a restart afterwards, do that when no show is running.
 - The controller is on, and in Home Assistant.
 - You have the manual of the device at hand, for its channels and values.
 
@@ -45,7 +45,7 @@ It also knows some German, Dutch and French names. Props with such a word in the
 
 1. Open the **Effects** block, and select **Set up effects**, or **Set up** next to one that was found.
 2. Give it a name, and choose what it is.
-3. Under **Model from xLights**, pick its model. DMX devices come first. Spaces in the name are underscores in FPP.
+3. Under **Model from FPP**, pick its model. DMX devices come first. Spaces in the name are underscores in FPP.
    - A device on the DMX port or a USB dongle of an FPP: pick it at that FPP.
    - A device on a Falcon or Genius controller: pick it at the FPP that sends to that controller.
 4. If it has several channels, enter the one that turns it on. For a moving head, that is its dimmer. Count within the device, as its manual does.
@@ -57,6 +57,17 @@ To change or remove one later, open **Set up effects** again and choose it under
 Only an administrator can set up devices. Everyone who may control the player can use them.
 
 A model that you uploaded a moment ago can take a minute to appear. If you rename a model or change its channels in xLights, upload your models again. When FPP no longer has the model, the card says so, and you pick it again.
+
+### Without xLights
+
+You can add a model in FPP yourself, for example if you make your sequences with another program:
+
+1. In FPP, open **Input/Output Setup > Pixel Overlay**, and select **Add**, then **Channel**.
+2. Give it a name, such as *Snow_machine*. Enter the first channel of the device in FPP as its start channel, and the number of channels that it has.
+3. Set **Ch./Node** to 1.
+4. Save, and restart FPP if it asks for that, when no show is running.
+
+After a minute, the card lists it under **Model from FPP**.
 
 ### It does not react
 

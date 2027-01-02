@@ -8,12 +8,14 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 import voluptuous as vol
 
 from .alerts import async_send_to, falcon_alerts, falcon_targets
+from .api import FppError
 from .check import DATA_CHECKS
 from .const import (
     CONF_ALERT_REMOTE_FALCON,
@@ -30,6 +32,7 @@ from .const import (
     DEFAULT_REQUEST_PAUSE,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    LOGGER,
     MAX_CHECK_MINUTES,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
@@ -55,6 +58,7 @@ def async_setup_settings(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_settings)
     websocket_api.async_register_command(hass, ws_account)
     websocket_api.async_register_command(hass, ws_falcon_alerts)
+    websocket_api.async_register_command(hass, ws_falcon_test)
 
 
 def _topic(value: str) -> str:
@@ -219,5 +223,46 @@ def ws_falcon_alerts(
             ),
             # Without a token, requests are only known when they are about to play.
             "account": CONF_REMOTE_FALCON_TOKEN in entry.options,
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "fpp/remote_falcon/test", vol.Required("device_id"): str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_falcon_test(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Try both ways to Remote Falcon: that of FPP, and our own with the token."""
+    if not (entry := _async_get_entry(hass, connection, msg)):
+        return
+    if entry.state is not ConfigEntryState.LOADED:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "This controller is not loaded"
+        )
+        return
+    data = entry.runtime_data
+    try:
+        answer = await data.client.test_remote_falcon()
+    except FppError as err:
+        LOGGER.debug("Could not test Remote Falcon: %s", err)
+        answer = {"error": "fpp"}
+    took = answer.get("latencyMs")
+    own = None
+    if data.show:
+        await data.show.async_refresh()
+        own = {"ok": data.show.last_update_success, "error": data.show.lost}
+    connection.send_result(
+        msg["id"],
+        {
+            "fpp": {
+                "ok": answer.get("ok") is True,
+                "error": str(answer.get("error") or "") or None,
+                "took": took if isinstance(took, int) else None,
+            },
+            # Nothing without a token
+            "token": own,
         },
     )

@@ -798,6 +798,17 @@ class ShowChecks:
             ]
         return found
 
+    def players(self, controller: FppConfigEntry) -> list[FppConfigEntry]:
+        """Return the players whose shows a controller is a part of."""
+        entries: list[FppConfigEntry] = self._hass.config_entries.async_entries(DOMAIN)
+        return [
+            entry
+            for entry in entries
+            if entry.state is ConfigEntryState.LOADED
+            and not is_remote(entry)
+            and controller in self.controllers(entry)
+        ]
+
     async def _async_look(
         self, player: FppConfigEntry, show: FppShow | None, content_ok: bool
     ) -> tuple[list[str], list[str], bool]:

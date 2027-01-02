@@ -1,6 +1,6 @@
 These are the versions that the integration was built against. Others may work as well. If something changed in a newer one, please [tell](https://github.com/pdobrien/FalconPlayer-HA/issues).
 
-Last looked at on January 1, 2027, for version 0.39.0.
+Last looked at on January 1, 2027, for version 0.40.0.
 
 ## What the columns mean
 

@@ -23,8 +23,10 @@ from homeassistant.util import slugify
 
 from .api import FppAuthError, FppClient, FppError
 from .autoplay import DATA_AUTOPLAYS, Autoplays
+from .bitrate import DATA_BITRATES, Bitrates
 from .boards import FppBoards
 from .card import async_load_card, async_register_card, async_unload_card
+from .changes import DATA_CHANGES, SetupChanges
 from .check import DATA_CHECKS, async_setup_checks
 from .const import (
     CONF_REMOTE_FALCON_SECRET,
@@ -90,6 +92,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await async_setup_journals(hass)
     favorites = hass.data[DATA_FAVORITES] = FavoritesStore(hass)
     await favorites.async_load()
+    changes = hass.data[DATA_CHANGES] = SetupChanges(hass)
+    await changes.async_load()
+    bitrates = hass.data[DATA_BITRATES] = Bitrates(hass)
+    await bitrates.async_load()
+    hass.data[DATA_CHECKS].notes_about.append(bitrates.async_notes)
     wiring = hass.data[DATA_WIRING] = WiringStore(hass)
     await wiring.async_load()
     setups = hass.data[DATA_SETUPS] = SetupStore(hass)
@@ -254,6 +261,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FppConfigEntry) -> bool:
 
     if not is_remote(entry):
         entry.async_on_unload(async_watch_show(hass, entry))
+        entry.async_on_unload(hass.data[DATA_BITRATES].async_follow(entry))
         entry.async_on_unload(Visitors(hass, entry).async_follow())
         entry.async_on_unload(hass.data[DATA_JOURNALS].async_follow(entry))
         entry.async_on_unload(hass.data[DATA_ANNOUNCERS].get(entry).async_follow(entry))
@@ -308,6 +316,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: FppConfigEntry) -> None
         histories.async_forget(entry)
     if wiring := hass.data.get(DATA_WIRING):
         wiring.async_forget(entry)
+    if changes := hass.data.get(DATA_CHANGES):
+        changes.async_forget(entry)
+    if bitrates := hass.data.get(DATA_BITRATES):
+        bitrates.async_forget(entry)
     if setups := hass.data.get(DATA_SETUPS):
         setups.async_forget(entry)
     if effects := hass.data.get(DATA_EFFECTS):

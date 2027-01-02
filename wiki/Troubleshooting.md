@@ -39,6 +39,8 @@
 
 **The lights are darker than the brightness I chose.** It comes on top of the brightness and gamma of your strings in FPP. See [how it adds up](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#how-it-adds-up-with-the-brightness-in-fpp).
 
+**The lights do not match the music.** Look whether the card lists the song under **Preshow check**, **Songs with a variable bitrate**. See [below](#songs-with-a-variable-bitrate).
+
 **The show got too dark too early.** With a light sensor, something may have covered it for more than 7 minutes after sunset. See [clouds, shadows and headlights](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#what-about-clouds-shadows-and-headlights). Turn the switch of **Brightness by daylight** off and on again to go to the brightness for the light outside now, and look whether it hangs in a good place.
 
 **The brightness does not follow the daylight.** Open **Brightness** on the card, which tells why under **Brightness by daylight**. When someone chose a brightness, it stays until the show is over. That someone can also be an automation, or a command in a playlist. Without a show, nothing changes. If the block is not there, the `fpp-brightness` plugin is missing on the player, or your card has its own list of blocks. Add it in the settings of the card.
@@ -47,7 +49,7 @@
 
 **A moving head moves when the brightness changes.** The `fpp-brightness` plugin changes every channel. [Exclude its channels](https://github.com/pdobrien/FalconPlayer-HA/wiki/Brightness#what-you-need), or add it as an [effect](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#dimming), which can do that for you.
 
-**My snow machine or moving head is not in the list of models.** Upload your models from xLights with FPP Connect, and wait a minute. If FPP asks for a restart, it only has the new models after that. See [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#before-you-begin).
+**My snow machine or moving head is not in the list of models.** Upload your models from xLights with FPP Connect, or [add the model in FPP by hand](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#without-xlights), and wait a minute. If FPP asks for a restart, it only has the new models after that. See [Effects](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#before-you-begin).
 
 **A snow machine does not react, or not enough.** Look at [these points](https://github.com/pdobrien/FalconPlayer-HA/wiki/Effects#it-does-not-react).
 
@@ -56,6 +58,23 @@
 **A machine runs although nobody is there.** It goes on for some minutes after the last visitor, 5 at first. A passing car also counts if you chose its sensor. Select the sensor under [Sensors](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#sensors) to see when it was on. And without any available sensor, the machine follows the show.
 
 **A sensor on the card only says *On* and *Off*.** The card does not know what kind it is. See [how it knows](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#sensors).
+
+## Songs with a variable bitrate
+
+<img src="https://raw.githubusercontent.com/pdobrien/FalconPlayer-HA/main/docs/bitrate.png" alt="The preshow check with two songs that have a variable bitrate" width="390">
+
+An MP3 file has either a constant bitrate (CBR) or a variable one (VBR). With a variable one, a place in the song is only an estimate, and sometimes so is its length. Programs estimate differently, so what matched in xLights may not match on your controller. That is why people in this hobby use a constant bitrate.
+
+The integration looks at the MP3 files of your next shows and lists those with a variable bitrate on the card, under **Preshow check**. The check mentions them too, but they do not count as a problem. If a song plays fine as it is, choose **Leave it**.
+
+To convert a song:
+
+1. Open it in a program such as [Audacity](https://www.audacityteam.org), best from the original, because each time that you save an MP3 file costs some quality.
+2. Export it as MP3, with **Constant** as the bit rate mode and 192 kbps or more. With ffmpeg: `ffmpeg -i song.mp3 -b:a 192k new.mp3`
+3. Give it the same name as before, and use the new file in xLights as well. Look at the end of the song there: the lights should still match.
+4. Upload it to FPP. The song goes from the list within an hour, as long as nothing plays.
+
+**How it knows.** The beginning of each file tells it. The integration reads that once, at most about 70 KB behind the cover picture, one file after the other and only while nothing plays. It looks at the songs in the playlists of your schedule and of Remote Falcon on the player. Before FPP 10, the controller can take some minutes to list the files the first time, as with its own file manager.
 
 ## Weather alerts
 
@@ -74,6 +93,8 @@
 **There is no Viewer control switch.** It needs the API token too.
 
 **A song has the wrong title or artist.** Look in the [settings of the player](https://github.com/pdobrien/FalconPlayer-HA/wiki/Dashboard-card#settings-of-a-controller) where the names come from first. With Remote Falcon, correct them in its control panel, under **Sequences**. Otherwise, correct the tags in the media file and upload it to FPP again.
+
+**I do not know whether Remote Falcon works.** Open **Plugins**, **Remote Falcon** on the card, and select **Test connection**. It tries whether FPP reaches Remote Falcon, and whether your API token works.
 
 **There is nothing about Remote Falcon at all.** It can take five minutes after you install the plugin. An old version of the plugin has no status page, so update it.
 

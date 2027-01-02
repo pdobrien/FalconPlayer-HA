@@ -180,6 +180,14 @@ const SETTINGS_ERRORS = {
   unknown_command: "Restart Home Assistant to use this.",
   invalid_format: "Enter 2 to 300 seconds, and a topic without # and +.",
 };
+const VARIABLE_HELP = "https://github.com/pdobrien/FalconPlayer-HA/wiki/Troubleshooting#songs-with-a-variable-bitrate";
+// What the plugin says when it cannot ask Remote Falcon
+const FALCON_ERRORS = {
+  fpp: "The plugin in FPP did not answer.",
+  settings_unavailable: "The plugin is not set up in FPP yet.",
+  no_api_path: "The plugin is not set up in FPP yet.",
+  unreachable: "FPP cannot reach Remote Falcon. Look whether the controller is connected to the internet.",
+};
 const ACCOUNT_ERRORS = {
   unknown_command: "Restart Home Assistant to use this.",
   remote_falcon_both: "Enter both the token and the secret.",
@@ -187,6 +195,7 @@ const ACCOUNT_ERRORS = {
   remote_falcon_blocked: "Remote Falcon blocks requests from your network. Try again later, or ask its support.",
   remote_falcon_connect: "Could not reach Remote Falcon.",
 };
+const PAGE_COMMAND = "Remote Falcon - Set Active Viewer Page";
 const STALLED = /main loop is stalled/; // a warning of FPP while the lights stand still
 const START_TIME = 3e5; // for a controller that just got power
 const WIFI = { excellent: 4, good: 3, fair: 2, weak: 1 }; // bars
@@ -725,6 +734,7 @@ const STYLE = `
   .more .problems:empty { display: none; }
   .controllers:not(.services) .problems li { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 3px 0; }
   .more .newer { list-style: none; margin: 0; padding: 8px 12px; border-radius: 12px; font-size: 14px; line-height: 1.45; color: var(--primary-text-color); background: var(--secondary-background-color); }
+  .linked .newer { list-style: none; margin: 0; padding: 0; font-size: 14px; }
   .newer li { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 4px 0; }
   .newer small { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; }
   .newer a { color: var(--primary-color); }
@@ -1394,6 +1404,38 @@ class FppCard extends HTMLElement {
         ref("checkList", el("ul")),
       ),
     );
+    const songs = ref(
+      "songs",
+      el(
+        "div",
+        { className: "linked", hidden: true },
+        ref(
+          "songsButton",
+          el(
+            "button",
+            { type: "button", className: "expand", "aria-expanded": "false", onclick: () => this._toggleSongs() },
+            el("span", {}, "Songs with a variable bitrate"),
+            ref("songsCount", el("span")),
+          ),
+        ),
+        ref(
+          "songsBox",
+          el(
+            "div",
+            { className: "linked", hidden: true },
+            el(
+              "p",
+              {},
+              "In such an MP3 file, a place in the song is only an estimate, so the lights may not match the music. " +
+                "Convert them to a constant bitrate, and upload them to FPP again. ",
+              el("a", { href: VARIABLE_HELP, target: "_blank", rel: "noreferrer" }, "How to do that"),
+            ),
+            ref("songsList", el("ul", { className: "newer" })),
+            ref("songsError", el("p", { className: "failed", role: "alert", hidden: true })),
+          ),
+        ),
+      ),
+    );
     const presets = ref("presets", el("div", { className: "choices" }));
     const sky = ref(
       "sky",
@@ -1557,7 +1599,7 @@ class FppCard extends HTMLElement {
     this._buildEffects(ref, block);
     this._buildHelp(ref, block);
     block("timing", changed, quick, skipBox, timingText, next, skipped, timesBox);
-    this._buildCheck(ref, toggle, block, check);
+    this._buildCheck(ref, toggle, block, check, songs);
     // One heading for each kind, with how they are doing next to it
     const section = (name, title, ...parts) =>
       ref(
@@ -2365,6 +2407,7 @@ class FppCard extends HTMLElement {
       { brief: true },
     );
     if (this._opened.check && this._checkOf !== this._entity) this._askCheckOptions();
+    this._updateSongs();
     if (busy && waits) this._say(refs.checkText, "The controllers just got power. Checks them ", `at ${this._time(new Date(waits))}`);
     else if (busy) this._say(refs.checkText, "Checking the controllers");
     else if (current) {
@@ -2388,6 +2431,51 @@ class FppCard extends HTMLElement {
         ...lines.map(([text, className]) => el("li", { className }, text)),
       );
     }
+  }
+
+  /** The MP3 files of the next shows that someone should convert. */
+  _updateSongs() {
+    const { _refs: refs } = this;
+    const device = this._main?.id;
+    const songs = this._power?.[device]?.songs ?? [];
+    setHidden(refs.songs, !songs.length);
+    setText(refs.songsCount, String(songs.length));
+    const key = JSON.stringify([device, songs]);
+    if (key === refs.songsList.dataset.key) return;
+    refs.songsList.dataset.key = key;
+    const admin = this._hass.user?.is_admin !== false;
+    refs.songsList.replaceChildren(
+      ...songs.map((name) => {
+        const plain = name.replace(/\.mp3$/i, "");
+        const leave = el(
+          "button",
+          {
+            type: "button",
+            title: "Do not tell about this file any more",
+            "aria-label": `Leave ${plain} as it is`,
+            onclick: async () => {
+              leave.disabled = true;
+              setHidden(refs.songsError, true);
+              try {
+                await this._hass.callWS({ type: `${PLATFORM}/song/leave`, device_id: device, name });
+              } catch (error) {
+                leave.disabled = false;
+                setText(refs.songsError, `Could not do this: ${error.message}`);
+                setHidden(refs.songsError, false);
+              }
+            },
+          },
+          "Leave it",
+        );
+        return el("li", {}, el("span", {}, plain), ...(admin ? [leave] : []));
+      }),
+    );
+  }
+
+  _toggleSongs() {
+    const { songsBox, songsButton } = this._refs;
+    setHidden(songsBox, !songsBox.hidden);
+    songsButton.setAttribute("aria-expanded", String(!songsBox.hidden));
   }
 
   /** Text with the part that matters in the middle. */
@@ -2739,7 +2827,7 @@ class FppCard extends HTMLElement {
           el(
             "label",
             { className: "field" },
-            "Model from xLights",
+            "Model from FPP",
             choose("effect_place", ({ target }) => this._editEffect({ place: target.value, channel: 1 })),
             ref("effectPlaceHint", el("small")),
           ),
@@ -2965,7 +3053,7 @@ class FppCard extends HTMLElement {
     else if (!off && blind) status = "Follows the show, because none of its sensors is available";
     else if (!off && presence.length) status = `Follows the show, someone ${sees || !seen ? "is there" : `was there ${this._lastSeen(new Date(seen * 1000))}`}`;
     if (left) status = `On for another ${clock(left)}${off || waiting ? ", then off again" : ", then with the show"}`;
-    else if (gone) status = "FPP does not have its channel any more. Upload the models from xLights, or set it up again";
+    else if (gone) status = "FPP does not have its channel any more. Upload the models again, or set it up again";
     else if (!online) status = off ? `Off, as soon as ${controller} is on` : `${controller} is not on`;
     else if (dark && !off) status = `No power: ${dark} is off`;
     setText(node.status, status);
@@ -3087,7 +3175,7 @@ class FppCard extends HTMLElement {
       refs.effectPlaceHint,
       direct
         ? "Without a model, it can only be turned off. Runs need one."
-        : "It is not there? Upload the models with FPP Connect in xLights. For a device on a Falcon or Genius controller, take the FPP that sends to it.",
+        : "Upload the models with FPP Connect in xLights or configure manually. For a device on a Falcon or Genius controller, take the FPP that sends to it.",
     );
 
     const light = form.kind === "light";
@@ -5172,7 +5260,7 @@ class FppCard extends HTMLElement {
 
   // The check before a show, with its options
 
-  _buildCheck(ref, toggle, block, check) {
+  _buildCheck(ref, toggle, block, check, songs) {
     const minutes = ref(
       "check_minutes",
       el("input", {
@@ -5187,6 +5275,7 @@ class FppCard extends HTMLElement {
     block(
       "check",
       check,
+      songs,
       el(
         "div",
         { className: "daylight" },
@@ -6164,13 +6253,17 @@ class FppCard extends HTMLElement {
           part(
             "closed",
             el(
-              "p",
-              { className: "note", hidden: true },
-              "FPP does not pass on questions about its ports. To see them, add ",
-              part("closedAt", el("b")),
-              " under ",
-              part("proxies", el("a", { target: "_blank", rel: "noreferrer" }, "Proxy Settings")),
-              " in FPP and save. It can take ten minutes until they are here.",
+              "div",
+              { className: "linked", hidden: true },
+              el(
+                "p",
+                {},
+                "FPP does not pass on questions about its ports. To see them here, its address has to be in the ",
+                part("proxies", el("a", { target: "_blank", rel: "noreferrer" }, "Proxy Settings")),
+                " of FPP. Your lights do not notice when it is added.",
+              ),
+              part("passOn", el("button", { type: "button", onclick: () => this._passOn(row) })),
+              part("closedError", el("p", { className: "failed", role: "alert", hidden: true })),
             ),
           ),
           part("reset", el("button", { type: "button", hidden: true, onclick: () => this._resetOther(row) })),
@@ -6218,7 +6311,9 @@ class FppCard extends HTMLElement {
     setText(row.health, facts.current || (said.temperatures.length ? degrees(Math.max(...said.temperatures)) : ""));
     setHidden(row.locked, !said.locked);
     setHidden(row.closed, !said.closed);
-    setText(row.closedAt, board.address);
+    setHidden(row.passOn, this._hass.user?.is_admin === false);
+    row.passOn.disabled = Boolean(row.passing);
+    setText(row.passOn, row.passing ? "Adding it. This takes some seconds" : `Add ${board.address} to FPP`);
     const player = this._controllers.find(({ id }) => id === board.player)?.url ?? "";
     if (/^https?:/.test(player)) row.proxies.href = `${player.replace(/\/$/, "")}/proxies.php`;
     const key = JSON.stringify(problems);
@@ -6275,6 +6370,21 @@ class FppCard extends HTMLElement {
     setText(row.reset, row.asked ? "Tap again to reset the fuses" : blown > 1 ? `Reset ${blown} fuses` : "Reset the fuse");
     setHidden(row.outputs, !said.ports.length);
     setHidden(row.remove, this._hass.user?.is_admin === false);
+  }
+
+  /** Have FPP pass on the questions to this controller. */
+  async _passOn(row) {
+    row.passing = true;
+    setHidden(row.closedError, true);
+    this._updateOther(row, row.board);
+    try {
+      await this._hass.callWS({ type: `${PLATFORM}/board/pass_on`, device_id: row.board.player, board: row.board.id });
+    } catch (error) {
+      setText(row.closedError, error.code === "unknown_command" ? "Restart Home Assistant to use this." : error.message);
+      setHidden(row.closedError, false);
+    }
+    row.passing = false;
+    this._updateOther(row, row.board);
   }
 
   /** Nothing else changes anything on these controllers, so ask first. */
@@ -7397,8 +7507,10 @@ class FppCard extends HTMLElement {
                   part("stop", command("Stop requests", "Turn Viewer Control Off")),
                   part("clear", command("Clear requests", "Purge Queue/Reset Votes")),
                   command("Restart listener", "Restart Listener"),
+                  part("try", el("button", { type: "button", onclick: () => this._tryFalcon(row) }, "Test connection")),
                 ),
                 part("said", el("p", { className: "note", role: "status" })),
+                this._buildVisitorPage(row),
                 this._buildMessages(row),
                 this._buildAccount(row),
               ]
@@ -7475,6 +7587,7 @@ class FppCard extends HTMLElement {
     setHidden(row.hint, Boolean(allow));
     setHidden(row.account.box, this._hass.user?.is_admin === false);
     setHidden(row.messages.box, this._hass.user?.is_admin === false);
+    setHidden(row.try, this._hass.user?.is_admin === false);
     this._showMessages(row);
     setText(row.account.known, allow ? "Saved" : "None");
     setHidden(row.account.remove, !allow);
@@ -7722,6 +7835,145 @@ class FppCard extends HTMLElement {
     }, 3000);
   }
 
+  /** What visitors see, and PSAs by Remote Falcon. It does not tell how either is set now. */
+  _buildVisitorPage(row) {
+    const page = (row.visitorPage = {});
+    const part = (name, node) => (page[name] = node);
+    const command = (label, name, about) =>
+      el("button", { type: "button", title: about, onclick: () => this._remoteFalcon(row, name) }, label);
+    return part(
+      "box",
+      el(
+        "div",
+        { className: "linked" },
+        part(
+          "button",
+          el(
+            "button",
+            { type: "button", className: "expand", "aria-expanded": "false", onclick: () => this._toggleVisitorPage(row) },
+            el("span", {}, "Viewer page and PSAs"),
+          ),
+        ),
+        part(
+          "form",
+          el(
+            "div",
+            { className: "fields", hidden: true },
+            part(
+              "pages",
+              el(
+                "label",
+                { className: "field" },
+                "Viewer page",
+                el("span", { className: "pick" }, part("choice", el("select", { onchange: () => this._showVisitorPage(row) }))),
+                el("small", {}, "Remote Falcon does not tell which page visitors see now."),
+              ),
+            ),
+            part("show", el("button", { type: "button", onclick: () => this._chooseVisitorPage(row) }, "Show this page to visitors")),
+            part("none", el("p", { className: "muted", role: "status" })),
+            el(
+              "div",
+              { className: "field" },
+              "Managed PSAs",
+              el("small", {}, "Remote Falcon plays your PSAs after so many songs, also when nobody asks for a song. It does not tell whether this is on."),
+              el(
+                "div",
+                { className: "row" },
+                command("Turn on", "Turn Managed PSA On", "Let Remote Falcon play PSAs by itself"),
+                command("Turn off", "Turn Managed PSA Off", "Do not let Remote Falcon play PSAs by itself"),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  _toggleVisitorPage(row) {
+    const { form, button } = row.visitorPage;
+    setHidden(form, !form.hidden);
+    button.setAttribute("aria-expanded", String(!form.hidden));
+    if (!form.hidden) this._askVisitorPages(row);
+  }
+
+  /** The names of the pages, from the plugin. That asks Remote Falcon each time. */
+  async _askVisitorPages(row) {
+    const { visitorPage: page, controller } = row;
+    if (page.asking) return;
+    page.asking = true;
+    page.failed = undefined;
+    this._showVisitorPage(row);
+    try {
+      const [field] = await this._hass.callWS({
+        type: `${PLATFORM}/command_fields`,
+        entity_id: controller.ids["media_player.player"],
+        command: PAGE_COMMAND,
+      });
+      const names = (field?.options ?? []).map(([value]) => value);
+      page.choice.replaceChildren(el("option", { value: "" }, "Choose a page"), ...names.map((name) => el("option", { value: name }, name)));
+      page.names = names;
+    } catch (error) {
+      page.names = undefined;
+      page.failed = error.code === "not_found" ? "This version of the plugin cannot change the page. Update it in FPP." : error.message;
+    }
+    page.asking = false;
+    this._showVisitorPage(row);
+  }
+
+  _showVisitorPage(row) {
+    const { visitorPage: page } = row;
+    const any = !page.asking && page.names?.length > 0;
+    setHidden(page.pages, !any);
+    setHidden(page.show, !any);
+    page.show.disabled = !page.choice.value;
+    setHidden(page.none, any);
+    setText(page.none, page.asking ? "Asking for your viewer pages" : (page.failed ?? "Remote Falcon did not tell about any viewer pages."));
+  }
+
+  async _chooseVisitorPage(row) {
+    const { visitorPage: page, controller } = row;
+    const name = page.choice.value;
+    page.show.disabled = true;
+    setText(row.said, "");
+    try {
+      await this._hass.callService(
+        PLATFORM,
+        "run_command",
+        { command: PAGE_COMMAND, arguments: [name] },
+        { entity_id: controller.ids["media_player.player"] },
+      );
+      this._sayFalcon(row, `FPP told Remote Falcon to show “${name}”.`);
+    } catch {
+      // Home Assistant shows the error itself.
+    }
+    this._showVisitorPage(row);
+  }
+
+  /** Try both ways to Remote Falcon: that of FPP, and that with the API token. */
+  async _tryFalcon(row) {
+    row.try.disabled = true;
+    setText(row.said, "Asking Remote Falcon");
+    let text;
+    try {
+      const { fpp, token } = await this._hass.callWS({ type: `${PLATFORM}/remote_falcon/test`, device_id: row.controller.id });
+      text = fpp.ok
+        ? `FPP reaches Remote Falcon${fpp.took ? `, in ${fpp.took} ms` : ""}.`
+        : (FALCON_ERRORS[fpp.error] ?? "Remote Falcon answers, but is not well at the moment.");
+      if (token) text += token.ok ? " Your API token works." : ` With your API token: ${token.error}.`;
+    } catch (error) {
+      text = error.code === "unknown_command" ? "Restart Home Assistant to use this." : `Could not do this: ${error.message}`;
+    }
+    row.try.disabled = false;
+    this._sayFalcon(row, text, 20);
+  }
+
+  /** Say something below the buttons, for some seconds. */
+  _sayFalcon(row, text, seconds = 6) {
+    setText(row.said, text);
+    clearTimeout(row.quiet);
+    row.quiet = setTimeout(() => setText(row.said, ""), seconds * 1000);
+  }
+
   /** The API token of Remote Falcon. What is saved is never shown again. */
   _buildAccount(row) {
     const account = (row.account = {});
@@ -7854,11 +8106,10 @@ class FppCard extends HTMLElement {
         { command: `Remote Falcon - ${name}` },
         { entity_id: row.controller.ids["media_player.player"] },
       );
-      setText(row.said, "FPP passed it on to Remote Falcon.");
+      this._sayFalcon(row, "FPP passed it on to Remote Falcon.");
     } catch {
-      return; // Home Assistant shows the error itself.
+      // Home Assistant shows the error itself.
     }
-    setTimeout(() => setText(row.said, ""), 6000);
   }
 
   /** The numbers that show trouble first: the hottest and the lowest voltage. */
@@ -9105,10 +9356,11 @@ const PORTS_STYLE = `
   header > div { flex: 1 1 200px; }
   h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
   p { margin: 0; color: var(--secondary-text-color); }
+  header > .find { min-width: 0; }
   .find { display: flex; flex: 1 1 280px; gap: 8px; max-width: 460px; }
   input, button, select { box-sizing: border-box; min-height: 44px; border-radius: 12px; font: inherit;
     color: var(--primary-text-color); }
-  input[type="search"] { flex: 1; min-width: 0; padding: 0 12px; border: 1px solid var(--divider-color);
+  input[type="search"] { flex: 1; width: 0; min-width: 0; padding: 0 12px; border: 1px solid var(--divider-color);
     font-size: 16px; background: var(--card-background-color, #fff); }
   input::placeholder { color: var(--secondary-text-color); opacity: 1; }
   button { flex: none; padding: 0 14px; border: 0; font-weight: 500; cursor: pointer;
@@ -9148,6 +9400,19 @@ const PORTS_STYLE = `
   .supply { padding: 4px 0; font-size: 13px; }
   .supply.bad { color: var(--error-color, #e5383b); }
   .port { break-inside: avoid; padding: 4px 0; }
+  .port .most { margin-left: 6px; white-space: nowrap; }
+  .port .most.tight { color: var(--primary-text-color);
+    text-decoration: underline 2px var(--warning-color, #f5a623); text-underline-offset: 3px; }
+  .groups .port { padding: 0; }
+  .find .map { display: grid; place-items: center; width: 44px; padding: 0; }
+  .find button:not(.map) { padding: 0 12px; }
+  header > .paper { display: flex; flex: 1 1 100%; gap: 8px; justify-content: flex-end; }
+  .changes { margin: 10px 0 6px; padding-left: 10px; border-left: 3px solid var(--warning-color, #f5a623);
+    font-size: 13px; }
+  .changes > div { display: flex; gap: 4px 12px; align-items: center; justify-content: space-between; }
+  .changes p { flex: 1; color: var(--primary-text-color); font-weight: 500; }
+  .changes li { padding: 2px 0; overflow-wrap: anywhere; }
+  .changes button { min-height: 36px; padding: 0 12px; border-radius: 10px; font-size: 13px; }
   .count, .found { display: flex; gap: 4px 12px; align-items: center; justify-content: space-between; }
   .count { padding: 8px 0 4px; }
   .count p.bad, .found p.bad { color: var(--primary-text-color); }
@@ -9231,6 +9496,29 @@ function sayProp(name) {
   return string ? `${string.whole}, string ${string.number}` : name || "No name";
 }
 
+// What most pixels draw at full white, and what most fuses of ports take. People
+// can change both in the settings of the card.
+const PIXEL_MA = 50;
+const PORT_FUSE = 5;
+const PAPER_STYLE = `
+  body { margin: 0; font: 11pt/1.35 system-ui, sans-serif; color: #000; background: #fff; }
+  h1 { margin: 0; font-size: 18pt; }
+  header p { margin: 2pt 0 0; }
+  section { margin-top: 16pt; }
+  h2 { margin: 0 0 4pt; font-size: 14pt; break-after: avoid; }
+  small { font-size: 10pt; font-weight: 400; }
+  table { width: 100%; border-collapse: collapse; }
+  thead th { font-size: 10pt; }
+  th, td { padding: 2.5pt 6pt; text-align: left; vertical-align: top; }
+  .number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  tbody { break-inside: avoid; border-top: 0.5pt solid #999; }
+  tbody:empty { display: none; }
+  .place th { padding-top: 8pt; }
+  .port { font-weight: 600; white-space: nowrap; }
+  .box { width: 10pt; }
+  .box i { display: block; width: 8pt; height: 8pt; margin-top: 2pt; border: 0.75pt solid #000; }
+  footer { margin-top: 12pt; font-size: 10pt; }
+`;
 const PORTS_COLUMN = 330;
 const PORTS_GAP = 36;
 const TEST_PATTERNS = {
@@ -9261,8 +9549,9 @@ class FppPortsCard extends HTMLElement {
     // Not while someone changes its settings
     if (memory !== this._memory) {
       this._memory = memory;
-      const { closed, look } = this._recall();
-      this._closed = new Set(closed);
+      const { closed, look, groups } = this._recall();
+      // There can be a lot of groups, so they begin closed.
+      this._closed = new Set([...(closed ?? []), ...(groups ? [] : ["groups"])]);
       this._look = { pattern: "rgb_chase", brightness: 50, ...look };
     }
     if (!this._tree) this._build();
@@ -9341,12 +9630,12 @@ class FppPortsCard extends HTMLElement {
       (power) => {
         this._power = power;
         const all = Object.values(power);
-        const others = all.flatMap((one) => one.others ?? []);
+        const others = Object.entries(power).flatMap(([player, one]) => (one.others ?? []).map((other) => ({ ...other, player })));
         this._outlets = [...all, ...others]
           .flatMap((one) => [one, ...(one.receivers ?? [])])
           .map(({ outlet }) => outlet)
           .filter((id) => id && id !== ALWAYS);
-        const key = JSON.stringify(others.map(({ key: id, name, model, groups, device_id: device, now }) => [id, name, model, groups, device, now?.there]));
+        const key = JSON.stringify(others.map(({ key: id, name, model, groups, device_id: device, now, changes }) => [id, name, model, groups, device, now?.there, changes]));
         this._others = others;
         if (key !== this._builtOthers) this._show();
         else this._live();
@@ -9381,6 +9670,30 @@ class FppPortsCard extends HTMLElement {
       oninput: () => this._show(),
     });
     this._all = el("button", { type: "button", onclick: () => this._toggleAll() });
+    this._paper = el(
+      "div",
+      { className: "paper", hidden: true },
+      // The apps of Home Assistant cannot print.
+      ...(window.externalApp || window.webkit?.messageHandlers?.getExternalAuth
+        ? []
+        : [el("button", { type: "button", onclick: () => this._print() }, "Print")]),
+      el("button", { type: "button", onclick: () => this._saveTable() }, "Save as CSV"),
+    );
+    this._map = el(
+      "button",
+      {
+        type: "button",
+        className: "map",
+        title: "Print or save this list",
+        "aria-label": "Print or save this list",
+        "aria-expanded": "false",
+        onclick: () => {
+          setHidden(this._paper, !this._paper.hidden);
+          this._map.setAttribute("aria-expanded", String(!this._paper.hidden));
+        },
+      },
+      el("ha-icon", { icon: "mdi:printer-outline" }),
+    );
     this._note = el("p", { role: "status" });
     this._tree = el("div", { className: "tree" });
     const walk = (step, label, mdi) =>
@@ -9427,7 +9740,8 @@ class FppPortsCard extends HTMLElement {
           "header",
           {},
           el("div", {}, this._title, this._totals),
-          (this._find = el("div", { className: "find" }, this._search, this._all)),
+          (this._find = el("div", { className: "find" }, this._search, this._all, this._map)),
+          this._paper,
         ),
         this._note,
         this._tree,
@@ -9459,6 +9773,7 @@ class FppPortsCard extends HTMLElement {
       board: other.model,
       online: other.now?.there === true,
       groups: other.groups,
+      changes: other.changes,
       off: [],
     }));
     return [...this._controllers, ...others];
@@ -9496,13 +9811,18 @@ class FppPortsCard extends HTMLElement {
           this._pixels(sum(ports, portPixels)),
         ].join(", ")
       : "";
+    const most = this._most(ports);
+    if (most) this._counts += `. With everything white, they could draw ${most}`;
     setHidden(this._find, !ports.length);
+    if (!ports.length) setHidden(this._paper, true);
 
     const words = this._search.value.trim().toLowerCase();
     this._lines = []; // What changes while you look at it
     this._counting = [];
     this._supplied = []; // What says so when it has no power
     this._shown = controllers.map((controller) => this._controller(controller, words)).filter(Boolean);
+    const groups = this._buildGroups(words);
+    if (groups) this._shown.push(groups);
     this._arrange(true);
     let note = this._error ?? "";
     if (!note && this._controllers && !controllers.length) note = "No controllers found.";
@@ -9586,10 +9906,11 @@ class FppPortsCard extends HTMLElement {
       "controller",
       id,
       words,
-      [controller.name, controller.board],
+      [controller.name, [controller.board, this._upTo(groups?.flatMap(({ ports }) => ports))].filter(Boolean).join(", ")],
       groups?.length ? this._pixels(total) : "",
       groups?.length && { controller, ports: [], inside: groups.flatMap(({ ports }) => ports), name: controller.name },
       about,
+      this._buildChanges(controller),
       groups?.length && !other ? this._buildCount(controller) : "",
       el(
         "div",
@@ -9601,7 +9922,7 @@ class FppPortsCard extends HTMLElement {
                 "group",
                 `${id}/${group.first ?? group.title ?? ""}/${group.receiver ?? ""}`,
                 words,
-                this._groupName(group),
+                this._groupName(group, this._upTo(group.ports)),
                 this._pixels(groupPixels(group)),
                 {
                   controller,
@@ -9618,10 +9939,228 @@ class FppPortsCard extends HTMLElement {
     );
   }
 
-  _groupName({ title, receiver, first, last, kind }) {
-    if (receiver === null) return [title || "On the board"];
+  _groupName({ title, receiver, first, last, kind }, most) {
+    if (receiver === null) return [title || "On the board", most];
     const name = receiver ? `Receiver ${receiver}` : "Receiver";
-    return [`${name}, ports ${first}–${last}`, [title, kind].filter(Boolean).join(", ")];
+    return [`${name}, ports ${first}–${last}`, [title, kind, most].filter(Boolean).join(", ")];
+  }
+
+  // What ports could draw with everything white: an estimate from the pixels and
+  // the brightness that they are set up with
+
+  /** In amperes, or nothing while the brightness is not known. */
+  _full(ports) {
+    if (this._config.estimate === false || !ports?.length) return undefined;
+    if (ports.some(({ light }) => !Number.isFinite(light))) return undefined;
+    return (sum(ports, ({ light }) => light) * (this._config.pixel_ma ?? PIXEL_MA)) / 1000;
+  }
+
+  _most(ports) {
+    const full = this._full(ports);
+    if (!full) return "";
+    const digits = full < 9.95 ? 1 : 0;
+    return `${full.toLocaleString(this._hass?.locale?.language, { minimumFractionDigits: digits, maximumFractionDigits: digits })}\u00a0A`;
+  }
+
+  _upTo(ports) {
+    const most = this._most(ports);
+    return most && `up to ${most}`;
+  }
+
+  /** What a port could draw, and whether its fuse takes that. */
+  _buildMost(port) {
+    const text = this._upTo([port]);
+    if (!text) return "";
+    const fuse = this._config.fuse ?? PORT_FUSE;
+    const tight = fuse > 0 && this._full([port]) > fuse;
+    return el(
+      "small",
+      {
+        className: tight ? "most tight" : "most",
+        title: tight
+          ? `With everything white, more than a fuse of ${fuse} A takes. Few shows do that.`
+          : "With everything white, by its pixels and their brightness",
+      },
+      text,
+    );
+  }
+
+  // What changed after an upload from xLights
+
+  _buildChanges({ changes, device_id: device, other }) {
+    if (!changes) return "";
+    const when = changes.at
+      ? new Date(changes.at * 1000).toLocaleString(this._hass?.locale?.language, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+      : "";
+    const done = el(
+      "button",
+      {
+        type: "button",
+        title: "The wires are right now",
+        onclick: () => {
+          done.disabled = true;
+          this._send("accept", undefined, { device_id: other?.player ?? device, board: other?.key ?? "" });
+        },
+      },
+      "Done",
+    );
+    return el(
+      "div",
+      { className: "changes" },
+      el("div", {}, el("p", {}, `The setup changed${when ? ` on ${when}` : ""}. Look at these wires:`), this._config.controls === false ? "" : done),
+      el("ul", {}, ...changes.lines.map((line) => el("li", {}, line)), ...(changes.more ? [el("li", {}, `And ${changes.more} more`)] : [])),
+    );
+  }
+
+  // Groups of props from xLights, which can be on several controllers
+
+  _buildGroups(words) {
+    const known = new Map();
+    for (const group of (this._controllers ?? []).flatMap(({ model_groups: groups }) => groups ?? [])) {
+      const { members = 0 } = known.get(group.name) ?? {};
+      known.set(group.name, { ...group, members: Math.max(members, group.members) });
+    }
+    const groups = [...known.values()]
+      .filter(({ label }) => !words || label.toLowerCase().includes(words))
+      .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+    if (!groups.length || this._config.controls === false) return undefined;
+    return this._branch(
+      "controller",
+      "groups",
+      words,
+      ["Groups from xLights", `${this._number(groups.length)} to test`],
+      "",
+      undefined,
+      el(
+        "div",
+        { className: "inside" },
+        el(
+          "ul",
+          { className: "ports groups" },
+          ...groups.map(({ name, label, members }) => {
+            const line = { kind: "set", set: name, name: label };
+            line.test = el(
+              "button",
+              { type: "button", onclick: () => this._test(line) },
+              el("ha-icon"),
+            );
+            this._lines.push(line);
+            return el(
+              "li",
+              { className: "port" },
+              el(
+                "div",
+                { className: "line" },
+                el("span", {}, ...marked(label, words)),
+                el("span", { className: "pixels" }, `${this._number(members)} ${members === 1 ? "prop" : "props"}`),
+                el("span", { className: "buttons" }, line.test, el("i")),
+              ),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+
+  // On paper, or for a spreadsheet
+
+  /** Every prop with its place. */
+  _table() {
+    return this._chosen().flatMap((controller) =>
+      (controller.groups ?? []).map((group) => ({
+        controller,
+        place: group.receiver === null ? (group.title ?? "") : this._groupName(group).filter(Boolean).join(", "),
+        ports: group.ports.map((port) => ({
+          ...port,
+          pixels: portPixels(port),
+          most: this._most([port]),
+          full: this._full([port]),
+          props: port.props.map((prop) => ({ ...prop, called: sayProp(prop.name) })),
+        })),
+      })),
+    );
+  }
+
+  _print() {
+    const text = (value) => String(value ?? "").replace(/[&<>"]/g, (sign) => `&#${sign.charCodeAt(0)};`);
+    const title = this._config.name || "Ports and props";
+    const today = new Date().toLocaleDateString(this._hass?.locale?.language, { year: "numeric", month: "long", day: "numeric" });
+    const controllers = new Map();
+    for (const group of this._table()) controllers.set(group.controller, [...(controllers.get(group.controller) ?? []), group]);
+    const estimate = this._config.estimate !== false;
+    const body = [...controllers]
+      .map(([controller, groups]) => {
+        const rows = groups
+          .map(
+            ({ place, ports }) =>
+              `<tbody>${place ? `<tr class="place"><th colspan="5">${text(place)}</th></tr>` : ""}</tbody>` +
+              ports
+                .map(
+                  ({ name, label, props, pixels, most }) =>
+                    `<tbody>${props
+                      .map(
+                        (prop, index) =>
+                          `<tr>${
+                            index ? "<td></td><td></td>" : `<td class="box"><i></i></td><td class="port">${text(name)}${label ? ` <small>${text(label)}</small>` : ""}</td>`
+                          }<td>${text(prop.called)}</td><td class="number">${text(this._number(prop.pixels))}</td><td class="number">${
+                            index ? "" : text([props.length > 1 ? this._number(pixels) : "", most].filter(Boolean).join(", "))
+                          }</td></tr>`,
+                      )
+                      .join("")}</tbody>`,
+                )
+                .join(""),
+          )
+          .join("");
+        return `<section><h2>${text(controller.name)}${controller.board ? ` <small>${text(controller.board)}</small>` : ""}</h2><table><thead><tr><th></th><th>Port</th><th>Prop</th><th class="number">Pixels</th><th class="number">Port in all</th></tr></thead>${rows}</table></section>`;
+      })
+      .join("");
+    const page = `<!doctype html><html><head><meta charset="utf-8"><title>${text(title)}</title><style>${PAPER_STYLE}</style></head><body><header><h1>${text(title)}</h1><p>${text(today)}. ${text(this._counts)}.</p></header>${body}${
+      estimate ? "<footer>Amperes are an estimate for everything white, at the brightness that is set up.</footer>" : ""
+    }</body></html>`;
+    this._frame?.remove();
+    const frame = (this._frame = el("iframe", { title: "", "aria-hidden": "true", tabIndex: -1, srcdoc: page }));
+    frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+    frame.addEventListener("load", () => {
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    });
+    this.shadowRoot.append(frame);
+  }
+
+  _saveTable() {
+    const cell = (value) => {
+      let text = String(value ?? "");
+      // Spreadsheets run what begins like this.
+      if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+      return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+    };
+    const rows = [["Controller", "Board", "Receiver", "Port", "Label", "Prop", "Pixels", "Pixels of the port", "Most amperes of the port"]];
+    for (const { controller, place, ports } of this._table()) {
+      for (const { name, label, props, pixels, full } of ports) {
+        props.forEach((prop, index) =>
+          rows.push([
+            controller.name,
+            controller.board,
+            place,
+            name,
+            label,
+            prop.called,
+            prop.pixels,
+            // Once for each port, so that the columns can be added up
+            index ? "" : pixels,
+            index || full === undefined ? "" : Math.round(full * 10) / 10,
+          ]),
+        );
+      }
+    }
+    // With a mark at the beginning, Excel reads names with other letters right.
+    const file = new Blob([`\ufeff${rows.map((row) => row.map(cell).join(",")).join("\r\n")}\r\n`], { type: "text/csv" });
+    const url = URL.createObjectURL(file);
+    const link = el("a", { href: url, download: "ports-and-props.csv" });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
   /** Something that opens and closes. While searching, all is open. */
@@ -9691,7 +10230,7 @@ class FppPortsCard extends HTMLElement {
       { className: "port" },
       line(
         { kind: "port", amps, found, low, name: `${title} of ${controller.name}` },
-        el("span", {}, el("span", {}, title), label ? el("small", {}, ` ${label}`) : ""),
+        el("span", {}, el("span", {}, title), label ? el("small", {}, ` ${label}`) : "", this._buildMost(port)),
         amps,
         pixels(portPixels(port)),
       ),
@@ -9902,7 +10441,20 @@ class FppPortsCard extends HTMLElement {
     if (this._counting.some(({ running }) => running)) {
       this._clock = setTimeout(() => this.isConnected && this._live(), 15000);
     }
+    const all = [...now.values()];
     for (const line of this._lines) {
+      if (line.kind === "set") {
+        // Some of its props may be on a controller that is off.
+        line.now = { online: all.some(({ online, other }) => online && !other) };
+        line.on = all.some(({ testing, test }) => testing && test?.group === line.set);
+        this._dress(line.test, {
+          icon: line.on ? "mdi:lightbulb-on" : "mdi:lightbulb-outline",
+          label: line.on ? `Stop testing ${line.name}` : `Test ${line.name}`,
+          disabled: !line.now.online || this._busy === line,
+          testing: line.on,
+        });
+        continue;
+      }
       const controller = now.get(line.controller.entry_id);
       if (!controller) continue;
       const { online, test, testing } = controller;
@@ -9955,6 +10507,7 @@ class FppPortsCard extends HTMLElement {
       line.on =
         testing &&
         !counting &&
+        !test?.group &&
         (test
           ? (test.prop ?? null) === (line.prop ?? null) && test.ports.join() === line.ports.join()
           : kind === "controller");
@@ -10059,6 +10612,7 @@ class FppPortsCard extends HTMLElement {
   }
 
   _start(line) {
+    if (line.kind === "set") return this._send("test_group", line, { group: line.set, ...this._look });
     return this._send("test", line, {
       entry_id: line.controller.entry_id,
       ports: line.ports,
@@ -10121,7 +10675,7 @@ class FppPortsCard extends HTMLElement {
   }
 
   _remember() {
-    remember(this._memory, this._config, { closed: [...this._closed], look: this._look });
+    remember(this._memory, this._config, { closed: [...this._closed], look: this._look, groups: true });
   }
 }
 
@@ -10132,6 +10686,8 @@ function marked(name, words) {
   const end = at + words.length;
   return [name.slice(0, at), el("mark", {}, name.slice(at, end)), name.slice(end)];
 }
+
+const PORTS_USUAL = { controls: true, estimate: true, pixel_ma: PIXEL_MA, fuse: PORT_FUSE };
 
 /** The settings of the card with the ports. */
 class FppPortsCardEditor extends HTMLElement {
@@ -10157,15 +10713,31 @@ class FppPortsCardEditor extends HTMLElement {
             selector: { device: { multiple: true, filter: { integration: PLATFORM } } },
           },
           { name: "controls", selector: { boolean: {} } },
+          { name: "estimate", selector: { boolean: {} } },
+          { name: "pixel_ma", selector: { number: { min: 1, max: 200, step: 1, mode: "box", unit_of_measurement: "mA" } } },
+          { name: "fuse", selector: { number: { min: 0, max: 50, step: 0.5, mode: "box", unit_of_measurement: "A" } } },
         ],
         computeLabel: ({ name }) =>
-          ({ name: "Name", controllers: "Controllers", controls: "Buttons to test and turn off" })[name],
-        computeHelper: ({ name }) => (name === "controllers" ? "Leave empty to show all of them" : undefined),
+          ({
+            name: "Name",
+            controllers: "Controllers",
+            controls: "Buttons to test and turn off",
+            estimate: "What ports could draw with everything white",
+            pixel_ma: "Current of a pixel at full white",
+            fuse: "Fuse of a port",
+          })[name],
+        computeHelper: ({ name }) =>
+          ({
+            controllers: "Leave empty to show all of them",
+            fuse: "Ports that could draw more are marked. 0 for no marks",
+          })[name],
       });
       this._form.addEventListener("value-changed", (event) => {
         event.stopPropagation();
         const config = Object.fromEntries(
-          Object.entries(event.detail.value).filter(([, value]) => value?.length || value === false),
+          Object.entries(event.detail.value).filter(([name, value]) =>
+            name in PORTS_USUAL ? value !== undefined && value !== PORTS_USUAL[name] : Array.isArray(value) ? value.length : value,
+          ),
         );
         this._config = config;
         this.dispatchEvent(
@@ -10175,7 +10747,7 @@ class FppPortsCardEditor extends HTMLElement {
       this.append(this._form);
     }
     this._form.hass = this._hass;
-    this._form.data = { controls: true, ...this._config };
+    this._form.data = { ...PORTS_USUAL, ...this._config };
   }
 }
 

@@ -51,7 +51,7 @@ from .const import (
     STATE_PLAYING,
     STILL_STARTING,
 )
-from .coordinator import find_device
+from .coordinator import find_device, tell_errors
 from .setups import DATA_SETUPS
 
 if TYPE_CHECKING:
@@ -84,6 +84,8 @@ KEEP_STRINGS = timedelta(minutes=15)
 TIMEOUT = aiohttp.ClientTimeout(total=8)
 # When there is no way to a board's own questions, try again after this long.
 RETRY = timedelta(minutes=10)
+# FPP's web server takes some seconds until it passes on to a new address.
+PASS_ON_PAUSES = (3, 4, 6)
 # Name this many blown fuses
 NAMED = 3
 
@@ -169,6 +171,8 @@ class Port:
     # The pixels of each prop, and of all of the port
     sizes: tuple[int, ...] = ()
     pixels: int | None = None
+    # What it can draw, in pixels at full white
+    light: float | None = None
 
     @property
     def name(self) -> str:
@@ -363,8 +367,19 @@ def parse_falcon_ports(entries: list[Any]) -> tuple[Port, ...]:
     return tuple(ports)
 
 
-# The name and pixels of what is on a port. Those without a name are under "".
-type Strings = dict[str, int]
+class Strings(dict[str, int]):
+    """The name and pixels of what is on a port.
+
+    Those without a name are under "".
+    """
+
+    light = 0.0
+
+    def put(self, name: str, pixels: int, brightness: float | None) -> None:
+        """Add a string, with its brightness in percent."""
+        self[name] = self.get(name, 0) + pixels
+        share = 100 if brightness is None else min(max(brightness, 0), 100)
+        self.light += pixels * share / 100
 
 
 def with_strings(port: Port, strings: Strings) -> Port:
@@ -375,6 +390,7 @@ def with_strings(port: Port, strings: Strings) -> Port:
         props=tuple(named),
         sizes=tuple(named.values()),
         pixels=sum(strings.values()),
+        light=round(strings.light, 1),
     )
 
 
@@ -395,8 +411,9 @@ def parse_falcon_strings(entries: list[Any]) -> dict[tuple[int, int], Strings]:
         # What the board calls a port until someone gives it a name
         if re.fullmatch(r"(port|string)\s*\d+", name, re.IGNORECASE):
             name = ""
-        strings = found.setdefault((int(port) + 1, int(receiver)), {})
-        strings[name] = strings.get(name, 0) + int(pixels)
+        found.setdefault((int(port) + 1, int(receiver)), Strings()).put(
+            name, int(pixels), _number(entry.get("b"))
+        )
     return found
 
 
@@ -412,7 +429,7 @@ def join_falcon_ports(
         if receiver and not port.there and plug not in set_up:
             continue  # Nobody expects one here.
         key = port.number, receiver
-        joined[key] = with_strings(port, strings.get(key, {}))
+        joined[key] = with_strings(port, strings.get(key, Strings()))
     for (number, receiver), some in strings.items():
         if (number, receiver) not in joined:
             letter = chr(64 + receiver) if receiver else ""
@@ -489,7 +506,7 @@ def parse_genius_ports(
         if state_of == UNPOWERED and not strings:
             state_of = None  # An input that nobody needs
         port = Port(index + 1, milliamps=milliamps(index), fuse=state_of)
-        ports.append(with_strings(port, strings.get(0, {})) if outputs else port)
+        ports.append(with_strings(port, strings.get(0, Strings())) if outputs else port)
     kinds = [_dict(port).get("type") for port in _list(setup.get("long_range_ports"))]
     for index, output in enumerate(outputs[local:], local):
         cable = _number(output.get("long_range_port_index"))
@@ -518,8 +535,9 @@ def _strings(output: dict[str, Any]) -> dict[int, Strings]:
         if count <= 0 or not 0 <= receiver <= 5 or string.get("d") is True:
             continue
         name = _text(string.get("n", string.get("name"))) or ""
-        strings = found.setdefault(receiver, {})
-        strings[name] = strings.get(name, 0) + count
+        found.setdefault(receiver, Strings()).put(
+            name, count, _number(string.get("b", string.get("brightness")))
+        )
     return found
 
 
@@ -735,7 +753,7 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
                 data[board.key] = reading
                 if any(port.pixels is not None for port in reading.ports):
                     self.hass.data[DATA_SETUPS].async_remember(
-                        self._entry, board.key, reading.ports
+                        self._entry, board.key, self._name_of(board), reading.ports
                     )
         return data
 
@@ -901,6 +919,31 @@ class FppBoards(DataUpdateCoordinator[dict[str, Reading]]):
         memory.shapes[STRINGS] = shape_of(entries)
         if old is None or old[1]["A"] != entries:
             await self.async_request_refresh()
+
+    def _name_of(self, board: Board) -> str:
+        return async_name(self.hass, self._entry, board)
+
+    async def async_pass_on(self, key: str) -> None:
+        """Have FPP pass on the questions to a board, and ask them again."""
+        board = next(item for item in async_boards(self._entry) if item.key == key)
+        name = self._name_of(board)
+        with tell_errors("Proxy Settings"):
+            added = await self.client.pass_on(self.address_of(board), name)
+        LOGGER.debug("FPP passes on questions to %s: %s", name, added)
+        memory = self.memory(key)
+        for pause in PASS_ON_PAUSES:
+            await asyncio.sleep(pause)
+            memory.way, memory.try_again = None, None
+            memory.refused.pop(STRINGS, None)
+            await self.async_refresh()
+            reading = (self.data or {}).get(key)
+            if self.last_update_success and reading and not reading.closed:
+                return
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="still_closed" if added else "already_passed_on",
+            translation_placeholders={"name": name},
+        )
 
     async def async_reset_fuses(self, key: str) -> None:
         """Give power to the ports of a Falcon V5 whose fuses have blown."""

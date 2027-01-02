@@ -18,7 +18,6 @@ from datetime import datetime, timedelta
 from statistics import median
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
@@ -29,7 +28,6 @@ from .api import FppPort
 from .check import DATA_CHECKS
 from .const import DOMAIN, STATE_PLAYING
 from .coordinator import FppConfigEntry
-from .entity import is_remote
 from .journal import DATA_JOURNALS
 from .logs import FPP
 from .relay import is_there
@@ -249,7 +247,7 @@ class UsualCurrents:
         )
         self._save()
         for text in self._describe(entry, new):
-            for player in self._players(entry):
+            for player in self._hass.data[DATA_CHECKS].players(entry):
                 self._hass.data[DATA_JOURNALS].async_add(player, FPP, True, text)
         if usual.low != before:
             self._hass.data[DATA_WIRING].async_tell()
@@ -265,18 +263,6 @@ class UsualCurrents:
             if usual.wired.get(name, now) != now:
                 usual.forget(name)
             usual.wired[name] = now
-
-    def _players(self, entry: FppConfigEntry) -> list[FppConfigEntry]:
-        """Return the players whose shows a controller is a part of."""
-        checks = self._hass.data[DATA_CHECKS]
-        entries: list[FppConfigEntry] = self._hass.config_entries.async_entries(DOMAIN)
-        return [
-            other
-            for other in entries
-            if other.state is ConfigEntryState.LOADED
-            and not is_remote(other)
-            and entry in checks.controllers(other)
-        ]
 
     # What there is to tell
 

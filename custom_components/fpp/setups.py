@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
+from .changes import DATA_CHANGES, log_changes
 from .const import DOMAIN
 
 if TYPE_CHECKING:
@@ -46,7 +47,9 @@ def groups_of(ports: Iterable[Port]) -> list[dict[str, Any]]:
         ]
         if rest := port.pixels - sum(port.sizes):
             props.append({"name": None, "pixels": rest})
-        group["ports"].append({"name": port.name, "label": None, "props": props})
+        group["ports"].append(
+            {"name": port.name, "label": None, "props": props, "light": port.light}
+        )
     return sorted(
         groups.values(),
         key=lambda group: (group["first"] or 0, group["receiver"] or ""),
@@ -77,10 +80,12 @@ class SetupStore:
 
     @callback
     def async_remember(
-        self, entry: FppConfigEntry, key: str, ports: Iterable[Port]
+        self, entry: FppConfigEntry, key: str, name: str, ports: Iterable[Port]
     ) -> None:
         """Keep what a board tells."""
         groups = groups_of(ports)
+        if changed := self._hass.data[DATA_CHANGES].async_look(entry, key, groups):
+            log_changes(self._hass, entry, name, changed)
         boards = self._known.setdefault(entry.entry_id, {})
         if boards.get(key) != groups:
             boards[key] = groups

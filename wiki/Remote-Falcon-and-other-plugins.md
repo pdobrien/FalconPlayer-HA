@@ -11,6 +11,16 @@ The pictures of these plugins on the card come from your own controller.
 
 A problem is reported when it is still there at the next check, 10 seconds later during a show and 30 seconds later the rest of the time.
 
+## Viewer page, managed PSAs and testing
+
+Open **Remote Falcon** under **Plugins** on the card:
+
+- **Test connection** has the plugin ask Remote Falcon, and tells how long that took. With an API token, it tries that as well.
+- **Viewer page and PSAs** lets you choose which of your viewer pages visitors see, for example another one for the last evening. The names come from Remote Falcon.
+- **Managed PSAs** there turns on or off whether Remote Falcon plays your PSAs by itself after so many songs, also when nobody asks for a song. It only does something if PSAs are turned on in Remote Falcon's own settings. If you let [PSAs take turns](https://github.com/pdobrien/FalconPlayer-HA/wiki/PSAs) on the card, turn this off, or people hear both.
+
+Remote Falcon does not tell which page is shown or whether managed PSAs are on, so the card cannot show it either. Both are commands of the plugin, so you can also put them into FPP's schedule.
+
 ## Add an API token
 
 The plugin asks Remote Falcon for a song a few seconds before the current one ends, so that is when you hear about it. To see requests and votes as visitors make them, add an API token. That also:

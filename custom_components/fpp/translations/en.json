@@ -475,8 +475,17 @@
     }
   },
   "exceptions": {
+    "already_passed_on": {
+      "message": "{name} is in FPP's Proxy Settings already, but does not answer questions about its ports. Update FPP if it has version 10.6, and look whether the web page of {name} opens"
+    },
     "board_failed": {
       "message": "{name} did not reset its fuses. Try it on its own page"
+    },
+    "still_closed": {
+      "message": "FPP has {name} in its Proxy Settings now, but there is no answer about its ports yet. Look again in ten minutes"
+    },
+    "empty_group": {
+      "message": "No controller that is on sends anything to the props of {name}"
     },
     "cannot_count": {
       "message": "This board does not measure the current of ports with pixels, so FPP cannot count them"
@@ -644,7 +653,7 @@
       "message": "{name} has no model in FPP, so FPP could not end a run by itself"
     },
     "effect_no_channel": {
-      "message": "FPP does not have this channel of {name}. Upload the models from xLights again, or choose another one"
+      "message": "FPP does not have this channel of {name}. Upload the models again, or choose another one"
     },
     "effect_name_taken": {
       "message": "There is another effect called {name} on this controller"

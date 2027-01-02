@@ -37,11 +37,11 @@ Each one also becomes a device in Home Assistant, with [entities](https://github
 
 ### The ports of a Falcon are missing
 
-If you see that a Falcon V4 or V5 is there, but not its ports, then no questions get through to it. That happens when it is on a network of its own, which your player can reach and Home Assistant cannot. To solve it:
+If you see that a Falcon V4 or V5 is there, but not its ports, then no questions get through to it. That happens when it is on a network of its own, which your player can reach and Home Assistant cannot.
 
-1. Open FPP on your player, then **Status/Control > Proxy Settings**. The card has a link to that page when you open the controller.
-2. Tap **Add**, enter the address of the Falcon, and tap **Save**.
-3. Wait up to ten minutes.
+To solve it, open the controller on the card, and select **Add** with its address. After some seconds, its ports are there. This puts the address into the **Proxy Settings** of FPP on your player, and people who can open FPP can then also open the page of the Falcon through it. Your lights do not notice, so you can do it during a show. Only administrators see the button.
+
+You can also do it in FPP: open **Status/Control > Proxy Settings**, add the address of the Falcon, and save. Then it can take ten minutes until the ports are on the card.
 
 FPP 10.6 had a mistake here in its first two days. If it still does not work with version 10.6, update FPP.
 

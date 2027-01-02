@@ -34,6 +34,7 @@ from .autoplay import (
     async_save_plan,
     async_save_voice_plan,
 )
+from .bitrate import DATA_BITRATES
 from .boards import (
     Board as OtherBoard,
     FppBoards,
@@ -46,6 +47,7 @@ from .boards import (
     board_receiver_outlets,
     maker_of,
 )
+from .changes import DATA_CHANGES
 from .check import DATA_CHECKS
 from .const import (
     CONF_ALERT_NOT_READY,
@@ -177,6 +179,10 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_power)
     websocket_api.async_register_command(hass, ws_wled)
     websocket_api.async_register_command(hass, ws_board)
+    websocket_api.async_register_command(hass, ws_pass_on)
+    websocket_api.async_register_command(hass, ws_leave_song)
+    websocket_api.async_register_command(hass, ws_test_group)
+    websocket_api.async_register_command(hass, ws_accept)
     websocket_api.async_register_command(hass, ws_leave_out)
     websocket_api.async_register_command(hass, ws_choose_power)
     websocket_api.async_register_command(hass, ws_change_thing)
@@ -836,6 +842,7 @@ def _describe_others(
             ],
             # What is plugged in where, also while it is off
             "groups": hass.data[DATA_SETUPS].async_groups(entry, board.key),
+            "changes": hass.data[DATA_CHANGES].async_describe(entry, board.key),
             "now": None,
         }
         if reading := known.get(board.key):
@@ -875,6 +882,7 @@ def ws_power(
     power_ups = hass.data[DATA_POWER_UPS]
     relay = hass.data[DATA_RELAY]
     versions = hass.data[DATA_VERSIONS]
+    bitrates = hass.data[DATA_BITRATES]
     sent: dict[str, Any] | None = None
 
     @callback
@@ -916,6 +924,8 @@ def ws_power(
                 ],
                 "others": _describe_others(hass, entry, power_ups),
                 "updates": versions.async_describe(entry),
+                # Whose MP3 files have a variable bitrate
+                "songs": bitrates.async_variable(entry),
                 "heard": (heard := relay.get(entry)) and heard.as_dict(),
                 # So that every card shows new settings
                 "changed": entry.modified_at.isoformat(),
@@ -970,6 +980,7 @@ def ws_power(
         power_ups.async_listen(send),
         relay.async_listen(send),
         versions.async_listen(send),
+        bitrates.async_listen(send),
     ]
 
     @callback
@@ -1191,6 +1202,55 @@ async def ws_board(
             options[CONF_BOARD_RECEIVERS] = outlets
     hass.config_entries.async_update_entry(entry, options=options)
     await async_change_board(hass, entry, list(boards.values()))
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/board/pass_on",
+        vol.Required("device_id"): str,
+        vol.Required("board"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_pass_on(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Have FPP pass on the questions to a controller of another maker."""
+    entry = _controllers(hass).get(msg["device_id"])
+    if (
+        entry is None
+        or entry.state is not ConfigEntryState.LOADED
+        or msg["board"] not in {board.key for board in async_others(entry)}
+    ):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "This is not there any more"
+        )
+        return
+    await entry.runtime_data.boards.async_pass_on(msg["board"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/song/leave",
+        vol.Required("device_id"): str,
+        vol.Required("name"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_leave_song(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Do not tell again that a song has a variable bitrate."""
+    if (entry := _controllers(hass).get(msg["device_id"])) is None:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "This is not there any more"
+        )
+        return
+    hass.data[DATA_BITRATES].async_leave(entry, msg["name"])
     connection.send_result(msg["id"])
 
 
@@ -1566,6 +1626,56 @@ async def ws_test(
             entry, msg["ports"], msg.get("prop"), msg["pattern"], msg["brightness"]
         )
         connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/wiring/test_group",
+        vol.Required("group"): str,
+        vol.Required("pattern"): vol.In(list(PATTERNS)),
+        vol.Required("brightness"): vol.All(int, vol.Range(min=1, max=100)),
+    }
+)
+@websocket_api.async_response
+async def ws_test_group(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Test a group of props from xLights, wherever they are plugged in."""
+    entries = [
+        entry
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN)
+        if entry.runtime_data.status.answers and entry.runtime_data.status.data.running
+    ]
+    for entry in entries:
+        _check_control(hass, connection, entry)
+    await hass.data[DATA_WIRING].async_test_group(
+        entries, msg["group"], msg["pattern"], msg["brightness"]
+    )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fpp/wiring/accept",
+        vol.Required("device_id"): str,
+        # A controller of another maker, or else the one with FPP itself
+        vol.Optional("board", default=""): str,
+    }
+)
+@callback
+def ws_accept(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Take a changed setup of the ports for done."""
+    if (entry := _controllers(hass).get(msg["device_id"])) is None:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "This is not there any more"
+        )
+        return
+    _check_control(hass, connection, entry)
+    hass.data[DATA_CHANGES].async_accept(entry, msg["board"])
+    hass.data[DATA_WIRING].async_tell()
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command({vol.Required("type"): "fpp/wiring/stop"})

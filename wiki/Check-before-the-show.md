@@ -14,7 +14,7 @@ Before each scheduled show, the integration checks:
 - [Controllers without FPP](https://github.com/pdobrien/FalconPlayer-HA/wiki/Other-controllers) that you added to the show can be reached, are not in their test mode or too hot, and have no blown fuse.
 - [WLED boards](https://github.com/pdobrien/FalconPlayer-HA/wiki/WLED) that you added to the show can be reached and do not ignore it.
 
-FPP's own warnings, weak Wi-Fi, a weak power supply, a needed restart and ports or props that you turned off, and ports that [draw less than usual](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card#a-port-that-draws-less-than-usual) are mentioned, but do not count as a problem. The same goes for effects that you turned off, and for those that wait for someone while none of their sensors is available. Shows that follow each other count as one.
+FPP's own warnings, [songs with a variable bitrate](https://github.com/pdobrien/FalconPlayer-HA/wiki/Troubleshooting#songs-with-a-variable-bitrate), weak Wi-Fi, a weak power supply, a needed restart and ports or props that you turned off, and ports that [draw less than usual](https://github.com/pdobrien/FalconPlayer-HA/wiki/Ports-card#a-port-that-draws-less-than-usual) are mentioned, but do not count as a problem. The same goes for effects that you turned off, and for those that wait for someone while none of their sensors is available. Shows that follow each other count as one.
 
 ## When
 

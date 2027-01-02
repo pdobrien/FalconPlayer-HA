@@ -204,6 +204,16 @@ class FppWiring:
 
 
 @dataclass(frozen=True, slots=True)
+class FppGroup:
+    """A group of models from xLights."""
+
+    name: str
+    # How it is called in xLights
+    label: str
+    members: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class FppPort:
     """What the controller can measure or switch on one output port."""
 
@@ -318,6 +328,14 @@ def _channels(string: dict[str, Any], start: int, pixels: int) -> tuple[int, int
     """Return the first and last channel of a string, counting from 1."""
     group = max(_int(string.get("groupCount")) or 1, 1)
     return start + 1, start + (pixels + group - 1) // group * _node_size(string)
+
+
+def _light(string: dict[str, Any], pixels: int) -> float:
+    """Return how many pixels at full white draw as much as this string can."""
+    brightness = _int(string.get("brightness"))
+    share = 1.0 if brightness is None else min(max(brightness, 0), 100) / 100
+    # A light with a single channel has one LED in place of three.
+    return pixels * share * min(_node_size(string), 3) / 3
 
 
 def parse_strings(data: dict[str, Any]) -> list[FppLights]:
@@ -493,11 +511,13 @@ def parse_wiring(output: dict[str, Any], cape: dict[str, Any]) -> list[dict[str,
         for letter in "ABCDEF":
             suffix = "" if letter == "A" else letter
             props: list[dict[str, Any]] = []
+            light = 0.0
             for string in ports[number].get(f"virtualStrings{suffix}") or []:
                 string = _dict(string)
                 pixels = _int(string.get("pixelCount")) or 0
                 if pixels <= 0:
                     continue
+                light += _light(string, pixels)
                 name = _str(string.get("description"))
                 start = _int(string.get("startChannel"))
                 ranges = [] if start is None else [[*_channels(string, start, pixels)]]
@@ -536,6 +556,8 @@ def parse_wiring(output: dict[str, Any], cape: dict[str, Any]) -> list[dict[str,
                     "name": f"{number}{letter if smart else ''}",
                     "label": _port_label(cape, number),
                     "props": props,
+                    # What it can draw, in pixels at full white
+                    "light": round(light, 1),
                 }
             )
     return sorted(
@@ -1327,6 +1349,16 @@ class FppClient:
             )
         )
 
+    async def test_remote_falcon(self) -> dict[str, Any]:
+        """Have the plugin ask Remote Falcon, as with the button on its own page."""
+        data = _dict(
+            await self._get(
+                "plugin.php?plugin=remote-falcon&page=health_check.php&nopage=1",
+                root="",
+            )
+        )
+        return {key: data.get(key) for key in ("ok", "error", "latencyMs")}
+
     async def get_tailscale(self) -> dict[str, Any]:
         """Read whether Tailscale is connected.
 
@@ -1430,7 +1462,18 @@ class FppClient:
 
     async def get_playlist_sequences(self, name: str) -> set[str]:
         """List the sequences of a playlist and of those inside it."""
-        found: set[str] = set()
+        items = await self._get_playlist_items(name)
+        names = {_str(item.get("sequenceName")) for item in items}
+        return {name.removesuffix(".fseq") for name in names if name}
+
+    async def get_playlist_songs(self, name: str) -> set[str]:
+        """List the recordings of a playlist and of those inside it."""
+        items = await self._get_playlist_items(name)
+        names = {_str(item.get("mediaName")) for item in items}
+        return {music_file(name) for name in names if name}
+
+    async def _get_playlist_items(self, name: str) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = []
         seen: set[str] = set()
         wanted = [name]
         while wanted:
@@ -1443,8 +1486,7 @@ class FppClient:
                 for item in map(_dict, data.get(part) or []):
                     if item.get("enabled") == 0:
                         continue
-                    if sequence := _str(item.get("sequenceName")):
-                        found.add(sequence.removesuffix(".fseq"))
+                    found.append(item)
                     if item.get("type") == "playlist" and _str(item.get("name")):
                         wanted.append(item["name"])
         return found
@@ -1593,7 +1635,7 @@ class FppClient:
             return FppTargets()  # Nobody has set up any.
         return FppTargets.from_json(_dict(data))
 
-    async def get_sent_channels(self) -> list[tuple[int, int]]:
+    async def get_sent_channels(self, ports: bool = True) -> list[tuple[int, int]]:
         """Return the channels that leave this controller, by wire or network."""
         found: list[tuple[int, int]] = []
         for name in ("universeOutputs", "co-other", "co-bbbStrings", "co-pixelStrings"):
@@ -1601,7 +1643,8 @@ class FppClient:
                 data = _dict(await self._get(f"channel/output/{name}"))
             except FppResponseError:
                 continue  # This one has no such outputs.
-            found += [item for port in parse_strings(data) for item in port.ranges]
+            if ports:
+                found += [item for port in parse_strings(data) for item in port.ranges]
             found += parse_sent_channels(data)
         return found
 
@@ -1622,6 +1665,36 @@ class FppClient:
         except FppError:
             return None
         return text if status == HTTPStatus.OK else None
+
+    async def pass_on(self, address: str, name: str) -> bool:
+        """Have FPP pass on everything to a board, or return that it does already.
+
+        This is what someone does on its page Proxy Settings. Its web server takes
+        it over without an interruption, and the show does not notice.
+        """
+        if not re.fullmatch(r"[A-Za-z0-9.-]+", address):
+            raise FppCommandError("This is not an address")
+        known = [
+            item
+            for item in map(_dict, await self._get("proxies") or [])
+            if _str(item.get("host"))
+        ]
+        there = next((item for item in known if item["host"] == address), None)
+        if there and not there.get("pending"):
+            return False
+        # An address that FPP itself gave to the board is in the list, but only
+        # counts once the list is saved.
+        hosts = [
+            {"host": item["host"], "description": _str(item.get("description")) or ""}
+            for item in known
+            if item is not there
+        ]
+        status, text = await self._request(
+            "POST", "proxies", [*hosts, {"host": address, "description": name[:60]}]
+        )
+        if status != HTTPStatus.OK:
+            raise FppCommandError(text.strip()[:200] or f"HTTP {status}")
+        return True
 
     async def read_through(self, address: str, path: str) -> str | None:
         """Read an address of a board through FPP, like ask_through."""
@@ -1705,6 +1778,35 @@ class FppClient:
                 )
         return models, states
 
+    async def get_model_groups(self) -> list[FppGroup]:
+        """List the groups of models that xLights uploaded, since FPP 10.6.
+
+        Older versions do not know the question and list the models instead.
+        """
+        data = await self._get("models?groups=true")
+        return [
+            FppGroup(name, _str(item.get("DisplayName")) or name, count)
+            for item in map(_dict, data if isinstance(data, list) else [])
+            if (name := _str(item.get("Name")))
+            and (count := _int(item.get("MemberCount"))) is not None
+        ]
+
+    async def get_group_lights(self, group: FppGroup) -> FppLights:
+        """Return the channels of a group of models."""
+        data = _dict(await self._get(f"models/{quote(group.name, safe='')}/channels"))
+        ranges = tuple(
+            (first, last)
+            for item in data.get("Ranges") or []
+            if isinstance(item, list) and len(item) == 2
+            if (first := _int(item[0])) and (last := _int(item[1])) and last >= first
+        )
+        return FppLights(
+            name=group.label,
+            ranges=ranges,
+            channels_per_node=4 if data.get("RGBW") is True else 3,
+            pixels=_int(data.get("PixelCount")) or 0,
+        )
+
     async def get_model(self, name: str) -> FppModel | None:
         """Read one model, and whether something is drawn on it."""
         data = _dict(await self._get(f"overlays/model/{quote(name, safe='')}"))
@@ -1781,6 +1883,55 @@ class FppClient:
     async def get_media(self) -> list[str]:
         """List the recordings and videos, without those in folders."""
         return _names(await self._get("media"))
+
+    async def get_song_files(self) -> dict[str, tuple[int, str]]:
+        """List the files with music, with their sizes and when they changed.
+
+        Before FPP 10, that can take a while the first time: FPP measures how long
+        each one is, as for its own file manager.
+        """
+        status, text = await self._request("GET", "files/Music", limits=LOG_TIMEOUT)
+        if status != HTTPStatus.OK:
+            raise FppResponseError(f"HTTP {status} from /api/files/Music")
+        try:
+            files = _dict(json.loads(text)).get("files")
+        except ValueError as err:
+            raise FppResponseError("/api/files/Music did not return JSON") from err
+        return {
+            name: (_int(file.get("sizeBytes")) or 0, str(file.get("mtime") or ""))
+            for file in map(_dict, files if isinstance(files, list) else [])
+            if (name := _str(file.get("name")))
+        }
+
+    async def read_song(self, name: str, start: int, length: int) -> bytes:
+        """Read a part of a file with music, and not the rest.
+
+        Older versions always send from the beginning. Then leave out what is
+        before, and hang up when there is enough.
+        """
+        base = await self._get_url()
+        try:
+            async with self._session.get(
+                f"{base}/api/file/Music/{quote(name, safe='')}?play=1",
+                headers={
+                    **(self._headers or {}),
+                    "Range": f"bytes={start}-{start + length - 1}",
+                },
+                timeout=LOG_TIMEOUT,
+            ) as response:
+                if response.status not in (HTTPStatus.OK, HTTPStatus.PARTIAL_CONTENT):
+                    raise FppResponseError(f"HTTP {response.status} for a song")
+                skip = start if response.status == HTTPStatus.OK else 0
+                data = bytearray()
+                async for chunk in response.content.iter_chunked(16384):
+                    data += chunk[skip:]
+                    skip = max(skip - len(chunk), 0)
+                    if len(data) >= length:
+                        response.close()
+                        break
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise self._connection_error(err) from err
+        return bytes(data[:length])
 
     async def get_media_length(self, name: str) -> float | None:
         """Read how many seconds a recording takes, or None if it is gone."""

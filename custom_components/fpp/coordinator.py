@@ -24,6 +24,7 @@ from .api import (
     FppClient,
     FppCommandError,
     FppError,
+    FppGroup,
     FppInfo,
     FppLights,
     FppModelState,
@@ -70,6 +71,8 @@ RETRY_INTERVAL = timedelta(seconds=10)
 TRIES = 3
 RETRY_DELAY = 5
 
+# The first version that lists the groups of models from xLights
+GROUPS_SINCE = (10, 6)
 # Read the list of commands again after this many system updates.
 COMMANDS_MAX_AGE = 15
 
@@ -132,6 +135,8 @@ class FppSystemData:
     models: tuple[FppLights, ...] = ()
     # Which channels leave this controller. Only read when that helps to find a device.
     sent_channels: tuple[tuple[int, int], ...] = ()
+    # The groups of models from xLights, since FPP 10.6
+    groups: tuple[FppGroup, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +158,12 @@ class FppHardwareData:
     def tripped_ports(self) -> list[str]:
         """Return the ports without power because of their fuse."""
         return [port.name for port in self.ports.values() if port.fuse_ok is False]
+
+
+def version_of(version: str | None) -> tuple[int, int]:
+    """Return the first two numbers of a version of FPP."""
+    found = re.match(r"v?(\d+)\.(\d+)", version or "")
+    return (int(found[1]), int(found[2])) if found else (0, 0)
 
 
 def has_restarted(before: float | None, now: float | None) -> bool:
@@ -409,6 +420,7 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
         commands = old.commands if old else {}
         models = old.models if old else ()
         sent_channels = old.sent_channels if old else ()
+        groups = old.groups if old else ()
         shows = old.shows if old else ()
         commands_ahead = old.commands_ahead if old else ()
         schedule_known = old.schedule_known if old else False
@@ -426,6 +438,8 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
                 }
                 self._commands_age = 0
             models = tuple((await self.client.get_models())[0])
+            if models and version_of(info.version) >= GROUPS_SINCE:
+                groups = tuple(await self.client.get_model_groups())
             # It hardly ever changes, so now and then is enough.
             if any(guess_of(model) for model in models) and (
                 not old or models != old.models or self._commands_age == 0
@@ -459,6 +473,7 @@ class FppSystemCoordinator(FppCoordinator[FppSystemData]):
             wifi=wifi,
             models=models,
             sent_channels=sent_channels,
+            groups=groups,
         )
 
     def _tell_about_old_version(self, version: str | None) -> None:

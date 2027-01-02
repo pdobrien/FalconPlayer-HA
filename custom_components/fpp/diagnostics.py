@@ -9,6 +9,7 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
+from .bitrate import DATA_BITRATES
 from .check import DATA_CHECKS
 from .const import (
     CONF_BOARD_RECEIVERS,
@@ -96,6 +97,7 @@ async def async_get_config_entry_diagnostics(
         "favorites": hass.data[DATA_FAVORITES].get(entry).as_dict(),
         "logs": len(hass.data[DATA_JOURNALS].get(entry).happenings),
         "shows": len(hass.data[DATA_HISTORIES].get(entry).shows),
+        "bitrates": hass.data[DATA_BITRATES].describe(entry),
         "versions": hass.data[DATA_VERSIONS].diagnose(entry),
         "usual_currents": hass.data[DATA_USUAL].describe(entry),
         "mqtt": {
